@@ -1,6 +1,6 @@
 # CLAUDE.md – Dateimanager (Arbeitstitel)
 
-Sprache: Deutsch. Stand: 2026-12-09 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; **Phase 1 läuft**, Schritte 1.1–1.2 umgesetzt, Test durch den Nutzer offen (`PLAN.md`); Repo privat).
+Sprache: Deutsch. Stand: 2026-12-09 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); **Phase 1 läuft**, 1.1–1.2 umgesetzt, nächster Schritt 1.3 Fensteraufbau nach Entwurf; Repo privat).
 
 ## Ziel
 
@@ -41,6 +41,9 @@ Aufbau: `crates/dm-core` (Einträge, Ordner lesen im Hintergrund, Sortieren; kei
 4. Heimnetz-Details (NAS, Server, Adressen, Benutzer) nur in einer gitignorierten `CLAUDE.local.md`, nie im Repo,
    in Tests oder Beispielen.
 5. Repo anlegen, Releases und Öffentlich-Schalten nur auf Ansage.
+6. **Oberfläche nach dem abgenommenen Entwurf** (Design-Leinwand, Kopie in `docs/entwurf/ui/`, `PLAN.md` Abschnitt 5).
+   Nach jedem Schritt mit der Leinwand abgleichen und Abweichungen melden. Bessere Lösungen vorschlagen, nicht
+   eigenmächtig vom Entwurf abweichen (Nutzer, 2026-12-09).
 
 ## Entscheidungen
 

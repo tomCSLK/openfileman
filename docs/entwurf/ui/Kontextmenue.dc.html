@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Dateimanager – Kontextmenü und Übertragungen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px; box-sizing: border-box; position: relative; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; font-size: 13px; color: #1f1f23; background: #ffffff; overflow: hidden">
+
+<header style="display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px; background: #f3f3f5; border-bottom: 1px solid #dadade">
+<span style="color: #5c5c62">Persönlicher Ordner › Dokumente ›</span><span style="font-weight: 600">Verein</span>
+</header>
+<main style="flex: 1; min-height: 0; padding: 8px 6px; display: flex; flex-direction: column">
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="16">
+<div style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 14px; border-radius: 6px; background: {{r.bg}}; box-shadow: {{r.ring}}; color: {{r.fg}}">
+<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="{{r.shape}}" fill="{{r.fill}}"></path></svg>
+<span style="flex: 1">{{r.name}}</span><span style="width: 150px; color: #5c5c62">{{r.date}}</span>
+</div>
+</sc-for>
+</main>
+<footer style="display: flex; align-items: center; gap: 16px; height: 30px; padding: 0 14px; background: #f3f3f5; border-top: 1px solid #dadade; font-size: 12px; color: #5c5c62">
+<span>14 Elemente · 1 ausgewählt</span>
+<div style="flex: 1"></div>
+<button style="display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 10px; border: 0; border-radius: 12px; background: #dde9fa; color: #174f9e; font: inherit; font-weight: 600; box-shadow: inset 0 0 0 1px #3584e4">Übertragungen: 2 aktiv · 1 Frage</button>
+</footer>
+
+<div role="status" style="position: absolute; top: 64px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 16px; border-radius: 22px; background: #2c2c30; color: #ffffff; box-shadow: 0 6px 20px rgba(0,0,0,0.25); white-space: nowrap">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f6d32d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2zM12 10v5M12 18h.01"></path></svg>
+<span>„Raspberry Pi“ nicht erreichbar – nach 0,8 s abgebrochen</span>
+<button style="height: 30px; padding: 0 14px; border: 0; border-radius: 15px; background: #48484e; color: #ffffff; font: inherit; font-weight: 600">Erneut versuchen</button>
+</div>
+
+<div role="menu" aria-label="Kontextmenü für Plakat Sommerfest.png" style="position: absolute; top: 300px; left: 380px; width: 310px; box-sizing: border-box; padding: 6px; border-radius: 12px; background: #ffffff; border: 1px solid #dadade; box-shadow: 0 10px 30px rgba(0,0,0,0.18)">
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding-bottom: 6px; border-bottom: 1px solid #e4e4e7">
+<sc-for list="{{quick}}" as="q" hint-placeholder-count="4">
+<button role="menuitem" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 2px; border: 0; border-radius: 8px; background: transparent; color: #1f1f23; font: inherit; font-size: 11px">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{q.d}}"></path></svg>{{q.name}}
+</button>
+</sc-for>
+</div>
+<sc-for list="{{items}}" as="m" hint-placeholder-count="9">
+<sc-if value="{{m.sep}}" hint-placeholder-val="{{ false }}"><div style="height: 1px; background: #e4e4e7; margin: 4px 0"></div></sc-if>
+<button role="menuitem" style="width: 100%; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border: 0; border-radius: 6px; background: {{m.bg}}; color: #1f1f23; font: inherit; text-align: left">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.d}}"></path></svg>
+<span style="flex: 1">{{m.name}}</span><span style="font-size: 11px; color: #5c5c62">{{m.key}}</span>
+</button>
+</sc-for>
+</div>
+
+<section aria-label="Übertragungen" style="position: absolute; right: 16px; bottom: 40px; width: 440px; box-sizing: border-box; border-radius: 12px; background: #ffffff; border: 1px solid #dadade; box-shadow: 0 10px 30px rgba(0,0,0,0.18); overflow: hidden">
+<div style="display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid #e4e4e7">
+<span style="flex: 1; font-weight: 700; font-size: 14px">Übertragungen</span>
+<button style="height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: #e3e3e6; color: #1f1f23; font: inherit; font-size: 12px">Alle pausieren</button>
+</div>
+
+<div style="padding: 12px 14px; border-bottom: 1px solid #e4e4e7; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; align-items: center; gap: 8px"><span style="flex: 1"><strong>Kopieren</strong> · 3 Dateien → NAS/Fotos/Sommerfest 2026</span>
+<button aria-label="Pausieren" style="width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: #1f1f23; display: flex; align-items: center; justify-content: center; padding: 0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M8 5v14M16 5v14"></path></svg></button>
+<button aria-label="Abbrechen" style="width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: #1f1f23; display: flex; align-items: center; justify-content: center; padding: 0"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+<span style="display: block; height: 6px; border-radius: 3px; background: #e3e3e6"><span style="display: block; width: 42%; height: 6px; border-radius: 3px; background: #3584e4"></span></span>
+<span style="font-size: 12px; color: #5c5c62">6,1 von 14,5 MB · 18 MB/s · noch etwa 1 Min.</span>
+</div>
+
+<div style="padding: 12px 14px; border-bottom: 1px solid #e4e4e7; display: flex; align-items: center; gap: 8px">
+<span style="flex: 1"><strong>Verschieben</strong> · Ordner „Belege 2026“ → USB-Stick<br><span style="font-size: 12px; color: #5c5c62">wartet, startet nach der Übertragung darüber</span></span>
+<button aria-label="Abbrechen" style="width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: #1f1f23; display: flex; align-items: center; justify-content: center; padding: 0"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+
+<div style="padding: 12px 14px; border-bottom: 1px solid #e4e4e7; background: #fff6ec; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: center; gap: 8px; font-weight: 600; color: #8a4300">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2zM12 10v5M12 18h.01"></path></svg>
+„Plakat Sommerfest.png“ gibt es im Ziel schon</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; font-size: 12px">
+<span><span style="color: #5c5c62">Neu:</span> 2,4 MB · Heute 14:02</span>
+<span><span style="color: #5c5c62">Im Ziel:</span> 2,1 MB · 12.09.2026</span>
+</div>
+<div style="display: flex; gap: 6px; flex-wrap: wrap">
+<button style="height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: #3584e4; color: #ffffff; font: inherit; font-weight: 600">Ersetzen</button>
+<button style="height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: #e3e3e6; color: #1f1f23; font: inherit">Beide behalten</button>
+<button style="height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: #e3e3e6; color: #1f1f23; font: inherit">Überspringen</button>
+</div>
+<label style="display: flex; align-items: center; gap: 6px; font-size: 12px"><input type="checkbox"> Für alle 4 Konflikte dieser Übertragung</label>
+</div>
+
+<div style="padding: 10px 14px; display: flex; align-items: center; gap: 8px">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#26a269" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>
+<span style="flex: 1; color: #5c5c62">2 Dateien in den Papierkorb verschoben</span>
+<button style="height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #1c62c4; font: inherit; font-weight: 600">Rückgängig (Strg+Z)</button>
+</div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dirShape = 'M2.5 6.5A1.5 1.5 0 0 1 4 5h5l2 2h9A1.5 1.5 0 0 1 21.5 8.5v10A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5z';
+    const fileShape = 'M6 2.5h8l4.5 4.5v14.5H6z';
+    const names = [
+      ['Archiv', '12.10.2026 18:22', 1], ['Belege 2026', 'Gestern 16:53', 1], ['Fotos Sommerfest', 'Gestern 14:32', 1],
+      ['Vorlagen', '03.11.2026 17:40', 1], ['Website', '28.10.2026 09:12', 1], ['Haushaltsplan 2026.ods', 'Heute 12:58'],
+      ['Kurzanleitung.md', 'Heute 07:29'], ['Mitgliederliste.xlsx', 'Gestern 12:11'], ['Mitschnitt Probe.mp3', 'Gestern 09:50'],
+      ['notizen.txt', 'Gestern 09:03'], ['Plakat Sommerfest.png', 'Heute 14:02', 0, 1], ['Protokoll Jahresversammlung.docx', '03.11.2026 19:05'],
+      ['Rechnung 2026-117.pdf', '02.11.2026 11:24'], ['verein-backup.tar.gz', '01.11.2026 05:55'],
+    ];
+    const rows = names.map(([name, date, dir, sel]) => ({
+      name, date,
+      shape: dir ? dirShape : fileShape,
+      fill: dir ? '#5294e2' : '#c8c8cc',
+      fg: '#1f1f23',
+      bg: sel ? '#dde9fa' : 'transparent',
+      ring: sel ? 'inset 0 0 0 1px #3584e4' : 'none',
+    }));
+    const quick = [
+      { name: 'Ausschneiden', d: 'M8.5 8.5L20 20M8.5 15.5L20 4M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z' },
+      { name: 'Kopieren', d: 'M8 8h12v12H8zM4 16V4h12' },
+      { name: 'Umbenennen', d: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4' },
+      { name: 'Löschen', d: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13' },
+    ];
+    const it = (name, d, key, sep, hi) => ({ name, d, key: key || '', sep: !!sep, bg: hi ? '#ececef' : 'transparent' });
+    const items = [
+      it('Öffnen mit „Bildbetrachter“', 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', 'Enter', false, true),
+      it('Öffnen mit …', 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', '›'),
+      it('In neuem Tab öffnen', 'M3 6h18v14H3zM3 10h18M8 6V3h8v3', 'Mittelklick'),
+      it('Im Terminal öffnen', 'M4 5h16v14H4zM8 10l3 2-3 2M13 15h4', ''),
+      it('Pfad kopieren', 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1', 'Strg+Umschalt+C', true),
+      it('In anderen Bereich kopieren', 'M3 4h18v16H3zM12 4v16M6 12h4M8 10l2 2-2 2', 'Umschalt+F5'),
+      it('Komprimieren …', 'M3 4h18v4H3zM5 8v12h14V8M10 12h4', ''),
+      it('Eigenschaften', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7h.01', 'Alt+Enter', true),
+    ];
+    return { rows, quick, items };
+  }
+}
+</script>
+</body>
+</html>

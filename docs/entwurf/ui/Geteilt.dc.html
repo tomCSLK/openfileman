@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Dateimanager – Geteilte Ansicht und Vergleich</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px; box-sizing: border-box; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; font-size: 13px; color: #1f1f23; background: #fafafb; overflow: hidden">
+
+<header style="display: flex; align-items: center; gap: 6px; padding: 7px 10px; background: #f3f3f5; border-bottom: 1px solid #dadade; flex-wrap: wrap">
+<sc-for list="{{nav}}" as="b" hint-placeholder-count="4">
+<button aria-label="{{b.label}}" title="{{b.label}}" style="width: 34px; height: 34px; border: 0; border-radius: 6px; background: transparent; color: #1f1f23; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{b.d}}"></path></svg>
+</button>
+</sc-for>
+<div style="flex: 1 1 300px; text-align: center; font-weight: 700">Sommerfest 2026 ⇄ NAS</div>
+<label style="flex: 0 1 260px; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 8px; background: #e3e3e6; color: #5c5c62; box-sizing: border-box">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"></path></svg>
+<input type="search" aria-label="Suchen" placeholder="Im aktiven Bereich suchen" style="border: 0; background: transparent; outline: none; font: inherit; width: 100%">
+</label>
+<button aria-label="Hauptmenü" style="width: 34px; height: 34px; border: 0; border-radius: 6px; background: transparent; color: #1f1f23; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+</button>
+<div style="display: flex; gap: 8px; margin-left: 6px">
+<sc-for list="{{winctl}}" as="w" hint-placeholder-count="3">
+<button aria-label="{{w.label}}" style="width: 24px; height: 24px; border: 0; border-radius: 12px; background: #e3e3e6; color: #1f1f23; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="{{w.d}}"></path></svg>
+</button>
+</sc-for>
+</div>
+</header>
+
+<div style="display: flex; align-items: center; gap: 10px; padding: 7px 14px; background: #eef4fd; border-bottom: 1px solid #c9dbf5; flex-wrap: wrap">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1c62c4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"></path></svg>
+<span style="font-weight: 600">Ordner vergleichen</span>
+<sc-for list="{{summary}}" as="s" hint-placeholder-count="4">
+<span style="display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 12px; background: {{s.bg}}; color: {{s.fg}}; font-size: 12px; font-weight: 600">{{s.text}}</span>
+</sc-for>
+<div style="flex: 1"></div>
+<label style="display: flex; align-items: center; gap: 6px; font-size: 12px"><input type="checkbox"> Nur Unterschiede zeigen</label>
+<button style="height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: #3584e4; color: #ffffff; font: inherit; font-weight: 600">4 Unterschiede nach rechts kopieren</button>
+<button aria-label="Vergleich beenden" style="width: 30px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: #1f1f23; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+</button>
+</div>
+
+<div style="flex: 1; min-height: 0; display: flex; flex-wrap: wrap; gap: 0">
+
+<section aria-label="Linker Bereich (aktiv)" style="flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; background: #ffffff; border-top: 2px solid #3584e4; border-right: 1px solid #dadade">
+<div style="display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid #dadade; background: #f7f9fd">
+<button aria-label="Übergeordneter Ordner" style="width: 30px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: #1f1f23; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"></path></svg>
+</button>
+<div style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 6px; background: #e3ecfa; white-space: nowrap; overflow: hidden">
+<span style="color: #5c5c62">Persönlicher Ordner</span><span style="color: #5c5c62">›</span><span style="color: #5c5c62">Bilder</span><span style="color: #5c5c62">›</span><span style="font-weight: 600">Sommerfest 2026</span>
+</div>
+<span style="font-size: 11px; font-weight: 700; color: #1c62c4; padding: 0 6px">AKTIV</span>
+</div>
+<div style="display: flex; align-items: center; height: 30px; padding: 0 20px; color: #5c5c62; font-size: 12px; font-weight: 600; border-bottom: 1px solid #dadade; margin-bottom: 4px">
+<div style="flex: 1 1 0">Name</div>
+<div style="width: 140px">Geändert</div>
+<div style="width: 76px; text-align: right; padding-right: 20px">Größe</div>
+<div style="width: 96px">Vergleich</div>
+</div>
+<sc-for list="{{left}}" as="r" hint-placeholder-count="12">
+<div style="display: flex; align-items: center; height: 33px; padding: 0 14px; margin: 0 6px; border-radius: 6px; background: {{r.bg}}">
+<div style="flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px">
+<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2.5h8l4.5 4.5v14.5H6z" fill="#f4ecf7" stroke="{{r.color}}" stroke-width="1.5" stroke-linejoin="round"></path><path d="M8.5 18l2.5-3 2 2 2.5-3" fill="none" stroke="{{r.color}}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+<span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.name}}</span>
+</div>
+<div style="width: 140px; color: #5c5c62">{{r.date}}</div>
+<div style="width: 76px; text-align: right; padding-right: 20px; color: #5c5c62; font-variant-numeric: tabular-nums">{{r.size}}</div>
+<div style="width: 96px"><span style="display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; background: {{r.badgeBg}}; color: {{r.badgeFg}}">{{r.badge}}</span></div>
+</div>
+</sc-for>
+</section>
+
+<section aria-label="Rechter Bereich" style="flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; background: #ffffff; border-top: 2px solid #dadade">
+<div style="display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid #dadade">
+<button aria-label="Übergeordneter Ordner" style="width: 30px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: #1f1f23; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"></path></svg>
+</button>
+<div style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 6px; background: #ececef; white-space: nowrap; overflow: hidden">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5c5c62" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"></path></svg>
+<span style="color: #5c5c62">NAS</span><span style="color: #5c5c62">›</span><span style="color: #5c5c62">Fotos</span><span style="color: #5c5c62">›</span><span style="font-weight: 600">Sommerfest 2026</span>
+</div>
+<span style="display: flex; align-items: center; gap: 5px; font-size: 11px; color: #5c5c62; padding: 0 6px"><span style="width: 7px; height: 7px; border-radius: 4px; background: #2ec27e"></span>smb · 4 ms</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 14px 16px; align-content: start">
+<sc-for list="{{right}}" as="t" hint-placeholder-count="12">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 6px; border-radius: 8px; position: relative">
+<svg role="img" aria-label="{{t.name}}" viewBox="0 0 120 84" style="width: 100%; max-width: 132px; height: auto; border-radius: 6px; display: block">
+<rect width="120" height="84" fill="{{t.sky}}"></rect>
+<circle cx="{{t.sun}}" cy="28" r="11" fill="#fbe39a"></circle>
+<path d="M0 62 L30 44 L58 58 L88 38 L120 56 L120 84 L0 84 Z" fill="{{t.hill}}"></path>
+</svg>
+<span style="font-size: 12px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{t.name}}</span>
+<span style="position: absolute; top: 12px; right: 12px; padding: 1px 7px; border-radius: 9px; font-size: 10px; font-weight: 700; background: {{t.badgeBg}}; color: {{t.badgeFg}}">{{t.badge}}</span>
+</div>
+</sc-for>
+</div>
+</section>
+</div>
+
+<footer style="display: flex; align-items: center; gap: 16px; height: 30px; padding: 0 14px; background: #f3f3f5; border-top: 1px solid #dadade; font-size: 12px; color: #5c5c62; flex-wrap: wrap; overflow: hidden">
+<span style="color: #1f1f23">Links: 3 von 16 ausgewählt (14,2 MB)</span>
+<span>Rechts: 14 Elemente</span>
+<div style="flex: 1"></div>
+<sc-for list="{{keys}}" as="k" hint-placeholder-count="4">
+<span style="display: flex; align-items: center; gap: 5px"><kbd style="font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid #c8c8cc; background: #ffffff; color: #1f1f23">{{k.key}}</kbd>{{k.text}}</span>
+</sc-for>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const nav = [
+      { label: 'Seitenleiste (F9)', d: 'M3 4h18v16H3zM9 4v16' },
+      { label: 'Zurück (Alt+Links)', d: 'M15 18l-6-6 6-6' },
+      { label: 'Vor (Alt+Rechts)', d: 'M9 6l6 6-6 6' },
+      { label: 'Geteilte Ansicht beenden (F3)', d: 'M3 4h18v16H3zM12 4v16' },
+    ];
+    const winctl = [
+      { label: 'Minimieren', d: 'M6 12h12' },
+      { label: 'Maximieren', d: 'M6 6h12v12H6z' },
+      { label: 'Schließen', d: 'M6 6l12 12M18 6L6 18' },
+    ];
+    const B = {
+      same: { badge: 'gleich', badgeBg: '#ececef', badgeFg: '#5c5c62' },
+      only: { badge: 'nur links', badgeBg: '#dde9fa', badgeFg: '#174f9e' },
+      newer: { badge: 'neuer', badgeBg: '#fde7cf', badgeFg: '#8a4300' },
+      onlyR: { badge: 'nur rechts', badgeBg: '#e3f4e8', badgeFg: '#1d6b3a' },
+    };
+    const summary = [
+      { text: '12 gleich', bg: '#ffffff', fg: '#5c5c62' },
+      { text: '3 nur links', bg: '#dde9fa', fg: '#174f9e' },
+      { text: '1 neuer links', bg: '#fde7cf', fg: '#8a4300' },
+      { text: '2 nur rechts', bg: '#e3f4e8', fg: '#1d6b3a' },
+    ];
+    const L = (name, date, size, kind, sel) => Object.assign({ name, date, size, color: '#9141ac', bg: sel ? '#dde9fa' : 'transparent' }, B[kind]);
+    const left = [
+      L('IMG_4801.jpg', '14.09.2026 18:02', '4,1 MB', 'same'),
+      L('IMG_4802.jpg', '14.09.2026 18:03', '3,9 MB', 'same'),
+      L('IMG_4803.jpg', 'Heute 11:40', '4,4 MB', 'newer'),
+      L('IMG_4804.jpg', '14.09.2026 18:05', '4,0 MB', 'same'),
+      L('IMG_4805.jpg', '14.09.2026 18:11', '4,6 MB', 'only', true),
+      L('IMG_4806.jpg', '14.09.2026 18:12', '4,8 MB', 'only', true),
+      L('IMG_4807.jpg', '14.09.2026 18:14', '4,8 MB', 'only', true),
+      L('IMG_4810.jpg', '14.09.2026 19:30', '3,7 MB', 'same'),
+      L('IMG_4811.jpg', '14.09.2026 19:31', '3,8 MB', 'same'),
+      L('IMG_4812.jpg', '14.09.2026 19:40', '4,2 MB', 'same'),
+      L('IMG_4813.jpg', '14.09.2026 20:02', '4,0 MB', 'same'),
+      L('Plakat Sommerfest.png', 'Heute 14:02', '2,4 MB', 'same'),
+    ];
+    const skies = ['#9cc4f2', '#f4b183', '#c3b5ef', '#8fd3c8', '#f2d27a', '#a9c7e8'];
+    const hills = ['#3d6bc4', '#b65f3a', '#6f4fb8', '#2f8f7d', '#a5822a', '#4e78a8'];
+    const R = (name, i, kind) => Object.assign({ name, sky: skies[i % 6], hill: hills[i % 6], sun: 30 + (i * 17) % 60 }, kind ? B[kind] : { badge: '', badgeBg: 'transparent', badgeFg: 'transparent' });
+    const right = [
+      R('IMG_4801.jpg', 0), R('IMG_4802.jpg', 1), R('IMG_4803.jpg', 2), R('IMG_4804.jpg', 3),
+      R('IMG_4808.jpg', 4, 'onlyR'), R('IMG_4809.jpg', 5, 'onlyR'), R('IMG_4810.jpg', 0), R('IMG_4811.jpg', 1),
+      R('IMG_4812.jpg', 2), R('IMG_4813.jpg', 3), R('Plakat Sommerfest.png', 4),
+    ];
+    const keys = [
+      { key: 'Tab', text: 'anderer Bereich' },
+      { key: 'F3', text: 'geteilt an/aus' },
+      { key: 'Umschalt+F5', text: 'nach drüben kopieren' },
+      { key: 'Umschalt+F6', text: 'nach drüben verschieben' },
+    ];
+    return { nav, winctl, summary, left, right, keys };
+  }
+}
+</script>
+</body>
+</html>

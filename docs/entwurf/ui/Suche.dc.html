@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Dateimanager – Sofortsuche</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px; box-sizing: border-box; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; font-size: 13px; color: #1f1f23; background: #fafafb; overflow: hidden">
+
+<header style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #f3f3f5; border-bottom: 1px solid #dadade; flex-wrap: wrap">
+<button aria-label="Zurück (Alt+Links)" style="width: 34px; height: 34px; border: 0; border-radius: 6px; background: transparent; color: #1f1f23; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
+</button>
+<label style="flex: 1 1 520px; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 8px; background: #ffffff; box-shadow: 0 0 0 2px #3584e4; box-sizing: border-box">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1c62c4" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"></path></svg>
+<input type="search" aria-label="Suchbegriff" value="sommerfest" style="border: 0; background: transparent; outline: none; font: inherit; font-size: 14px; color: #1f1f23; width: 100%">
+<span style="font-size: 11px; color: #5c5c62; white-space: nowrap">auch: *.jpg · größer:1M · geändert:2026</span>
+</label>
+<div role="group" aria-label="Suchbereich" style="display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: #e3e3e6">
+<sc-for list="{{scopes}}" as="s" hint-placeholder-count="4">
+<button aria-pressed="{{s.pressed}}" style="height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: {{s.bg}}; color: {{s.fg}}; font: inherit; font-weight: {{s.weight}}; box-shadow: {{s.shadow}}; white-space: nowrap">{{s.name}}</button>
+</sc-for>
+</div>
+<div style="display: flex; gap: 8px; margin-left: 4px">
+<sc-for list="{{winctl}}" as="w" hint-placeholder-count="3">
+<button aria-label="{{w.label}}" style="width: 24px; height: 24px; border: 0; border-radius: 12px; background: #e3e3e6; color: #1f1f23; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="{{w.d}}"></path></svg>
+</button>
+</sc-for>
+</div>
+</header>
+
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid #dadade; flex-wrap: wrap">
+<sc-for list="{{chips}}" as="f" hint-placeholder-count="3">
+<span style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 12px; border-radius: 14px; background: #dde9fa; color: #174f9e; font-weight: 600; font-size: 12px">{{f.text}}
+<button aria-label="Filter entfernen" style="width: 22px; height: 22px; border: 0; border-radius: 11px; background: transparent; color: #174f9e; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</span>
+</sc-for>
+<button style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px dashed #b8b8be; border-radius: 14px; background: transparent; color: #1f1f23; font: inherit; font-size: 12px">
+<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Filter</button>
+<div style="flex: 1"></div>
+<span style="color: #5c5c62; font-size: 12px"><strong style="color: #1f1f23">238 Treffer</strong> in 9 ms · Index aktuell (vor 2 Min.) · 1,2 Mio. Dateien</span>
+</div>
+
+<div style="flex: 1; min-height: 0; display: flex; flex-wrap: wrap">
+<nav aria-label="Ergebnisse eingrenzen" style="flex: 1 1 220px; max-width: 240px; box-sizing: border-box; background: #ebebed; border-right: 1px solid #dadade; padding: 14px 10px; display: flex; flex-direction: column; gap: 16px; overflow: hidden">
+<sc-for list="{{facets}}" as="g" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column; gap: 1px">
+<div style="font-size: 11px; font-weight: 600; color: #5c5c62; padding: 0 8px 4px">{{g.title}}</div>
+<sc-for list="{{g.items}}" as="it" hint-placeholder-count="4">
+<button style="display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: {{it.bg}}; color: {{it.fg}}; font: inherit; font-weight: {{it.weight}}; text-align: left">
+<span style="flex: 1">{{it.name}}</span><span style="font-size: 11px; color: #5c5c62; font-variant-numeric: tabular-nums">{{it.n}}</span>
+</button>
+</sc-for>
+</div>
+</sc-for>
+</nav>
+
+<main style="flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; background: #ffffff; padding-top: 4px">
+<div style="display: flex; align-items: center; height: 32px; padding: 0 20px; color: #5c5c62; font-size: 12px; font-weight: 600; border-bottom: 1px solid #dadade; margin-bottom: 4px">
+<div style="flex: 1 1 0">Name</div>
+<div style="flex: 1 1 0">Ordner</div>
+<div style="width: 76px; text-align: right; padding-right: 20px">Größe</div>
+<div style="width: 140px">Geändert</div>
+</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="15">
+<div style="display: flex; align-items: center; height: 34px; padding: 0 14px; margin: 0 6px; border-radius: 6px; background: {{r.bg}}; box-shadow: {{r.ring}}">
+<div style="flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px">
+<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="{{r.shape}}" fill="{{r.tint}}" stroke="{{r.color}}" stroke-width="1.5" stroke-linejoin="round"></path></svg>
+<span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.pre}}<mark style="background: #fbe39a; color: #1f1f23; border-radius: 3px; padding: 0 1px">{{r.hit}}</mark>{{r.post}}</span>
+</div>
+<div style="flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 6px; color: #5c5c62">
+<span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.dir}}</span>
+<span style="font-size: 10px; font-weight: 700; color: {{r.tagFg}}; white-space: nowrap">{{r.tag}}</span>
+</div>
+<div style="width: 76px; text-align: right; padding-right: 20px; color: #5c5c62; font-variant-numeric: tabular-nums">{{r.size}}</div>
+<div style="width: 140px; color: #5c5c62">{{r.date}}</div>
+</div>
+</sc-for>
+</main>
+</div>
+
+<footer style="display: flex; align-items: center; gap: 16px; height: 30px; padding: 0 14px; background: #f3f3f5; border-top: 1px solid #dadade; font-size: 12px; color: #5c5c62; flex-wrap: wrap; overflow: hidden">
+<span style="color: #1f1f23">238 Treffer · 1 ausgewählt</span>
+<div style="flex: 1"></div>
+<sc-for list="{{keys}}" as="k" hint-placeholder-count="4">
+<span style="display: flex; align-items: center; gap: 5px"><kbd style="font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid #c8c8cc; background: #ffffff; color: #1f1f23">{{k.key}}</kbd>{{k.text}}</span>
+</sc-for>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const scope = (name, on) => ({
+      name, pressed: on ? 'true' : 'false',
+      bg: on ? '#ffffff' : 'transparent', fg: on ? '#1f1f23' : '#5c5c62',
+      weight: on ? 600 : 400, shadow: on ? '0 1px 2px rgba(0,0,0,0.15)' : 'none',
+    });
+    const scopes = [
+      scope('Dieser Ordner', false),
+      scope('Persönlicher Ordner', false),
+      scope('Ganzer Rechner', true),
+      scope('+ Netzlaufwerke', false),
+    ];
+    const winctl = [
+      { label: 'Minimieren', d: 'M6 12h12' },
+      { label: 'Maximieren', d: 'M6 6h12v12H6z' },
+      { label: 'Schließen', d: 'M6 6l12 12M18 6L6 18' },
+    ];
+    const chips = [
+      { text: 'Typ: Bilder' },
+      { text: 'Größe: über 1 MB' },
+      { text: 'Geändert: 2026' },
+    ];
+    const item = (name, n, on) => ({ name, n, bg: on ? '#dde9fa' : 'transparent', fg: on ? '#174f9e' : '#1f1f23', weight: on ? 600 : 400 });
+    const facets = [
+      { title: 'Typ', items: [item('Bilder', '196', true), item('Dokumente', '24'), item('Videos', '11'), item('Audio', '4'), item('Ordner', '3')] },
+      { title: 'Ort', items: [item('~/Bilder', '171'), item('~/Dokumente', '38'), item('NAS (Index)', '27'), item('USB-Stick', '2')] },
+      { title: 'Geändert', items: [item('Heute', '6'), item('Diese Woche', '19'), item('Dieses Jahr', '238', true), item('Älter', '—')] },
+    ];
+    const img = { shape: 'M4 5h16v14H4z', color: '#9141ac', tint: '#f4ecf7' };
+    const doc = { shape: 'M6 2.5h8l4.5 4.5v14.5H6z', color: '#1c71d8', tint: '#e8f0fb' };
+    const vid = { shape: 'M4 6h12v12H4z', color: '#e01b24', tint: '#fce9ea' };
+    const row = (pre, hit, post, dir, size, date, t, tag, sel) => Object.assign({
+      pre, hit, post, dir, size, date,
+      tag: tag || '', tagFg: tag === 'NAS' ? '#1d6b3a' : '#8a4300',
+      bg: sel ? '#dde9fa' : 'transparent', ring: sel ? 'inset 0 0 0 1px #3584e4' : 'none',
+    }, t);
+    const rows = [
+      row('Plakat ', 'Sommerfest', '.png', '~/Dokumente/Verein', '2,4 MB', 'Heute 14:02', img, '', true),
+      row('', 'Sommerfest', '-Einladung.pdf', '~/Dokumente/Verein/Vorlagen', '1,3 MB', 'Gestern 10:12', doc),
+      row('', 'sommerfest', '_banner_final.png', '~/Downloads', '3,1 MB', 'Gestern 08:47', img),
+      row('IMG_4801 ', 'sommerfest', '.jpg', '~/Bilder/Sommerfest 2026', '4,1 MB', '14.09.2026 18:02', img),
+      row('IMG_4802 ', 'sommerfest', '.jpg', '~/Bilder/Sommerfest 2026', '3,9 MB', '14.09.2026 18:03', img),
+      row('IMG_4803 ', 'sommerfest', '.jpg', '~/Bilder/Sommerfest 2026', '4,4 MB', 'Heute 11:40', img),
+      row('', 'Sommerfest', ' Aufbau.mp4', '~/Videos', '182 MB', '15.09.2026 09:20', vid),
+      row('', 'Sommerfest', ' Gruppenfoto.jpg', 'NAS/Fotos/Sommerfest 2026', '6,2 MB', '15.09.2026 21:05', img, 'NAS'),
+      row('', 'Sommerfest', ' Bühne.jpg', 'NAS/Fotos/Sommerfest 2026', '5,8 MB', '15.09.2026 20:44', img, 'NAS'),
+      row('Flyer ', 'Sommerfest', ' A5.png', '~/Dokumente/Verein/Website', '1,9 MB', '02.09.2026 16:30', img),
+      row('', 'Sommerfest', '-Helferplan.pdf', '~/Dokumente/Verein/Archiv', '1,1 MB', '28.08.2026 19:15', doc),
+      row('', 'sommerfest', '-logo@2x.png', '/media/thomas/USB-Stick/Website', '1,4 MB', '20.08.2026 11:02', img, 'USB'),
+      row('', 'Sommerfest', ' Kinderecke.jpg', '~/Bilder/Sommerfest 2026', '4,7 MB', '14.09.2026 16:12', img),
+      row('', 'Sommerfest', ' Tombola.jpg', '~/Bilder/Sommerfest 2026', '4,3 MB', '14.09.2026 17:48', img),
+      row('', 'Sommerfest', ' Abbau.jpg', '~/Bilder/Sommerfest 2026', '3,6 MB', '14.09.2026 23:10', img),
+    ];
+    const keys = [
+      { key: '↑ ↓', text: 'auswählen' },
+      { key: 'Enter', text: 'öffnen' },
+      { key: 'Strg+Enter', text: 'Ordner öffnen' },
+      { key: 'Esc', text: 'Suche schließen' },
+    ];
+    return { scopes, winctl, chips, facets, rows, keys };
+  }
+}
+</script>
+</body>
+</html>

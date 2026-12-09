@@ -92,32 +92,73 @@ in COSMIC Files abgeschaltet (stürzt ab), libcosmic nur über Git. Ergebnis: GT
 - `platform`: GIO/gvfs, UDisks2 über GIO, Symbolthema, Vorschaubilder, „Öffnen mit“, D-Bus.
 - `app`: Oberfläche. Grundsatz wie bei Arke: Der Oberflächen-Thread wartet nie auf das Dateisystem.
 
-## 5. Phasen (Entwurf)
+## 5. Oberflächen-Entwurf (abgenommen 2026-12-09)
+
+Der Nutzer hat den Entwurf am 2026-12-09 angenommen („das ist das, was mir bei den anderen Dateimanagern gefehlt
+hat“). **Er ist für die Umsetzung verbindlich.** Design-Leinwand (privat): https://claude.ai/artifact/95dA2kYsuKGqRUJCTLnNk8,
+Kopie der Quelldateien in `docs/entwurf/ui/` (`*.dc.html`, nur als Nachschlagewerk; zum Ansehen die Leinwand).
+Look: Zorin/Adwaita (libadwaita-Farben, Schrift Inter vom System, Adwaita-Blau als Akzent), hell und dunkel nach
+Systemeinstellung. Ideen aus Arke und dem Windows-11-Explorer, kein Code.
+
+| Ansicht (Leinwand) | Inhalt |
+|---|---|
+| Hauptfenster hell/dunkel | Kopfleiste: Seitenleiste ein/aus, Zurück, Vor, Hoch, Neu laden, Pfad als Brotkrumen (Klick ins Leere oder Strg+L = Textfeld), Suchfeld „In ‚Ordner‘ suchen (Strg+F)“, Hauptmenü, Fensterknöpfe. Tableiste. Befehlsleiste: Neu ▾, Ausschneiden, Kopieren, Einfügen, Umbenennen, Papierkorb, Sortieren ▾, Filter ▾, Ansicht Details/Liste/Symbole, Vorschau ein/aus, Geteilt ein/aus. Seitenleiste: Schnellzugriff als 3×2-Kacheln mit farbigen Symbolen, Persönlicher Ordner, Zuletzt verwendet, Papierkorb mit Anzahl, Laufwerke mit Belegungsbalken, Netzwerk mit Statuspunkt (verbunden/offline), „Mit Server verbinden …“, Einstellungen unten. Liste: Spalten Name, Geändert, Größe, Typ; farbige Symbole je Dateiart; Zeilen abgerundet, Auswahl hellblau mit Akzentrand. Vorschau rechts: Bild, Name, Typ/Größe, „Öffnen“, „Öffnen mit ▾“, Eigenschaften. Statuszeile: Anzahl und Auswahl mit Größe, freier Speicher, Übertragungs-Knopf mit Fortschritt, Ladezeit. |
+| Geteilte Ansicht und Ordnervergleich | Zwei Bereiche mit eigener Pfadleiste, aktiver Bereich mit Akzentlinie und „AKTIV“; Vergleichsleiste mit Zählern (gleich, nur links, neuer, nur rechts), „Nur Unterschiede zeigen“, „Unterschiede nach rechts kopieren“; Abzeichen je Datei; Tasten Tab, F3, Umschalt+F5/F6. |
+| Sofortsuche | Großes Suchfeld mit Kurzsyntax (`*.jpg`, `größer:1M`, `geändert:2026`), Bereich Dieser Ordner / Persönlicher Ordner / Ganzer Rechner / + Netzlaufwerke, Filter-Chips, Spalte zum Eingrenzen mit Treffer-Zahlen (Typ, Ort, Geändert), Treffer mit markierter Fundstelle und Ordnerspalte, Zeile „238 Treffer in 9 ms · Index aktuell“. |
+| Kontextmenü, Übertragungen, Netz offline | Kontextmenü mit Schnellleiste (Ausschneiden, Kopieren, Umbenennen, Löschen) und Einträgen mit Tastenkürzeln; Übertragungsfenster: Fortschritt mit Pause/Abbruch, wartende Aufträge, Konfliktfrage (Ersetzen, Beide behalten, Überspringen, für alle), „Rückgängig“; Hinweis „… nicht erreichbar – nach 0,8 s abgebrochen“ mit „Erneut versuchen“. |
+
+**Abgleich:** Nach jedem Schritt wird die Umsetzung mit der Leinwand verglichen; Abweichungen stehen im Bericht an den
+Nutzer und hier unter „Abweichungen“. Was sich bei der Umsetzung besser lösen ließe, wird vorgeschlagen, nicht
+eigenmächtig geändert.
+
+**Abweichungen des heutigen Stands (1.2) vom Entwurf**, werden in 1.3 behoben: Spaltenreihenfolge (heute Größe vor
+Geändert), Pfadleiste nur als Textfeld statt Brotkrumen, Navigation und Filter in einer eigenen Leiste statt in der
+Kopfleiste, graue Symbole statt farbiger je Dateiart, Titel „Dateimanager“ in der Kopfleiste (Entwurf: kein Titel),
+Statuszeile ohne freien Speicher.
+
+**Grenzen von GTK4/libadwaita 1.5 (Zorin 18), bekannt vorab:** Kachel-Seitenleiste und Befehlsleiste gibt es nicht
+fertig, sie werden aus Standard-Widgets gebaut (FlowBox, Buttons). Die Akzentfarbe folgt in libadwaita 1.5 nicht
+der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im Entwurf.
+
+## 6. Phasen (Entwurf)
 
 0. **Entscheidungen und Prototyp:** (1) Toolkit, Name, Lizenz, Repo. (2) Prüfstein-Prototyp aus Abschnitt 2.
-1. **Kern und Ansicht:** Ordner anzeigen (Details, Liste, Symbole), Navigation mit Pfadleiste als Text, Tabs,
-   geteilte Ansicht, vollständige Tastaturbedienung, Filter beim Tippen, Live-Aktualisierung, versteckte Dateien.
-   Schritte (freigegeben 2026-12-09):
+   (3) Oberflächen-Entwurf (Abschnitt 5). **Erledigt.**
+1. **Kern und Ansicht** nach dem Entwurf. Jeder Schritt nach „go“, danach Test durch den Nutzer und Abgleich:
    - 1.1 Gerüst: Workspace `crates/dm-core` (ohne Oberfläche, mit Tests) und `crates/dm-app` (GTK). **Erledigt.**
    - 1.2 Detailansicht: schnelles Lesen (lokal `std::fs` im Hintergrund, sonst GIO), Sortieren, Ordner zuerst,
      versteckte Dateien (auch `.hidden`), Pfadleiste als Text, Zurück/Vor/Hoch/Home, Öffnen, Filter beim Tippen,
-     Statuszeile, beim Hochgehen den vorherigen Ordner markieren. **Umgesetzt 2026-12-09, Test durch den Nutzer
-     offen.** Gemessen: 99 999 Einträge lokal in ca. 0,4 s gelesen (inkl. MIME-Typ aus dem Namen; GIO: 0,9 s).
-   - 1.3 Live-Aktualisierung (Änderungen einzeln einpflegen statt neu laden).
-   - 1.4 Tabs.
-   - 1.5 Geteilte Ansicht (zwei Bereiche, F3).
-   - 1.6 Listen- und Symbolansicht.
-   - 1.7 Tastatur vervollständigen, Tastenkürzel-Übersicht, Einstellungen merken (Fenster, Ansicht, Sortierung).
-2. **Dateioperationen:** Warteschlange mit Fortschritt, Pause und Abbruch, Konfliktdialog, Papierkorb,
-   Rückgängig, Umbenennen (auch mehrere Dateien), Zwischenablage, Ziehen und Ablegen, „Öffnen mit“,
-   Eigenschaften, Rechte.
-3. **Netz und Server:** SMB und SFTP über gvfs, gespeicherte Verbindungen, Lesezeichen, Laufwerke einbinden und
-   auswerfen, schnelles Scheitern bei offline (Zeitlimits, nie im Oberflächen-Thread).
-4. **Suche:** Sofortsuche im Ordner; Index über die ganze Platte (erster Lauf parallel, danach Änderungen über
-   fanotify bzw. inotify), Filter nach Typ, Größe, Datum; Inhaltssuche später.
+     Statuszeile, beim Hochgehen den vorherigen Ordner markieren. **Umgesetzt 2026-12-09.** Gemessen: 99 999
+     Einträge lokal in ca. 0,4 s gelesen (inkl. MIME-Typ aus dem Namen; GIO: 0,9 s).
+   - 1.3 **Fensteraufbau nach Entwurf:** Kopfleiste (Seitenleisten-Knopf, Zurück/Vor/Hoch/Neu laden, Brotkrumen
+     mit Textmodus, Suchfeld als Filter im Ordner, Hauptmenü), Befehlsleiste (Sortieren, Filter, Ansicht,
+     Vorschau, Geteilt; die Dateibefehle sichtbar, aktiv ab Phase 2), Spalten in Entwurfsreihenfolge, farbige
+     Symbole je Dateiart, Zeilenstil, Statuszeile mit freiem Speicher und Ladezeit. Behebt die Abweichungen oben.
+   - 1.4 **Seitenleiste:** Schnellzugriff-Kacheln (XDG-Benutzerordner), Persönlicher Ordner, Zuletzt verwendet,
+     Papierkorb mit Anzahl, Laufwerke mit Belegung, Netzwerk-Abschnitt mit eingebundenen Orten und Status (Verbinden
+     und schnelles Scheitern in Phase 3), Einstellungen-Knopf. F9 ein/aus.
+   - 1.5 Live-Aktualisierung (Änderungen einzeln einpflegen statt neu laden).
+   - 1.6 **Tabs** (Tableiste wie im Entwurf, Strg+T, Strg+W, Strg+Tab, Mittelklick öffnet im neuen Tab).
+   - 1.7 **Vorschaubereich** rechts: Bild (Bilder direkt), Name, Typ und Größe, „Öffnen“, „Öffnen mit“,
+     Eigenschaften; ein/aus über die Befehlsleiste. Weitere Dateiarten und Leertaste-Schnellansicht in Phase 5.
+   - 1.8 **Geteilte Ansicht** (F3): zwei Bereiche mit eigener Pfadleiste, aktiver Bereich markiert, Tab wechselt.
+   - 1.9 **Listen- und Symbolansicht** (Strg+1/2/3); Vorschaubilder in Phase 5.
+   - 1.10 Tastatur vervollständigen, Tastenkürzel-Übersicht, Einstellungen merken (Fenster, Ansicht, Sortierung,
+     Seitenleiste, Vorschau).
+2. **Dateioperationen** nach Entwurf „Kontextmenü, Übertragungen“: Warteschlange mit Fortschritt, Pause und
+   Abbruch, Übertragungsfenster mit Konfliktfrage, Knopf in der Statuszeile, Papierkorb, Rückgängig, Umbenennen
+   (auch mehrere Dateien), Zwischenablage, Ziehen und Ablegen, Kontextmenü mit Schnellleiste, „Öffnen mit“,
+   „Im Terminal öffnen“, „Pfad kopieren“, Komprimieren, Eigenschaften, Rechte; dazu der **Ordnervergleich** aus dem
+   Entwurf „Geteilte Ansicht“ (Vergleichsleiste, Abzeichen, Unterschiede kopieren, Umschalt+F5/F6).
+3. **Netz und Server:** SMB und SFTP über gvfs, „Mit Server verbinden …“, gespeicherte Verbindungen, Lesezeichen,
+   Laufwerke einbinden und auswerfen, Statuspunkte in der Seitenleiste, schnelles Scheitern bei offline (Zeitlimits,
+   nie im Oberflächen-Thread, Hinweis mit „Erneut versuchen“ wie im Entwurf).
+4. **Suche** nach Entwurf „Sofortsuche“: Index über die ganze Platte (erster Lauf parallel, danach Änderungen über
+   fanotify bzw. inotify), Bereich, Kurzsyntax, Filter-Chips, Spalte zum Eingrenzen, markierte Fundstelle;
+   Inhaltssuche später.
 5. **Vorschau:** Leertaste wie Quick Look (Bilder, Text/Code, Markdown, PDF, Archive), Vorschaubilder nach
-   freedesktop-Standard.
+   freedesktop-Standard (auch in der Symbolansicht und im Vorschaubereich).
 6. **Einbindung und Paket:** als Standard-Dateimanager eintragen (`inode/directory`), D-Bus
    `org.freedesktop.FileManager1` („Im Ordner anzeigen“ aus Browsern), Einstellungen, `.deb`.
 
-Danach: Feinschliff, Ordnervergleich, Arbeitsbereiche und die Einbindung in die eigene Distro.
+Danach: Feinschliff, Arbeitsbereiche und die Einbindung in die eigene Distro.

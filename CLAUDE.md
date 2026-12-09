@@ -15,7 +15,9 @@ Muss-Liste (Nutzer, 2026-12-09):
 4. **Tastatur und Tempo:** alles per Tastatur, die Oberfläche friert nie ein, große Ordner flüssig,
    Kopier-Warteschlange.
 
-Zielsystem vorerst Zorin OS 18 / Debian-basierte Systeme mit GNOME unter Wayland; Distro-Fragen später.
+Zielsystem: die geplante eigene Distro **direkt auf Debian 13 oder neuer, Desktop COSMIC** (Rust); dort sollen
+auch die bisherigen Desktop-Projekte (nicht die reinen Serverprogramme) ohne Probleme laufen (Nutzer, 2026-12-09,
+zur Information, noch kein Vorhaben). Bis dahin wird unter Zorin OS 18 (GNOME, Wayland) entwickelt und getestet.
 
 ## Arbeitsregeln
 
@@ -31,8 +33,9 @@ Zielsystem vorerst Zorin OS 18 / Debian-basierte Systeme mit GNOME unter Wayland
 
 Entschieden (Nutzer, 2026-12-09): **MIT OR Apache-2.0**; Repo `tomCSLK/dateimanager`, **privat** bis zum ersten
 Release (Name des Repos folgt dem späteren Programmnamen).
-Offen: **Oberflächen-Technik** (GTK4 + GIO hat den Prüfstein bestanden; vorher noch derselbe Prüfstein mit
-libcosmic, `PLAN.md` Abschnitt 2), **Name** (Arbeitstitel „Dateimanager“).
+Offen: **Oberflächen-Technik**. Beide Prüfsteine bestanden (`PLAN.md` Abschnitt 2); unter Zorin passt GTK4
+besser (libcosmic dort schwarz), mit COSMIC als Ziel-Desktop spricht aber viel für libcosmic. Vor der Festlegung
+beide Prototypen unter COSMIC ansehen. **Name** (Arbeitstitel „Dateimanager“).
 
 ## Nebenbei: Arke-Probe
 

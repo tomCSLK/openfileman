@@ -42,6 +42,33 @@ const TILES: [Tile; 6] = [
     Tile { label: "Videos", dir: glib::UserDirectory::Videos, path: "M4 6h12v12H4zM16 10l5-3v10l-5-3", color: "#e01b24", color_dark: "#e01b24" },
 ];
 
+const FOLDER: &str = "M3 6h6l2 2h10v11H3z";
+
+/// Strichsymbol für einen Ort (Tabs): Benutzerordner, Papierkorb, Netz usw. wie in der Seitenleiste.
+pub fn place_icon(file: &gio::File) -> &'static str {
+    if file.has_uri_scheme("trash") {
+        return TRASH;
+    }
+    if file.has_uri_scheme("recent") {
+        return RECENT;
+    }
+    let scheme = file.uri_scheme().map(|s| s.to_string()).unwrap_or_default();
+    if NET_SCHEMES.contains(&scheme.as_str()) {
+        return SERVER;
+    }
+    let Some(path) = file.path() else { return FOLDER };
+    if path == glib::home_dir() {
+        return HOME;
+    }
+    if path == std::path::Path::new("/") {
+        return DRIVE;
+    }
+    TILES
+        .iter()
+        .find(|t| glib::user_special_dir(t.dir).is_some_and(|d| d == path))
+        .map_or(FOLDER, |t| t.path)
+}
+
 pub struct Sidebar {
     pub root: gtk::ScrolledWindow,
     drives: gtk::Box,
@@ -57,6 +84,7 @@ pub struct Sidebar {
     dynamic: RefCell<Vec<(gio::File, gtk::Widget)>>,
     location: RefCell<Option<gio::File>>,
     on_navigate: RefCell<Option<NavigateFn>>,
+    on_open_tab: RefCell<Option<NavigateFn>>,
     monitor: gio::VolumeMonitor,
     trash_monitor: RefCell<Option<gio::FileMonitor>>,
     bookmarks: RefCell<Vec<(String, Option<String>)>>,
@@ -91,6 +119,7 @@ impl Sidebar {
             dynamic: RefCell::new(Vec::new()),
             location: RefCell::new(None),
             on_navigate: RefCell::new(None),
+            on_open_tab: RefCell::new(None),
             monitor: gio::VolumeMonitor::get(),
             trash_monitor: RefCell::new(None),
             bookmarks: RefCell::new(Vec::new()),
@@ -220,6 +249,11 @@ impl Sidebar {
         *self.on_navigate.borrow_mut() = Some(Rc::new(f));
     }
 
+    /// Mittelklick auf einen Ort: in neuem Tab öffnen.
+    pub fn connect_open_tab(&self, f: impl Fn(gio::File) + 'static) {
+        *self.on_open_tab.borrow_mut() = Some(Rc::new(f));
+    }
+
     /// Den Eintrag des aktuellen Ordners hervorheben (nur bei genauer Übereinstimmung).
     pub fn set_location(&self, file: &gio::File) {
         *self.location.borrow_mut() = Some(file.clone());
@@ -280,6 +314,18 @@ impl Sidebar {
                 cb(t.clone());
             }
         });
+        let middle = gtk::GestureClick::builder().button(2).build();
+        let w = Rc::downgrade(self);
+        let t = target.clone();
+        middle.connect_released(move |g, _, _, _| {
+            g.set_state(gtk::EventSequenceState::Claimed);
+            let Some(s) = w.upgrade() else { return };
+            let cb = s.on_open_tab.borrow().clone();
+            if let Some(cb) = cb {
+                cb(t.clone());
+            }
+        });
+        button.add_controller(middle);
         let list = if fixed { &self.fixed } else { &self.dynamic };
         list.borrow_mut().push((target, button.clone().upcast()));
         button

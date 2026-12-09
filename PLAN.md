@@ -166,6 +166,18 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      dafür kurz aus, sonst 150 ms; beim Laden und Umsortieren bleibt es an). Netzorte (SMB, SFTP) melden über
      GVfs keine Änderungen, dort F5; mehr dazu in Phase 3. Am Entwurf ändert sich nichts Sichtbares.
    - 1.6 **Tabs** (Tableiste wie im Entwurf, Strg+T, Strg+W, Strg+Tab, Mittelklick öffnet im neuen Tab).
+     **Umgesetzt 2026-12-09, Test durch den Nutzer offen.** Eigene Tableiste statt `adw::TabBar` (die ist
+     zentriert und gleich breit): Tabs linksbündig bis 230 px, bei vielen Tabs alle gleich schmaler, Symbol je
+     Ort wie in der Seitenleiste (aktiv in Ordnerfarbe), × und Mittelklick schließen, „+“ öffnet. Jeder Tab hat
+     eigenen Verlauf, Suchtext, Sortierung und Filter; Kopf-, Befehls- und Statusleiste zeigen den aktiven.
+     Tasten: Strg+T (derselbe Ordner, rechts daneben), Strg+W (Tab; der letzte schließt das Fenster),
+     Strg+Umschalt+W (Fenster), Strg+Tab/Strg+Bild ab, Strg+Umschalt+Tab/Strg+Bild auf, Alt+1 … Alt+9 (Alt+9 =
+     letzter Tab). Mittelklick auf einen Ordner in der Liste oder in der Seitenleiste öffnet ihn im neuen Tab
+     im Hintergrund. Geschlossene Tabs geben ihren Bereich frei (Laden abgebrochen, Überwachung beendet).
+     Mehrere Angaben beim Start (`dateimanager A B`) ergeben ein Fenster mit je einem Tab statt mehrerer
+     Fenster. Testhaken `DM_AKTIONEN="new-tab,next-tab,…"` löst Fensteraktionen vor dem Schnappschuss aus.
+     Abweichung: Die Tableiste ist auch bei nur einem Tab sichtbar (wie im Entwurf, der immer drei zeigt).
+     Noch nicht: Tabs verschieben (Ziehen), geschlossenen Tab wiederherstellen (Vorschlag Strg+Umschalt+T).
    - 1.7 **Vorschaubereich** rechts: Bild (Bilder direkt), Name, Typ und Größe, „Öffnen“, „Öffnen mit“,
      Eigenschaften; ein/aus über die Befehlsleiste. Weitere Dateiarten und Leertaste-Schnellansicht in Phase 5.
    - 1.8 **Geteilte Ansicht** (F3): zwei Bereiche mit eigener Pfadleiste, aktiver Bereich markiert, Tab wechselt.

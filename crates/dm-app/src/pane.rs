@@ -19,6 +19,8 @@ use crate::format;
 use crate::icons;
 use crate::item::{Item, entry_of};
 
+type OpenFn = Rc<dyn Fn(gio::File)>;
+
 /// Was Kopf- und Statuszeile anzeigen.
 #[derive(Clone, Debug, Default)]
 pub struct Status {
@@ -51,6 +53,23 @@ pub struct Pane {
     live: RefCell<Live>,
     /// Name → Eintrag, damit Live-Änderungen ihren Eintrag finden, ohne die ganze Liste abzusuchen
     index: RefCell<HashMap<OsString, Item>>,
+    /// Mittelklick auf einen Ordner: im neuen Tab öffnen (setzt das Fenster)
+    on_open_tab: RefCell<Option<OpenFn>>,
+}
+
+impl Drop for Pane {
+    /// Tab geschlossen: Laden abbrechen, Überwachung beenden.
+    fn drop(&mut self) {
+        if let Some(c) = self.state.get_mut().cancel.take() {
+            c.cancel();
+        }
+        if let Some(m) = self.live.get_mut().monitor.take() {
+            m.cancel();
+        }
+        if std::env::var_os("DM_ZEIT").is_some() {
+            eprintln!("Bereich freigegeben: {}", self.state.get_mut().location.parse_name());
+        }
+    }
 }
 
 /// Live-Aktualisierung: Ordnerüberwachung und gesammelte, noch nicht eingepflegte Änderungen.
@@ -78,6 +97,8 @@ struct State {
     cancel: Option<Cancel>,
     generation: u64,
     needle: String,
+    /// Suchtext wie eingegeben (für das Suchfeld beim Tabwechsel)
+    needle_raw: String,
     /// Nach dem Laden diesen Eintrag markieren (beim Hochgehen: der Ordner, aus dem man kam)
     focus_name: Option<OsString>,
     /// Nach dem Laden den Fokus auf den ersten Eintrag setzen (wenn nichts anderes gemerkt ist)
@@ -124,6 +145,7 @@ impl Pane {
                 cancel: None,
                 generation: 0,
                 needle: String::new(),
+                needle_raw: String::new(),
                 focus_name: None,
                 focus_first: None,
                 loading: false,
@@ -138,6 +160,7 @@ impl Pane {
             change_pending: Cell::new(false),
             live: RefCell::new(Live::default()),
             index: RefCell::new(HashMap::new()),
+            on_open_tab: RefCell::new(None),
         });
 
         pane.add_columns();
@@ -154,13 +177,15 @@ impl Pane {
 
     fn add_columns(self: &Rc<Self>) {
         let factory = gtk::SignalListItemFactory::new();
-        factory.connect_setup(|_, obj| {
+        let weak = Rc::downgrade(self);
+        factory.connect_setup(move |_, obj| {
             let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
             let image = gtk::Image::new();
             image.set_pixel_size(18);
             row.append(&image);
             row.append(&gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::Middle).build());
+            Self::middle_click(&weak, &row, li);
             li.set_child(Some(&row));
         });
         factory.connect_bind(|_, obj| {
@@ -198,8 +223,16 @@ impl Pane {
         self.text_column("Typ", 180, 0.0, SortColumn::Type, format::kind);
     }
 
-    fn text_column(&self, title: &str, width: i32, xalign: f32, column: SortColumn, text: fn(&dm_core::Entry) -> String) {
+    fn text_column(
+        self: &Rc<Self>,
+        title: &str,
+        width: i32,
+        xalign: f32,
+        column: SortColumn,
+        text: fn(&dm_core::Entry) -> String,
+    ) {
         let factory = gtk::SignalListItemFactory::new();
+        let weak = Rc::downgrade(self);
         factory.connect_setup(move |_, obj| {
             let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
             let label = gtk::Label::builder().xalign(xalign).ellipsize(gtk::pango::EllipsizeMode::End).build();
@@ -208,6 +241,7 @@ impl Pane {
                 label.add_css_class("numeric");
                 label.set_margin_end(8);
             }
+            Self::middle_click(&weak, &label, li);
             li.set_child(Some(&label));
         });
         factory.connect_bind(move |_, obj| {
@@ -240,6 +274,7 @@ impl Pane {
 
         let w = Rc::downgrade(self);
         self.view.connect_activate(move |_, pos| with(&w, |p| p.activate(pos)));
+
 
         // Rücktaste = hoch, nur wenn die Liste den Fokus hat (in Textfeldern löscht sie)
         let shortcuts = gtk::ShortcutController::new();
@@ -276,6 +311,39 @@ impl Pane {
                 p.selection.items_changed(0, n, n);
             })
         });
+    }
+
+    pub fn connect_open_tab(&self, f: impl Fn(gio::File) + 'static) {
+        *self.on_open_tab.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Mittelklick auf eine Zelle öffnet einen Ordner in einem neuen Tab (im Hintergrund, wie im Browser).
+    fn middle_click(weak: &Weak<Self>, cell: &impl IsA<gtk::Widget>, li: &gtk::ListItem) {
+        let middle = gtk::GestureClick::builder().button(2).build();
+        let w = weak.clone();
+        let li = li.downgrade();
+        middle.connect_released(move |g, _, _, _| {
+            let Some(item) = li.upgrade().and_then(|li| li.item()).and_downcast::<Item>() else { return };
+            g.set_state(gtk::EventSequenceState::Claimed);
+            with(&w, |p| p.open_in_tab(&item));
+        });
+        cell.add_controller(middle);
+    }
+
+    fn open_in_tab(&self, item: &Item) {
+        let e = item.entry();
+        if !e.is_dir() {
+            return;
+        }
+        let file = match &e.target {
+            Some(t) => gio::File::for_uri(t),
+            None => self.location().child(&e.name),
+        };
+        drop(e);
+        let cb = self.on_open_tab.borrow().clone();
+        if let Some(cb) = cb {
+            cb(file);
+        }
     }
 
     pub fn connect_changed(&self, f: impl Fn() + 'static) {
@@ -391,6 +459,7 @@ impl Pane {
             st.error = None;
             st.free = None;
             st.needle.clear();
+            st.needle_raw.clear();
             let cancel = Cancel::default();
             st.cancel = Some(cancel.clone());
             (st.generation, cancel)
@@ -797,6 +866,7 @@ impl Pane {
         let needle = text.to_lowercase();
         let change = {
             let mut st = self.state.borrow_mut();
+            st.needle_raw = text.to_string();
             if st.needle == needle {
                 return;
             }
@@ -811,6 +881,11 @@ impl Pane {
             change
         };
         self.filter.changed(change);
+    }
+
+    /// Aktueller Filtertext (Suchfeld), je Tab.
+    pub fn filter_text(&self) -> String {
+        self.state.borrow().needle_raw.clone()
     }
 
     pub fn show_hidden(&self) -> bool {
@@ -858,10 +933,6 @@ impl Pane {
 
     pub fn focus_list(&self) {
         self.view.grab_focus();
-    }
-
-    pub fn list_widget(&self) -> gtk::Widget {
-        self.view.clone().upcast()
     }
 
     pub fn status(&self) -> Status {

@@ -9,6 +9,7 @@ mod item;
 mod pane;
 mod pathbar;
 mod sidebar;
+mod tabs;
 mod window;
 
 use adw::prelude::*;
@@ -24,12 +25,9 @@ fn main() -> glib::ExitCode {
     }
     let app = adw::Application::builder().application_id(APP_ID).flags(flags).build();
     app.connect_startup(|_| load_css());
-    app.connect_activate(|app| window::open(app, gio::File::for_path(glib::home_dir())));
-    app.connect_open(|app, files, _| {
-        for f in files {
-            window::open(app, f.clone());
-        }
-    });
+    app.connect_activate(|app| window::open(app, &[]));
+    // Mehrere Angaben: ein Fenster mit je einem Tab
+    app.connect_open(|app, files, _| window::open(app, files));
     for (action, keys) in [
         ("win.back", &["<Alt>Left", "<Alt>KP_Left", "Back"][..]),
         ("win.forward", &["<Alt>Right", "<Alt>KP_Right", "Forward"]),
@@ -40,10 +38,17 @@ fn main() -> glib::ExitCode {
         ("win.hidden", &["<Control>h"]),
         ("win.reload", &["F5", "<Control>r"]),
         ("win.new-window", &["<Control>n"]),
-        ("win.close", &["<Control>w"]),
+        ("win.close-tab", &["<Control>w"]),
+        ("win.close-window", &["<Control><Shift>w"]),
+        ("win.new-tab", &["<Control>t"]),
+        ("win.next-tab", &["<Control>Tab", "<Control>Page_Down"]),
+        ("win.prev-tab", &["<Control><Shift>Tab", "<Control><Shift>ISO_Left_Tab", "<Control>Page_Up"]),
         ("win.sidebar", &["F9"]),
     ] {
         app.set_accels_for_action(action, keys);
+    }
+    for n in 0..9 {
+        app.set_accels_for_action(&format!("win.select-tab({n})"), &[&format!("<Alt>{}", n + 1)]);
     }
     app.run()
 }

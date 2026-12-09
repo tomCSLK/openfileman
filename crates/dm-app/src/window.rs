@@ -1,8 +1,10 @@
 //! Hauptfenster nach dem Entwurf (`PLAN.md` Abschnitt 5, Leinwand „Hauptfenster“):
 //! Kopfleiste (Seitenleiste, Zurück, Vor, Hoch, Neu laden, Pfadleiste, Suchfeld, Hauptmenü),
-//! Befehlsleiste, Liste, Statuszeile. Seitenleiste, Tabs, Vorschau und geteilte Ansicht folgen in 1.4–1.8.
+//! Tableiste, Befehlsleiste, Seitenleiste, Liste, Statuszeile. Jeder Tab hat seinen eigenen Bereich
+//! ([`Pane`]) mit Verlauf, Suchtext, Sortierung und Filter; Leisten zeigen immer den aktiven.
+//! Vorschau und geteilte Ansicht folgen in 1.7–1.8.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -12,11 +14,17 @@ use gtk::{gio, glib};
 use crate::icons;
 use crate::pane::Pane;
 use crate::pathbar::{PathBar, special_place};
-use crate::sidebar::Sidebar;
+use crate::sidebar::{Sidebar, place_icon};
+use crate::tabs::TabBar;
 
 struct Win {
     window: adw::ApplicationWindow,
-    pane: Rc<Pane>,
+    toasts: adw::ToastOverlay,
+    stack: gtk::Stack,
+    tabbar: Rc<TabBar>,
+    /// Ein Bereich je Tab, in der Reihenfolge der Tableiste
+    panes: RefCell<Vec<Rc<Pane>>>,
+    active: Cell<usize>,
     sidebar: Rc<Sidebar>,
     sidebar_toggle: gtk::ToggleButton,
     pathbar: Rc<PathBar>,
@@ -28,14 +36,16 @@ struct Win {
     free: gtk::Label,
     timing: gtk::Label,
     filter_label: gtk::Label,
-    shown_location: RefCell<Option<gio::File>>,
+    /// Was Kopfleiste und Suchfeld zuletzt zeigten: Bereich und Ort
+    shown: RefCell<Option<(*const Pane, gio::File)>>,
 }
 
-pub fn open(app: &adw::Application, start: gio::File) {
+/// Neues Fenster; jede Angabe wird ein Tab (ohne Angabe der Persönliche Ordner).
+pub fn open(app: &adw::Application, start: &[gio::File]) {
     let toasts = adw::ToastOverlay::new();
-    let t = toasts.clone();
-    let pane = Pane::new(start, move |msg| t.add_toast(adw::Toast::new(msg)));
-    toasts.set_child(Some(&pane.root));
+    let stack = gtk::Stack::new();
+    stack.set_transition_type(gtk::StackTransitionType::None);
+    toasts.set_child(Some(&stack));
 
     // ─── Kopfleiste ───
     // Eigene Kopfleiste statt adw::HeaderBar: dort bliebe die Pfadleiste mittig und schmal; hier füllt sie
@@ -68,6 +78,7 @@ pub fn open(app: &adw::Application, start: gio::File) {
     bar.append(&pathbar.root);
 
     let menu = gio::Menu::new();
+    menu.append(Some("Neuer Tab"), Some("win.new-tab"));
     menu.append(Some("Neues Fenster"), Some("win.new-window"));
     menu.append(Some("Versteckte Dateien anzeigen"), Some("win.hidden"));
     let about = gio::Menu::new();
@@ -84,7 +95,8 @@ pub fn open(app: &adw::Application, start: gio::File) {
     let search = gtk::SearchEntry::builder().width_chars(26).build();
     search.add_css_class("dm-search");
     search.set_valign(gtk::Align::Center);
-    search.set_key_capture_widget(Some(&pane.list_widget()));
+    // Tippen in der Liste (gleich welcher Tab) landet im Suchfeld
+    search.set_key_capture_widget(Some(&stack));
     bar.append(&search);
     bar.append(&menu_btn);
     bar.append(&gtk::WindowControls::new(gtk::PackType::End));
@@ -107,8 +119,11 @@ pub fn open(app: &adw::Application, start: gio::File) {
     statusbar.append(&spacer);
     statusbar.append(&timing);
 
+    let tabbar = TabBar::new();
+
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&header);
+    toolbar.add_top_bar(&tabbar.root);
     toolbar.add_top_bar(&cmdbar);
     // Seitenleiste links unter Kopf- und Befehlsleiste, wie im Entwurf
     let sidebar = Sidebar::new();
@@ -134,7 +149,11 @@ pub fn open(app: &adw::Application, start: gio::File) {
 
     let win = Rc::new(Win {
         window: window.clone(),
-        pane: pane.clone(),
+        toasts,
+        stack,
+        tabbar: tabbar.clone(),
+        panes: RefCell::new(Vec::new()),
+        active: Cell::new(0),
         sidebar: sidebar.clone(),
         sidebar_toggle: sidebar_toggle.clone(),
         pathbar: pathbar.clone(),
@@ -146,48 +165,69 @@ pub fn open(app: &adw::Application, start: gio::File) {
         free,
         timing,
         filter_label,
-        shown_location: RefCell::new(None),
+        shown: RefCell::new(None),
     });
 
     let w = Rc::downgrade(&win);
     pathbar.connect_navigate(move |target| {
         if let Some(w) = w.upgrade() {
-            w.pane.navigate(target);
-            w.pane.focus_list();
+            let p = w.pane();
+            p.navigate(target);
+            p.focus_list();
         }
     });
     let w = Rc::downgrade(&win);
     sidebar.connect_navigate(move |target| {
         if let Some(w) = w.upgrade() {
-            w.pane.navigate(target);
-            w.pane.focus_list();
+            let p = w.pane();
+            p.navigate(target);
+            p.focus_list();
+        }
+    });
+    let w = Rc::downgrade(&win);
+    sidebar.connect_open_tab(move |target| {
+        if let Some(w) = w.upgrade() {
+            w.add_tab(target, w.active.get() + 1, false);
         }
     });
     let w = Rc::downgrade(&win);
     pathbar.connect_cancel(move || {
         if let Some(w) = w.upgrade() {
-            w.pane.focus_list();
+            w.pane().focus_list();
         }
     });
     let w = Rc::downgrade(&win);
     search.connect_search_changed(move |s| {
         if let Some(w) = w.upgrade() {
-            w.pane.set_filter_text(&s.text());
+            w.pane().set_filter_text(&s.text());
         }
     });
     let w = Rc::downgrade(&win);
     search.connect_stop_search(move |s| {
         s.set_text("");
         if let Some(w) = w.upgrade() {
-            w.pane.focus_list();
+            w.pane().focus_list();
         }
     });
     let w = Rc::downgrade(&win);
-    pane.connect_changed(move || {
+    tabbar.connect_select(move |i| {
         if let Some(w) = w.upgrade() {
-            w.refresh();
+            w.select(i);
         }
     });
+    let w = Rc::downgrade(&win);
+    tabbar.connect_close(move |i| {
+        if let Some(w) = w.upgrade() {
+            w.close_tab(i);
+        }
+    });
+
+    let home = [gio::File::for_path(glib::home_dir())];
+    let start = if start.is_empty() { &home[..] } else { start };
+    for (i, f) in start.iter().enumerate() {
+        win.add_tab(f.clone(), i, false);
+    }
+    win.select(0);
 
     add_actions(&win);
     // Das Fenster hält Bereich und Leisten am Leben
@@ -197,10 +237,25 @@ pub fn open(app: &adw::Application, start: gio::File) {
     });
     win.refresh();
     window.present();
-    pane.focus_list();
+    win.pane().focus_list();
 
     if let Some(name) = std::env::var_os("DM_MARKIEREN") {
-        pane.mark_after_load(name);
+        win.pane().mark_after_load(name);
+    }
+    // Nur zum Prüfen: Fensteraktionen der Reihe nach auslösen, z. B. DM_AKTIONEN="new-tab,select-tab(0)"
+    if let Ok(list) = std::env::var("DM_AKTIONEN") {
+        let mut delay = 600;
+        for name in list.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+            let w = window.clone();
+            let name = name.to_string();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(delay), move || {
+                match gio::Action::parse_detailed_name(&name) {
+                    Ok((action, target)) => gio::prelude::ActionGroupExt::activate_action(&w, &action, target.as_ref()),
+                    Err(e) => eprintln!("{name}: {e}"),
+                }
+            });
+            delay += 250;
+        }
     }
     if let Some(path) = std::env::var_os("DM_SCHNAPPSCHUSS") {
         snapshot_and_quit(&window, path.into());
@@ -208,25 +263,116 @@ pub fn open(app: &adw::Application, start: gio::File) {
 }
 
 impl Win {
-    /// Kopfleiste, Befehlsleiste und Statuszeile an den Zustand des Bereichs angleichen.
+    /// Der Bereich des aktiven Tabs.
+    fn pane(&self) -> Rc<Pane> {
+        self.panes.borrow()[self.active.get()].clone()
+    }
+
+    /// Neuer Tab an Position `at`; `activate`: gleich dorthin wechseln, sonst im Hintergrund öffnen.
+    fn add_tab(self: &Rc<Self>, location: gio::File, at: usize, activate: bool) {
+        let t = self.toasts.clone();
+        let pane = Pane::new(location, move |msg| t.add_toast(adw::Toast::new(msg)));
+        self.stack.add_child(&pane.root);
+        let at = at.min(self.panes.borrow().len());
+        let had = !self.panes.borrow().is_empty();
+        self.panes.borrow_mut().insert(at, pane.clone());
+        self.tabbar.insert(at);
+        if had && at <= self.active.get() {
+            self.active.set(self.active.get() + 1);
+        }
+        let w = Rc::downgrade(self);
+        let p = Rc::downgrade(&pane);
+        pane.connect_changed(move || {
+            if let (Some(w), Some(p)) = (w.upgrade(), p.upgrade()) {
+                w.pane_changed(&p);
+            }
+        });
+        let w = Rc::downgrade(self);
+        pane.connect_open_tab(move |f| {
+            if let Some(w) = w.upgrade() {
+                w.add_tab(f, w.active.get() + 1, false);
+            }
+        });
+        self.update_tab(&pane);
+        if activate {
+            self.select(at);
+        } else {
+            self.tabbar.set_active(self.active.get());
+        }
+    }
+
+    fn select(&self, index: usize) {
+        let Some(pane) = self.panes.borrow().get(index).cloned() else { return };
+        self.active.set(index);
+        self.stack.set_visible_child(&pane.root);
+        self.tabbar.set_active(index);
+        self.refresh();
+        pane.focus_list();
+    }
+
+    /// Tab schließen; der letzte schließt das Fenster. Danach ist der rechte Nachbar aktiv (wie im Browser).
+    fn close_tab(&self, index: usize) {
+        let n = self.panes.borrow().len();
+        if index >= n {
+            return;
+        }
+        if n == 1 {
+            self.window.close();
+            return;
+        }
+        let pane = self.panes.borrow_mut().remove(index);
+        self.stack.remove(&pane.root);
+        self.tabbar.remove(index);
+        let active = self.active.get();
+        let next = if index < active { active - 1 } else { active.min(n - 2) };
+        self.active.set(next);
+        self.select(next);
+    }
+
+    fn cycle_tab(&self, step: isize) {
+        let n = self.panes.borrow().len() as isize;
+        let next = (self.active.get() as isize + step).rem_euclid(n);
+        self.select(next as usize);
+    }
+
+    fn pane_changed(&self, pane: &Rc<Pane>) {
+        self.update_tab(pane);
+        if Rc::ptr_eq(pane, &self.pane()) {
+            self.refresh();
+        }
+    }
+
+    fn update_tab(&self, pane: &Rc<Pane>) {
+        let Some(i) = self.panes.borrow().iter().position(|p| Rc::ptr_eq(p, pane)) else { return };
+        let loc = pane.location();
+        self.tabbar.set_tab(i, &folder_name(&loc), &loc.parse_name(), place_icon(&loc));
+    }
+
+    /// Kopfleiste, Befehlsleiste und Statuszeile an den Zustand des aktiven Bereichs angleichen.
     fn refresh(&self) {
-        let loc = self.pane.location();
-        let moved = !self.shown_location.borrow().as_ref().is_some_and(|l| l.equal(&loc));
+        let pane = self.pane();
+        let loc = pane.location();
+        let moved = !self
+            .shown
+            .borrow()
+            .as_ref()
+            .is_some_and(|(p, l)| std::ptr::eq(*p, Rc::as_ptr(&pane)) && l.equal(&loc));
         if moved {
-            *self.shown_location.borrow_mut() = Some(loc.clone());
+            *self.shown.borrow_mut() = Some((Rc::as_ptr(&pane), loc.clone()));
             self.pathbar.set_location(&loc);
             self.sidebar.set_location(&loc);
             let name = folder_name(&loc);
-            self.search.set_text("");
+            // Jeder Tab hat seinen Suchtext; nach einem Ordnerwechsel ist er leer
+            self.search.set_text(&pane.filter_text());
             self.search.set_placeholder_text(Some(&format!("In „{name}“ suchen (Strg+F)")));
             self.window.set_title(Some(&name));
         }
-        self.back.set_sensitive(self.pane.can_go_back());
-        self.forward.set_sensitive(self.pane.can_go_forward());
+        self.back.set_sensitive(pane.can_go_back());
+        self.forward.set_sensitive(pane.can_go_forward());
         self.up.set_sensitive(loc.parent().is_some());
         self.sync_action_states();
 
-        let s = self.pane.status();
+        let s = pane.status();
         let text = if let Some(err) = &s.error {
             err.clone()
         } else if s.loading && s.total == 0 {
@@ -243,7 +389,7 @@ impl Win {
                     t.push_str(&format!(" ({})", glib::format_size(s.selected_bytes)));
                 }
             }
-            if self.pane.show_hidden() {
+            if pane.show_hidden() {
                 t.push_str(" · versteckte sichtbar");
             }
             t
@@ -255,16 +401,17 @@ impl Win {
             (false, Some(e)) => format!("Gelesen in {} ms", e.as_millis()),
             _ => String::new(),
         });
-        let kind = self.pane.kind_filter();
+        let kind = pane.kind_filter();
         self.filter_label.set_text(if kind == KindFilter::All { "Filter" } else { kind.label() });
     }
 
     fn sync_action_states(&self) {
-        let (col, desc) = self.pane.sort_state();
+        let pane = self.pane();
+        let (col, desc) = pane.sort_state();
         set_state(&self.window, "sort-by", sort_id(col).to_variant());
         set_state(&self.window, "sort-desc", desc.to_variant());
-        set_state(&self.window, "hidden", self.pane.show_hidden().to_variant());
-        set_state(&self.window, "kind", self.pane.kind_filter().id().to_variant());
+        set_state(&self.window, "hidden", pane.show_hidden().to_variant());
+        set_state(&self.window, "kind", pane.kind_filter().id().to_variant());
     }
 }
 
@@ -455,19 +602,22 @@ fn add_actions(win: &Rc<Win>) {
         });
         window.add_action(&action);
     };
-    add("back", |w| w.pane.go_back());
-    add("forward", |w| w.pane.go_forward());
-    add("up", |w| w.pane.go_up());
-    add("home", |w| w.pane.go_home());
+    add("back", |w| w.pane().go_back());
+    add("forward", |w| w.pane().go_forward());
+    add("up", |w| w.pane().go_up());
+    add("home", |w| w.pane().go_home());
     add("location", |w| w.pathbar.edit());
     add("filter", |w| {
         w.search.grab_focus();
     });
-    add("reload", |w| w.pane.reload());
-    add("close", |w| w.window.close());
+    add("reload", |w| w.pane().reload());
+    add("close-tab", |w| w.close_tab(w.active.get()));
+    add("close-window", |w| w.window.close());
+    add("next-tab", |w| w.cycle_tab(1));
+    add("prev-tab", |w| w.cycle_tab(-1));
     add("new-window", |w| {
         if let Some(app) = w.window.application().and_downcast::<adw::Application>() {
-            open(&app, w.pane.location());
+            open(&app, &[w.pane().location()]);
         }
     });
     add("sidebar", |w| w.sidebar_toggle.set_active(!w.sidebar_toggle.is_active()));
@@ -482,7 +632,27 @@ fn add_actions(win: &Rc<Win>) {
             .present(Some(&w.window));
     });
 
-    let (col, desc) = win.pane.sort_state();
+    // Neuer Tab: derselbe Ordner, rechts neben dem aktiven (wie in Nautilus)
+    let action = gio::SimpleAction::new("new-tab", None);
+    let weak = Rc::downgrade(win);
+    action.connect_activate(move |_, _| {
+        if let Some(w) = weak.upgrade() {
+            w.add_tab(w.pane().location(), w.active.get() + 1, true);
+        }
+    });
+    window.add_action(&action);
+    // Alt+1 … Alt+9: Tab Nummer n (Alt+9 der letzte)
+    let action = gio::SimpleAction::new("select-tab", Some(glib::VariantTy::INT32));
+    let weak = Rc::downgrade(win);
+    action.connect_activate(move |_, v| {
+        let (Some(w), Some(n)) = (weak.upgrade(), v.and_then(|v| v.get::<i32>())) else { return };
+        let len = w.panes.borrow().len();
+        let i = if n >= 8 { len - 1 } else { (n as usize).min(len - 1) };
+        w.select(i);
+    });
+    window.add_action(&action);
+
+    let (col, desc) = win.pane().sort_state();
     let stateful = |name: &str, init: glib::Variant, ty: Option<&glib::VariantTy>, f: fn(&Win, &glib::Variant)| {
         let action = gio::SimpleAction::new_stateful(name, ty, &init);
         let weak = Rc::downgrade(win);
@@ -494,16 +664,16 @@ fn add_actions(win: &Rc<Win>) {
         window.add_action(&action);
     };
     stateful("sort-by", sort_id(col).to_variant(), Some(glib::VariantTy::STRING), |w, v| {
-        let (_, desc) = w.pane.sort_state();
-        w.pane.set_sort(sort_from_id(v.str().unwrap_or("name")), desc);
+        let (_, desc) = w.pane().sort_state();
+        w.pane().set_sort(sort_from_id(v.str().unwrap_or("name")), desc);
     });
     stateful("sort-desc", desc.to_variant(), None, |w, v| {
-        let (col, _) = w.pane.sort_state();
-        w.pane.set_sort(col, v.get::<bool>().unwrap_or(false));
+        let (col, _) = w.pane().sort_state();
+        w.pane().set_sort(col, v.get::<bool>().unwrap_or(false));
     });
-    stateful("hidden", false.to_variant(), None, |w, v| w.pane.set_show_hidden(v.get::<bool>().unwrap_or(false)));
+    stateful("hidden", false.to_variant(), None, |w, v| w.pane().set_show_hidden(v.get::<bool>().unwrap_or(false)));
     stateful("kind", KindFilter::All.id().to_variant(), Some(glib::VariantTy::STRING), |w, v| {
-        w.pane.set_kind_filter(KindFilter::from_id(v.str().unwrap_or("")).unwrap_or_default());
+        w.pane().set_kind_filter(KindFilter::from_id(v.str().unwrap_or("")).unwrap_or_default());
     });
     // Ab Phase 2; die Einträge stehen schon im Menü „Neu“
     for name in ["new-folder", "new-file"] {

@@ -1,6 +1,6 @@
 # CLAUDE.md – Dateimanager (Arbeitstitel)
 
-Sprache: Deutsch. Stand: 2026-12-09 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); **Phase 1 läuft**, 1.1–1.5 umgesetzt, Test von 1.5 (Live-Aktualisierung) durch den Nutzer offen; Repo privat).
+Sprache: Deutsch. Stand: 2026-12-09 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); **Phase 1 läuft**, 1.1–1.6 umgesetzt, Test von 1.6 (Tabs) durch den Nutzer offen; Repo privat).
 
 ## Ziel
 
@@ -22,16 +22,17 @@ mit COSMIC) ist nur eine Überlegung, keine Festlegung und kein Vorhaben (Nutzer
 ## Bauen und starten
 
 ```
-cargo build --release -p dm-app          # Programm: target/release/dateimanager [ORDNER|URI …]
+cargo build --release -p dm-app          # Programm: target/release/dateimanager [ORDNER|URI …] (je Angabe ein Tab)
 cargo test --workspace                   # Tests (Kern)
 cargo clippy --workspace --all-targets   # ohne Warnungen halten
 DM_ZEIT=1 target/release/dateimanager …  # Lade- und Live-Zeiten zusätzlich im Terminal
 DM_SCHNAPPSCHUSS=/pfad/bild.png [DM_SCHNAPPSCHUSS_MS=3000] [DM_MARKIEREN=name] \
   [ADW_DEBUG_COLOR_SCHEME=prefer-dark] target/release/dateimanager ORDNER   # Fenster als PNG, zum Abgleich mit dem Entwurf
+  # dazu optional DM_AKTIONEN="new-tab,next-tab,select-tab(0)": Fensteraktionen vor dem Schnappschuss
 ```
 Aufbau: `crates/dm-core` (Einträge, Ordner lesen im Hintergrund, Sortieren; kein GTK), `crates/dm-app`
 (GTK4/libadwaita; `window.rs` Fenster mit Kopf-, Befehls- und Statusleiste, `pathbar.rs` Brotkrumen-Pfadleiste,
-`pane.rs` Ansichtsbereich mit Liste, `sidebar.rs` Seitenleiste, `icons.rs` farbige Dateisymbole, `style.css`). `prototyp/` und
+`pane.rs` Ansichtsbereich mit Liste, `sidebar.rs` Seitenleiste, `tabs.rs` Tableiste, `icons.rs` farbige Dateisymbole, `style.css`). `prototyp/` und
 `prototyp-cosmic/` sind Wegwerfcode aus Phase 0 und nicht Teil des Workspace. Gebraucht: `libgtk-4-dev`,
 `libadwaita-1-dev` (Zorin 18: GTK 4.14, libadwaita 1.5).
 

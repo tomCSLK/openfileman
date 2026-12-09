@@ -30,6 +30,8 @@ pub struct Entry {
     pub mtime: i64,
     /// MIME-Typ, aus dem Namen erraten (liest die Datei nicht)
     pub content_type: String,
+    /// Eigentliches Ziel bei virtuellen Orten (z. B. `recent:///`), als URI; sonst `None`
+    pub target: Option<String>,
 }
 
 /// Namen, die die Datei `.hidden` im Ordner als versteckt führt (GNOME-Brauch, eine Zeile je Name).
@@ -78,7 +80,21 @@ impl Entry {
             size: if kind == Kind::Dir { 0 } else { size },
             mtime,
             content_type,
+            target: None,
         }
+    }
+
+    /// Anderer Anzeigename als der Name im Dateisystem (GIO `standard::display-name`).
+    pub fn with_display(mut self, display: String) -> Self {
+        self.hidden = self.hidden || display.starts_with('.') || display.ends_with('~');
+        self.key = display.to_lowercase();
+        self.display = display;
+        self
+    }
+
+    pub fn with_target(mut self, target: Option<String>) -> Self {
+        self.target = target;
+        self
     }
 
     pub fn is_dir(&self) -> bool {
@@ -106,6 +122,16 @@ mod tests {
         let d = Entry::new("Ordner".into(), Kind::Dir, false, 4096, 0, false, None);
         assert_eq!(d.content_type, "inode/directory");
         assert_eq!(d.size, 0);
+    }
+
+    #[test]
+    fn anzeigename_und_ziel() {
+        let e = Entry::new("file%3A%2F%2F%2Fa".into(), Kind::File, false, 0, 0, false, None)
+            .with_display("Bericht.pdf".into())
+            .with_target(Some("file:///a".into()));
+        assert_eq!(e.display, "Bericht.pdf");
+        assert_eq!(e.key, "bericht.pdf");
+        assert_eq!(e.target.as_deref(), Some("file:///a"));
     }
 
     #[test]

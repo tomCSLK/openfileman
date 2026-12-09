@@ -213,6 +213,13 @@ fn segments(file: &gio::File) -> (&'static str, Vec<(String, gio::File)>) {
             break;
         }
         let parent = f.parent();
+        if parent.is_none()
+            && let Some((name, special_icon)) = special_place(&f)
+        {
+            chain.push((name.to_string(), f));
+            icon = special_icon;
+            break;
+        }
         let label = match &parent {
             None if local => "Rechner".to_string(),
             None => glib::Uri::parse(&f.uri(), glib::UriFlags::NONE)
@@ -226,6 +233,17 @@ fn segments(file: &gio::File) -> (&'static str, Vec<(String, gio::File)>) {
     }
     chain.reverse();
     (icon, chain)
+}
+
+/// Besondere Orte ohne Pfad: Beschriftung und Symbol.
+pub fn special_place(file: &gio::File) -> Option<(&'static str, &'static str)> {
+    if file.has_uri_scheme("recent") {
+        Some(("Zuletzt verwendet", "document-open-recent-symbolic"))
+    } else if file.has_uri_scheme("trash") {
+        Some(("Papierkorb", "user-trash-symbolic"))
+    } else {
+        None
+    }
 }
 
 /// Pfad für den Textmodus: unter dem Home-Ordner mit `~`.

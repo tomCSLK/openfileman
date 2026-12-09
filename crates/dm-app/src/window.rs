@@ -11,15 +11,19 @@ use gtk::{gio, glib};
 
 use crate::icons;
 use crate::pane::Pane;
-use crate::pathbar::PathBar;
+use crate::pathbar::{PathBar, special_place};
+use crate::sidebar::Sidebar;
 
 struct Win {
     window: adw::ApplicationWindow,
     pane: Rc<Pane>,
+    sidebar: Rc<Sidebar>,
+    sidebar_toggle: gtk::ToggleButton,
     pathbar: Rc<PathBar>,
     search: gtk::SearchEntry,
     back: gtk::Button,
     forward: gtk::Button,
+    up: gtk::Button,
     status: gtk::Label,
     free: gtk::Label,
     timing: gtk::Label,
@@ -39,8 +43,13 @@ pub fn open(app: &adw::Application, start: gio::File) {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     bar.add_css_class("dm-header");
     bar.append(&gtk::WindowControls::new(gtk::PackType::Start));
-    let sidebar = icon_button("sidebar-show-symbolic", "Seitenleiste (F9) – kommt mit Schritt 1.4");
-    sidebar.set_sensitive(false);
+    let sidebar_toggle = gtk::ToggleButton::builder()
+        .icon_name("sidebar-show-symbolic")
+        .tooltip_text("Seitenleiste (F9)")
+        .active(true)
+        .build();
+    sidebar_toggle.add_css_class("flat");
+    bar.append(&sidebar_toggle);
     let back = icon_button("go-previous-symbolic", "Zurück (Alt+Links)");
     back.set_action_name(Some("win.back"));
     let forward = icon_button("go-next-symbolic", "Vor (Alt+Rechts)");
@@ -49,7 +58,7 @@ pub fn open(app: &adw::Application, start: gio::File) {
     up.set_action_name(Some("win.up"));
     let reload = icon_button("view-refresh-symbolic", "Neu laden (F5)");
     reload.set_action_name(Some("win.reload"));
-    for b in [&sidebar, &back, &forward, &up, &reload] {
+    for b in [&back, &forward, &up, &reload] {
         b.add_css_class("flat");
         bar.append(b);
     }
@@ -101,7 +110,17 @@ pub fn open(app: &adw::Application, start: gio::File) {
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&header);
     toolbar.add_top_bar(&cmdbar);
-    toolbar.set_content(Some(&toasts));
+    // Seitenleiste links unter Kopf- und Befehlsleiste, wie im Entwurf
+    let sidebar = Sidebar::new();
+    let split = adw::OverlaySplitView::builder()
+        .sidebar(&sidebar.root)
+        .content(&toasts)
+        .min_sidebar_width(236.0)
+        .max_sidebar_width(256.0)
+        .sidebar_width_fraction(0.2)
+        .build();
+    sidebar_toggle.bind_property("active", &split, "show-sidebar").bidirectional().sync_create().build();
+    toolbar.set_content(Some(&split));
     toolbar.add_bottom_bar(&statusbar);
     toolbar.set_top_bar_style(adw::ToolbarStyle::Flat);
 
@@ -116,10 +135,13 @@ pub fn open(app: &adw::Application, start: gio::File) {
     let win = Rc::new(Win {
         window: window.clone(),
         pane: pane.clone(),
+        sidebar: sidebar.clone(),
+        sidebar_toggle: sidebar_toggle.clone(),
         pathbar: pathbar.clone(),
         search: search.clone(),
         back,
         forward,
+        up: up.clone(),
         status,
         free,
         timing,
@@ -129,6 +151,13 @@ pub fn open(app: &adw::Application, start: gio::File) {
 
     let w = Rc::downgrade(&win);
     pathbar.connect_navigate(move |target| {
+        if let Some(w) = w.upgrade() {
+            w.pane.navigate(target);
+            w.pane.focus_list();
+        }
+    });
+    let w = Rc::downgrade(&win);
+    sidebar.connect_navigate(move |target| {
         if let Some(w) = w.upgrade() {
             w.pane.navigate(target);
             w.pane.focus_list();
@@ -186,6 +215,7 @@ impl Win {
         if moved {
             *self.shown_location.borrow_mut() = Some(loc.clone());
             self.pathbar.set_location(&loc);
+            self.sidebar.set_location(&loc);
             let name = folder_name(&loc);
             self.search.set_text("");
             self.search.set_placeholder_text(Some(&format!("In „{name}“ suchen (Strg+F)")));
@@ -193,6 +223,7 @@ impl Win {
         }
         self.back.set_sensitive(self.pane.can_go_back());
         self.forward.set_sensitive(self.pane.can_go_forward());
+        self.up.set_sensitive(loc.parent().is_some());
         self.sync_action_states();
 
         let s = self.pane.status();
@@ -248,6 +279,11 @@ fn set_state(window: &adw::ApplicationWindow, name: &str, value: glib::Variant) 
 fn folder_name(f: &gio::File) -> String {
     if f.path().is_some_and(|p| p == glib::home_dir()) {
         return "Persönlicher Ordner".into();
+    }
+    if f.parent().is_none()
+        && let Some((name, _)) = special_place(f)
+    {
+        return name.into();
     }
     f.basename()
         .map(|b| b.to_string_lossy().into_owned())
@@ -434,6 +470,7 @@ fn add_actions(win: &Rc<Win>) {
             open(&app, w.pane.location());
         }
     });
+    add("sidebar", |w| w.sidebar_toggle.set_active(!w.sidebar_toggle.is_active()));
     add("about", |w| {
         adw::AboutDialog::builder()
             .application_name("Dateimanager")

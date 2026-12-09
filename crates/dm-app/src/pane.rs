@@ -465,7 +465,11 @@ impl Pane {
 
     fn activate(self: &Rc<Self>, pos: u32) {
         let Some(item) = self.selection.item(pos).and_downcast::<Item>() else { return };
-        let file = self.location().child(&item.entry().name);
+        // Virtuelle Orte (z. B. „Zuletzt verwendet“) zeigen auf das eigentliche Ziel
+        let file = match &item.entry().target {
+            Some(t) => gio::File::for_uri(t),
+            None => self.location().child(&item.entry().name),
+        };
         if item.entry().is_dir() {
             self.navigate(file);
         } else {

@@ -146,6 +146,15 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
    - 1.4 **Seitenleiste:** Schnellzugriff-Kacheln (XDG-Benutzerordner), Persönlicher Ordner, Zuletzt verwendet,
      Papierkorb mit Anzahl, Laufwerke mit Belegung, Netzwerk-Abschnitt mit eingebundenen Orten und Status (Verbinden
      und schnelles Scheitern in Phase 3), Einstellungen-Knopf. F9 ein/aus.
+     **Umgesetzt 2026-12-09, Test durch den Nutzer offen.** Symbole und Kachelfarben wie im Entwurf selbst
+     gezeichnet; der aktuelle Ort wird hervorgehoben. „Zuletzt verwendet“ (`recent:///`) und Papierkorb
+     (`trash:///`) öffnen sich in der Liste (Anzeigename und eigentliches Ziel aus GIO, Doppelklick öffnet die
+     echte Datei). Laufwerke: System plus alle eingebundenen Datenträger mit Belegung (ab 90 % rot), Änderungen
+     beim Ein- und Aushängen sofort. Netzwerk: eingebundene Netzorte (grüner Punkt) und Netz-Lesezeichen aus
+     `~/.config/gtk-3.0/bookmarks` wie bei Nautilus (grauer Punkt, „nicht verbunden“). Abweichungen: „Mit Server
+     verbinden …“ und „Einstellungen“ sind ausgegraut (Phase 3 bzw. 6); statt „offline“ zeigt der Entwurf den
+     Zustand erst nach einer Prüfung, die mit Phase 3 kommt; Lesezeichen für lokale Ordner zeigt die
+     Seitenleiste nicht (der Entwurf hat dafür keinen Platz; Vorschlag: eigener Abschnitt „Lesezeichen“ später).
    - 1.5 Live-Aktualisierung (Änderungen einzeln einpflegen statt neu laden).
    - 1.6 **Tabs** (Tableiste wie im Entwurf, Strg+T, Strg+W, Strg+Tab, Mittelklick öffnet im neuen Tab).
    - 1.7 **Vorschaubereich** rechts: Bild (Bilder direkt), Name, Typ und Größe, „Öffnen“, „Öffnen mit“,

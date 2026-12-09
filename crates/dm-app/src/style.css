@@ -128,3 +128,63 @@ columnview.dm-list > listview > row:selected .dm-dim {
   border-radius: 8px;
   margin-left: 4px;
 }
+
+/* Seitenleiste */
+.dm-sidebar {
+  padding: 12px 10px;
+}
+.dm-caption {
+  font-size: 11px;
+  font-weight: 600;
+  color: alpha(currentColor, 0.6);
+  padding: 0 6px;
+}
+.dm-sidebar button.dm-tile {
+  padding: 8px 2px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+.dm-sidebar button.dm-row {
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-weight: normal;
+}
+.dm-sidebar button.dm-drive {
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-weight: normal;
+}
+.dm-sidebar button.dm-current {
+  background-color: alpha(@accent_bg_color, 0.16);
+}
+.dm-sidebar button.dm-offline label {
+  color: alpha(currentColor, 0.7);
+}
+.dm-sidebar button.dm-connect {
+  color: @accent_color;
+}
+.dm-count, .dm-empty {
+  font-size: 11px;
+  color: alpha(currentColor, 0.6);
+}
+.dm-empty {
+  padding: 4px 8px;
+}
+progressbar.dm-usage > trough,
+progressbar.dm-usage > trough > progress {
+  min-height: 4px;
+  border-radius: 2px;
+}
+progressbar.dm-usage.voll > trough > progress {
+  background-color: @error_bg_color;
+}
+.dm-dot {
+  min-width: 7px;
+  min-height: 7px;
+  border-radius: 4px;
+  background-color: #9a9996;
+}
+.dm-dot.ok {
+  background-color: #2ec27e;
+}

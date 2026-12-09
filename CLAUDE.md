@@ -1,6 +1,6 @@
 # CLAUDE.md – Dateimanager (Arbeitstitel)
 
-Sprache: Deutsch. Stand: 2026-12-09 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); **Phase 1 läuft**, 1.1–1.3 umgesetzt, Test von 1.3 (Fensteraufbau) durch den Nutzer offen; Repo privat).
+Sprache: Deutsch. Stand: 2026-12-09 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); **Phase 1 läuft**, 1.1–1.4 umgesetzt, Test von 1.4 (Seitenleiste) durch den Nutzer offen; Repo privat).
 
 ## Ziel
 
@@ -31,7 +31,7 @@ DM_SCHNAPPSCHUSS=/pfad/bild.png [DM_SCHNAPPSCHUSS_MS=3000] [DM_MARKIEREN=name] \
 ```
 Aufbau: `crates/dm-core` (Einträge, Ordner lesen im Hintergrund, Sortieren; kein GTK), `crates/dm-app`
 (GTK4/libadwaita; `window.rs` Fenster mit Kopf-, Befehls- und Statusleiste, `pathbar.rs` Brotkrumen-Pfadleiste,
-`pane.rs` Ansichtsbereich mit Liste, `icons.rs` farbige Dateisymbole, `style.css`). `prototyp/` und
+`pane.rs` Ansichtsbereich mit Liste, `sidebar.rs` Seitenleiste, `icons.rs` farbige Dateisymbole, `style.css`). `prototyp/` und
 `prototyp-cosmic/` sind Wegwerfcode aus Phase 0 und nicht Teil des Workspace. Gebraucht: `libgtk-4-dev`,
 `libadwaita-1-dev` (Zorin 18: GTK 4.14, libadwaita 1.5).
 

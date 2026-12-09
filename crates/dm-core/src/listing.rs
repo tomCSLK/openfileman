@@ -15,7 +15,7 @@ pub const FIRST: usize = 2000;
 /// Danach höchstens so oft ein Stapel.
 pub const FLUSH: Duration = Duration::from_millis(300);
 
-const GIO_ATTRS: &str = "standard::name,standard::type,standard::size,standard::is-symlink,\
+const GIO_ATTRS: &str = "standard::name,standard::display-name,standard::target-uri,standard::type,standard::size,standard::is-symlink,\
                          standard::fast-content-type,time::modified";
 
 #[derive(Clone, Debug)]
@@ -169,6 +169,9 @@ fn read_gio(uri: &str, out: &mut Batcher) -> Result<(), String> {
             false,
             ct,
         );
+        let display = info.display_name().to_string();
+        let e = if display.is_empty() || display == e.display { e } else { e.with_display(display) };
+        let e = e.with_target(info.attribute_string("standard::target-uri").map(|s| s.to_string()));
         if !out.push(e) {
             cancellable.cancel();
             break;

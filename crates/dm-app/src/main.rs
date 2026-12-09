@@ -8,6 +8,7 @@ mod icons;
 mod item;
 mod pane;
 mod pathbar;
+mod sidebar;
 mod window;
 
 use adw::prelude::*;
@@ -40,6 +41,7 @@ fn main() -> glib::ExitCode {
         ("win.reload", &["F5", "<Control>r"]),
         ("win.new-window", &["<Control>n"]),
         ("win.close", &["<Control>w"]),
+        ("win.sidebar", &["F9"]),
     ] {
         app.set_accels_for_action(action, keys);
     }

@@ -76,13 +76,17 @@ pub fn file(category: Category, dark: bool) -> Option<gdk::Texture> {
 
 /// Strichsymbol in der Textfarbe des Farbschemas (16 px, gezeichnet in 32 px).
 pub fn line(path: &'static str, dark: bool) -> Option<gdk::Texture> {
-    let color = if dark { "#f0f0f2" } else { "#2e2e33" }.to_string();
+    stroke(path, if dark { "#f0f0f2" } else { "#2e2e33" }, 32)
+}
+
+/// Strichsymbol in einer festen Farbe, gezeichnet in `px` Pixeln (für die halbe Größe bei doppelter Auflösung).
+pub fn stroke(path: &'static str, color: &str, px: u32) -> Option<gdk::Texture> {
     LINE.with(|m| {
         m.borrow_mut()
-            .entry((path, color.clone()))
+            .entry((path, format!("{color}@{px}")))
             .or_insert_with(|| {
                 texture(format!(
-                    r#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24"><path d="{path}" fill="none" stroke="{color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
+                    r#"<svg xmlns="http://www.w3.org/2000/svg" width="{px}" height="{px}" viewBox="0 0 24 24"><path d="{path}" fill="none" stroke="{color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
                 ))
             })
             .clone()

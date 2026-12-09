@@ -46,26 +46,31 @@ fn texture(svg: String) -> Option<gdk::Texture> {
 }
 
 thread_local! {
-    static FILES: RefCell<HashMap<(Category, bool), Option<gdk::Texture>>> = RefCell::new(HashMap::new());
+    static FILES: RefCell<HashMap<(Category, bool, u32), Option<gdk::Texture>>> = RefCell::new(HashMap::new());
     static LINE: RefCell<HashMap<(&'static str, String), Option<gdk::Texture>>> = RefCell::new(HashMap::new());
 }
 
 /// Symbol einer Dateiart, gezeichnet in 36 px (für 18 px bei doppelter Auflösung scharf).
 pub fn file(category: Category, dark: bool) -> Option<gdk::Texture> {
+    file_sized(category, dark, 36)
+}
+
+/// Symbol einer Dateiart, gezeichnet in `px` Pixeln (Vorschaubereich: groß).
+pub fn file_sized(category: Category, dark: bool, px: u32) -> Option<gdk::Texture> {
     FILES.with(|m| {
         m.borrow_mut()
-            .entry((category, dark))
+            .entry((category, dark, px))
             .or_insert_with(|| {
                 let (color, glyph) = style(category);
                 let svg = if category == Category::Folder {
                     let fill = if dark { "#4f8fdc" } else { color };
-                    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24"><path d="{FOLDER}" fill="{fill}"/></svg>"#)
+                    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{px}" height="{px}" viewBox="0 0 24 24"><path d="{FOLDER}" fill="{fill}"/></svg>"#)
                 } else {
                     let stroke = if dark { mix(color, "#ffffff", 0.25) } else { color.to_string() };
                     let tint = if dark { mix("#1e1e1e", color, 0.25) } else { mix("#ffffff", color, 0.12) };
                     let glyph_fill = if category == Category::Video { stroke.as_str() } else { "none" };
                     format!(
-                        r#"<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24"><path d="{SHEET}" fill="{tint}" stroke="{stroke}" stroke-width="1.5" stroke-linejoin="round"/><path d="{glyph}" fill="{glyph_fill}" stroke="{stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
+                        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{px}" height="{px}" viewBox="0 0 24 24"><path d="{SHEET}" fill="{tint}" stroke="{stroke}" stroke-width="1.5" stroke-linejoin="round"/><path d="{glyph}" fill="{glyph_fill}" stroke="{stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
                     )
                 };
                 texture(svg)

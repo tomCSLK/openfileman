@@ -294,3 +294,43 @@ image.dm-chev {
 image.dm-chev.open {
   transform: rotate(90deg);
 }
+
+/* Vorschaubereich rechts (1.7): 300 px, Hintergrund wie die Liste, Trennlinie links */
+.dm-preview {
+  background-color: @view_bg_color;
+  border-left: 1px solid alpha(currentColor, 0.12);
+}
+.dm-preview-content {
+  padding: 16px;
+}
+.dm-preview-art picture.dm-round {
+  border-radius: 10px;
+}
+.dm-preview-art.icon {
+  min-height: 150px;
+  border-radius: 10px;
+  background-color: alpha(currentColor, 0.05);
+}
+.dm-pv-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+.dm-pv-dim {
+  color: alpha(currentColor, 0.7);
+}
+.dm-pv-caption {
+  font-size: 11px;
+  font-weight: 600;
+  color: alpha(currentColor, 0.7);
+  margin-top: 4px;
+}
+button.dm-pv-btn,
+.dm-pv-btn > button {
+  min-height: 34px;
+  border-radius: 6px;
+}
+/* Schalter der Befehlsleiste (Vorschau, Geteilt): eingeschaltet in Akzentfarbe wie im Entwurf */
+.dm-commandbar button.dm-toggle:checked {
+  background-color: alpha(@accent_bg_color, 0.16);
+  color: @accent_color;
+}

@@ -168,7 +168,9 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      den Winkel klappt nur auf/zu, Klick auf die Zeile öffnet, Mittelklick öffnet im neuen Tab. Tasten: Hoch/Runter,
      Enter öffnet, Rechts klappt auf bzw. springt zum ersten Unterordner, Links klappt zu bzw. springt zum
      übergeordneten Ordner. Breite per Ziehen 200–400 px (`gtk::Paned` statt `adw::OverlaySplitView`), F9
-     blendet aus. Abweichungen/Offenes: versteckte Ordner zeigt der Baum nie (auch nicht bei Strg+H); Netzorte
+     blendet aus. Nachgezogen (Nutzer, 2026-12-09): Der Baum zeigt versteckte Ordner wie die Liste des aktiven
+     Tabs (Strg+H); beim Umschalten werden alle aufgeklappten Ordner abgeglichen, Aufgeklapptes bleibt, und der
+     Baum klappt bis zum aktuellen Ordner auf (auch wenn der selbst versteckt ist). Abweichungen/Offenes: Netzorte
      zeigen immer einen Winkel (ob es Unterordner gibt, wird dort nicht vorab geprüft, das wäre langsam); die
      Breite wird noch nicht gespeichert (kommt mit den Einstellungen); Benutzerordner im Baum tragen Symbol und
      Farbe ihrer Kachel, andere Ordner ein blaues Ordnersymbol.
@@ -197,6 +199,21 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Noch nicht: Tabs verschieben (Ziehen), geschlossenen Tab wiederherstellen (Vorschlag Strg+Umschalt+T).
    - 1.7 **Vorschaubereich** rechts: Bild (Bilder direkt), Name, Typ und Größe, „Öffnen“, „Öffnen mit“,
      Eigenschaften; ein/aus über die Befehlsleiste. Weitere Dateiarten und Leertaste-Schnellansicht in Phase 5.
+     **Umgesetzt 2026-12-09, Test durch den Nutzer offen.** `preview.rs`, 300 px rechts neben der Liste wie im
+     Entwurf, zeigt die Auswahl des aktiven Tabs. Ein Eintrag: Bild (verkleinert schon beim Dekodieren, im
+     Hintergrund, EXIF-Drehung beachtet, nie größer als das Original, runde Ecken) oder großes farbiges Symbol
+     der Dateiart; Name, „Typ · Größe“, „Öffnen“ (Ordner im Tab, Datei mit der Standardanwendung), „Öffnen mit ▾“
+     (empfohlene Anwendungen, darunter die übrigen, gleiche Namen nur einmal); Eigenschaften Typ (mit MIME-Typ),
+     Größe (mit Bytes), Abmessungen, Geändert, Erstellt, Ort (`~` für den Persönlichen Ordner), Rechte
+     (`rw-r--r-- · Besitzer`), bei Ordnern „Inhalt“ (Anzahl, versteckte extra; nur lokal), bei Links „Ziel“.
+     Nichts markiert: der Ordner selbst („Ordner · n Elemente“, ohne Knöpfe). Mehrere: „n Elemente
+     ausgewählt“ und die Gesamtgröße. Bilder werden erst nach 80 ms Ruhe gelesen (schnelles Blättern), eine
+     neue Auswahl bricht das Laden ab; Bilder über 128 MB bleiben beim Symbol. Ein/aus über den Schalter in der
+     Befehlsleiste (eingeschaltet in Akzentfarbe wie im Entwurf) oder **Alt+P** (wie im Windows-Explorer);
+     ausgeschaltet lädt er nichts. Ladezeit eines Ordners mit 20 000 Einträgen mit und ohne Vorschau gleich.
+     Abweichungen: Alt+P ist neu (der Entwurf nennt keine Taste); bei nicht markiertem Eintrag und bei
+     Mehrfachauswahl zeigt der Entwurf nichts, hier Ordner bzw. Summe; „Öffnen“ hat die Akzentfarbe des
+     Systemthemas (Zorin: leichter Verlauf); der Zustand ein/aus wird noch nicht gespeichert (1.10).
    - 1.8 **Geteilte Ansicht** (F3): zwei Bereiche mit eigener Pfadleiste, aktiver Bereich markiert, Tab wechselt.
    - 1.9 **Listen- und Symbolansicht** (Strg+1/2/3); Vorschaubilder in Phase 5.
    - 1.10 Tastatur vervollständigen, Tastenkürzel-Übersicht, Einstellungen merken (Fenster, Ansicht, Sortierung,

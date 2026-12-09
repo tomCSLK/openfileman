@@ -832,12 +832,22 @@ impl Pane {
 
     fn activate(self: &Rc<Self>, pos: u32) {
         let Some(item) = self.selection.item(pos).and_downcast::<Item>() else { return };
-        // Virtuelle Orte (z. B. „Zuletzt verwendet“) zeigen auf das eigentliche Ziel
-        let file = match &item.entry().target {
+        let file = self.file_of(&item.entry());
+        let dir = item.entry().is_dir();
+        self.open(file, dir);
+    }
+
+    /// Datei eines Eintrags; virtuelle Orte (z. B. „Zuletzt verwendet“) zeigen auf das eigentliche Ziel.
+    fn file_of(&self, e: &dm_core::Entry) -> gio::File {
+        match &e.target {
             Some(t) => gio::File::for_uri(t),
-            None => self.location().child(&item.entry().name),
-        };
-        if item.entry().is_dir() {
+            None => self.location().child(&e.name),
+        }
+    }
+
+    /// Ordner hier öffnen, Datei mit der Standardanwendung.
+    pub fn open(self: &Rc<Self>, file: gio::File, dir: bool) {
+        if dir {
             self.navigate(file);
         } else {
             let window = self.root.root().and_downcast::<gtk::Window>();
@@ -853,6 +863,17 @@ impl Pane {
     }
 
     // ─── Auswahl, Filter, Sortierung, Status ──────────────────────────────────
+
+    /// Der markierte Eintrag samt Datei, wenn genau einer markiert ist (für die Vorschau).
+    pub fn single_selected(&self) -> Option<(gio::File, dm_core::Entry)> {
+        let bits = self.selection.selection();
+        if bits.size() != 1 {
+            return None;
+        }
+        let obj = self.selection.item(bits.nth(0))?;
+        let entry = entry_of(&obj).clone();
+        Some((self.file_of(&entry), entry))
+    }
 
     fn first_selected_name(&self) -> Option<OsString> {
         let bits = self.selection.selection();

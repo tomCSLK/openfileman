@@ -2,7 +2,7 @@
 //! Kopfleiste (Seitenleiste, Zurück, Vor, Hoch, Neu laden, Pfadleiste, Suchfeld, Hauptmenü),
 //! Tableiste, Befehlsleiste, Seitenleiste, Liste, Statuszeile. Jeder Tab hat seinen eigenen Bereich
 //! ([`Pane`]) mit Verlauf, Suchtext, Sortierung und Filter; Leisten zeigen immer den aktiven.
-//! Vorschau und geteilte Ansicht folgen in 1.7–1.8.
+//! Rechts der Vorschaubereich ([`Preview`]) für die Auswahl im aktiven Tab. Geteilte Ansicht folgt in 1.8.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -14,6 +14,7 @@ use gtk::{gio, glib};
 use crate::icons;
 use crate::pane::Pane;
 use crate::pathbar::{PathBar, special_place};
+use crate::preview::{Preview, Selection};
 use crate::sidebar::{Sidebar, place_icon};
 use crate::tabs::TabBar;
 
@@ -26,6 +27,7 @@ struct Win {
     panes: RefCell<Vec<Rc<Pane>>>,
     active: Cell<usize>,
     sidebar: Rc<Sidebar>,
+    preview: Rc<Preview>,
     sidebar_toggle: gtk::ToggleButton,
     pathbar: Rc<PathBar>,
     search: gtk::SearchEntry,
@@ -45,7 +47,14 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     let toasts = adw::ToastOverlay::new();
     let stack = gtk::Stack::new();
     stack.set_transition_type(gtk::StackTransitionType::None);
-    toasts.set_child(Some(&stack));
+    stack.set_hexpand(true);
+    // Liste links, Vorschau rechts daneben (Entwurf: 300 px, unter der Befehlsleiste)
+    let t = toasts.clone();
+    let preview = Preview::new(move |msg| t.add_toast(adw::Toast::new(msg)));
+    let main = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    main.append(&stack);
+    main.append(&preview.root);
+    toasts.set_child(Some(&main));
 
     // ─── Kopfleiste ───
     // Eigene Kopfleiste statt adw::HeaderBar: dort bliebe die Pfadleiste mittig und schmal; hier füllt sie
@@ -165,6 +174,7 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
         panes: RefCell::new(Vec::new()),
         active: Cell::new(0),
         sidebar: sidebar.clone(),
+        preview: preview.clone(),
         sidebar_toggle: sidebar_toggle.clone(),
         pathbar: pathbar.clone(),
         search: search.clone(),
@@ -192,6 +202,16 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
             let p = w.pane();
             p.navigate(target);
             p.focus_list();
+        }
+    });
+    let w = Rc::downgrade(&win);
+    preview.connect_open(move |file, dir| {
+        if let Some(w) = w.upgrade() {
+            let p = w.pane();
+            p.open(file, dir);
+            if dir {
+                p.focus_list();
+            }
         }
     });
     let w = Rc::downgrade(&win);
@@ -362,6 +382,8 @@ impl Win {
     fn refresh(&self) {
         let pane = self.pane();
         let loc = pane.location();
+        // Der Baum zeigt versteckte Ordner wie die Liste des aktiven Tabs (vor dem Aufklappen zum Ort)
+        self.sidebar.set_show_hidden(pane.show_hidden());
         let moved = !self
             .shown
             .borrow()
@@ -413,6 +435,15 @@ impl Win {
         });
         let kind = pane.kind_filter();
         self.filter_label.set_text(if kind == KindFilter::All { "Filter" } else { kind.label() });
+
+        if self.preview.is_active() {
+            let sel = match (s.selected, pane.single_selected()) {
+                (1, Some((file, entry))) => Selection::One { file, entry },
+                (0, _) => Selection::Folder { name: folder_name(&loc), file: loc, count: s.shown },
+                (n, _) => Selection::Many { count: n, bytes: s.selected_bytes },
+            };
+            self.preview.show(sel);
+        }
     }
 
     fn sync_action_states(&self) {
@@ -583,14 +614,21 @@ fn command_bar() -> (gtk::Box, gtk::Label) {
     }
     bar.append(&views);
 
-    for (icon, tip) in [
-        ("sidebar-show-right-symbolic", "Vorschau – kommt mit Schritt 1.7"),
-        ("view-dual-symbolic", "Geteilte Ansicht (F3) – kommt mit Schritt 1.8"),
-    ] {
-        let b = gtk::ToggleButton::builder().icon_name(icon).tooltip_text(tip).sensitive(false).build();
-        b.add_css_class("flat");
-        bar.append(&b);
-    }
+    let preview = gtk::ToggleButton::builder()
+        .icon_name("sidebar-show-right-symbolic")
+        .tooltip_text("Vorschau (Alt+P)")
+        .action_name("win.preview")
+        .build();
+    preview.add_css_class("flat");
+    preview.add_css_class("dm-toggle");
+    bar.append(&preview);
+    let split = gtk::ToggleButton::builder()
+        .icon_name("view-dual-symbolic")
+        .tooltip_text("Geteilte Ansicht (F3) – kommt mit Schritt 1.8")
+        .sensitive(false)
+        .build();
+    split.add_css_class("flat");
+    bar.append(&split);
     (bar, filter_label)
 }
 
@@ -682,6 +720,11 @@ fn add_actions(win: &Rc<Win>) {
         w.pane().set_sort(col, v.get::<bool>().unwrap_or(false));
     });
     stateful("hidden", false.to_variant(), None, |w, v| w.pane().set_show_hidden(v.get::<bool>().unwrap_or(false)));
+    // Vorschau rechts, wie im Entwurf anfangs sichtbar
+    stateful("preview", true.to_variant(), None, |w, v| {
+        w.preview.set_active(v.get::<bool>().unwrap_or(true));
+        w.refresh();
+    });
     stateful("kind", KindFilter::All.id().to_variant(), Some(glib::VariantTy::STRING), |w, v| {
         w.pane().set_kind_filter(KindFilter::from_id(v.str().unwrap_or("")).unwrap_or_default());
     });

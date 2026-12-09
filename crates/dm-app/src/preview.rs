@@ -1,0 +1,580 @@
+//! Vorschaubereich rechts (Schritt 1.7, Entwurf „Hauptfenster“): Bild bzw. großes Symbol, Name, Typ und
+//! Größe, „Öffnen“, „Öffnen mit ▾“ und Eigenschaften der Auswahl im aktiven Tab. Ohne Auswahl zeigt er den
+//! Ordner selbst, bei mehreren markierten Einträgen Anzahl und Größe. Was Platte oder Netz braucht (Bild,
+//! Eigenschaften, Inhalt eines Ordners), läuft im Hintergrund; eine andere Auswahl bricht es ab.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
+
+use adw::prelude::*;
+use dm_core::{Category, Entry};
+use gtk::{gdk, gdk_pixbuf, gio, glib};
+
+use crate::{format, icons};
+
+/// Breite wie im Entwurf
+pub const WIDTH: i32 = 300;
+/// Platz für das Bild (Breite ohne Innenabstand) und seine größte Höhe
+const ART_W: i32 = WIDTH - 32;
+const ART_H: i32 = 300;
+/// Größere Bilder werden nicht gelesen, dann bleibt das Symbol
+const IMAGE_MAX_BYTES: u64 = 128 * 1024 * 1024;
+/// Wartezeit vor dem Lesen eines Bildes (beim schnellen Blättern mit den Pfeiltasten)
+const IMAGE_DELAY: Duration = Duration::from_millis(80);
+const INFO_ATTRS: &str = "standard::is-symlink,standard::symlink-target,time::modified,time::created,unix::mode,owner::user";
+
+/// Was der Bereich zeigen soll.
+pub enum Selection {
+    /// Nichts markiert: der Ordner selbst, mit der Anzahl der angezeigten Einträge
+    Folder { file: gio::File, name: String, count: u32 },
+    One { file: gio::File, entry: Entry },
+    Many { count: u32, bytes: u64 },
+}
+
+type OpenFn = Rc<dyn Fn(gio::File, bool)>;
+
+/// Zeilen unter „Eigenschaften“, nach und nach gefüllt (manches kommt aus dem Hintergrund).
+#[derive(Default)]
+struct Facts {
+    kind: String,
+    size: String,
+    content: String,
+    dims: String,
+    modified: String,
+    created: String,
+    place: String,
+    target: String,
+    rights: String,
+}
+
+impl Facts {
+    fn rows(&self) -> Vec<(&'static str, &str)> {
+        [
+            ("Typ", self.kind.as_str()),
+            ("Größe", self.size.as_str()),
+            ("Inhalt", self.content.as_str()),
+            ("Abmessungen", self.dims.as_str()),
+            ("Geändert", self.modified.as_str()),
+            ("Erstellt", self.created.as_str()),
+            ("Ort", self.place.as_str()),
+            ("Ziel", self.target.as_str()),
+            ("Rechte", self.rights.as_str()),
+        ]
+        .into_iter()
+        .filter(|(_, v)| !v.is_empty())
+        .collect()
+    }
+}
+
+/// Bild aus dem Hintergrund: Pixel (schon verkleinert) und die Abmessungen des Originals.
+struct Decoded {
+    bytes: glib::Bytes,
+    width: i32,
+    height: i32,
+    stride: usize,
+    alpha: bool,
+    /// Original in Anzeigelage (nach EXIF-Drehung)
+    original: (i32, i32),
+}
+
+pub struct Preview {
+    pub root: gtk::ScrolledWindow,
+    art: gtk::Box,
+    picture: gtk::Picture,
+    icon: gtk::Image,
+    name: gtk::Label,
+    sub: gtk::Label,
+    buttons: gtk::Box,
+    open_with: gtk::MenuButton,
+    caption: gtk::Label,
+    props: gtk::Grid,
+    facts: RefCell<Facts>,
+    /// Was gerade gezeigt wird (Ort, Stand), damit gleiche Auswahl nichts neu lädt
+    shown: RefCell<Option<String>>,
+    generation: Cell<u64>,
+    cancel: RefCell<Option<gio::Cancellable>>,
+    /// Ziel von „Öffnen“ und „Öffnen mit“: Datei, Ordner?, MIME-Typ
+    current: RefCell<Option<(gio::File, bool, String)>>,
+    category: Cell<Option<Category>>,
+    on_open: RefCell<Option<OpenFn>>,
+    notify: Rc<dyn Fn(&str)>,
+}
+
+impl Preview {
+    pub fn new(notify: impl Fn(&str) + 'static) -> Rc<Self> {
+        // Das Bild bekommt genau seine Anzeigegröße; die waagerechte Hülle hält es dabei mittig und
+        // verhindert, dass GTK kleine Bilder auf die volle Breite aufzieht.
+        let picture = gtk::Picture::builder().content_fit(gtk::ContentFit::Fill).can_shrink(true).build();
+        picture.set_overflow(gtk::Overflow::Hidden);
+        let frame = gtk::Box::builder().halign(gtk::Align::Center).build();
+        frame.append(&picture);
+        let icon = gtk::Image::builder().pixel_size(96).halign(gtk::Align::Center).valign(gtk::Align::Center).vexpand(true).build();
+        let art = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        art.add_css_class("dm-preview-art");
+        // Nicht nach oben weitergeben: sonst füllt die Fläche die ganze Höhe des Bereichs
+        art.set_vexpand(false);
+        art.append(&frame);
+        art.append(&icon);
+
+        let name = gtk::Label::builder().xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).build();
+        name.add_css_class("dm-pv-name");
+        let sub = gtk::Label::builder().xalign(0.0).wrap(true).build();
+        sub.add_css_class("dm-pv-dim");
+        let head = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        head.append(&name);
+        head.append(&sub);
+
+        let open = gtk::Button::with_label("Öffnen");
+        open.add_css_class("suggested-action");
+        open.add_css_class("dm-pv-btn");
+        open.set_hexpand(true);
+        let open_with = gtk::MenuButton::builder().label("Öffnen mit").always_show_arrow(true).hexpand(true).build();
+        open_with.add_css_class("dm-pv-btn");
+        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        buttons.set_homogeneous(true);
+        buttons.append(&open);
+        buttons.append(&open_with);
+
+        let caption = gtk::Label::builder().label("Eigenschaften").xalign(0.0).build();
+        caption.add_css_class("dm-pv-caption");
+        let props = gtk::Grid::builder().row_spacing(8).column_spacing(10).build();
+
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        content.add_css_class("dm-preview-content");
+        for w in [art.upcast_ref::<gtk::Widget>(), head.upcast_ref(), buttons.upcast_ref(), caption.upcast_ref(), props.upcast_ref()] {
+            content.append(w);
+        }
+        let root = gtk::ScrolledWindow::builder()
+            .child(&content)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .width_request(WIDTH)
+            .hexpand(false)
+            .build();
+        root.add_css_class("dm-preview");
+
+        let this = Rc::new(Self {
+            root,
+            art,
+            picture,
+            icon,
+            name,
+            sub,
+            buttons,
+            open_with,
+            caption,
+            props,
+            facts: RefCell::default(),
+            shown: RefCell::new(None),
+            generation: Cell::new(0),
+            cancel: RefCell::new(None),
+            current: RefCell::new(None),
+            category: Cell::new(None),
+            on_open: RefCell::new(None),
+            notify: Rc::new(notify),
+        });
+
+        let w = Rc::downgrade(&this);
+        open.connect_clicked(move |_| {
+            let Some(s) = w.upgrade() else { return };
+            let Some((file, dir, _)) = s.current.borrow().clone() else { return };
+            let cb = s.on_open.borrow().clone();
+            if let Some(cb) = cb {
+                cb(file, dir);
+            }
+        });
+        let w = Rc::downgrade(&this);
+        this.open_with.set_create_popup_func(move |mb| {
+            if let Some(s) = w.upgrade() {
+                mb.set_popover(Some(&s.apps_popover()));
+            }
+        });
+        let w = Rc::downgrade(&this);
+        adw::StyleManager::default().connect_dark_notify(move |_| {
+            if let Some(s) = w.upgrade()
+                && let Some(c) = s.category.get()
+            {
+                s.set_icon(c);
+            }
+        });
+        this
+    }
+
+    /// „Öffnen“: Ordner im Tab öffnen bzw. Datei mit der Standardanwendung (setzt das Fenster).
+    pub fn connect_open(&self, f: impl Fn(gio::File, bool) + 'static) {
+        *self.on_open.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Ein- oder ausgeblendet; ausgeblendet lädt er nichts.
+    pub fn set_active(&self, on: bool) {
+        self.root.set_visible(on);
+        if !on {
+            self.stop();
+            self.shown.replace(None);
+        }
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.root.is_visible()
+    }
+
+    fn stop(&self) {
+        self.generation.set(self.generation.get() + 1);
+        if let Some(c) = self.cancel.take() {
+            c.cancel();
+        }
+    }
+
+    /// Auswahl zeigen. Gleiche Auswahl in gleichem Stand: nichts zu tun.
+    pub fn show(self: &Rc<Self>, sel: Selection) {
+        if !self.is_active() {
+            return;
+        }
+        let key = match &sel {
+            Selection::Folder { file, .. } => format!("d {}", file.uri()),
+            Selection::One { file, entry } => format!("1 {} {} {}", file.uri(), entry.mtime, entry.size),
+            Selection::Many { count, bytes } => format!("n {count} {bytes}"),
+        };
+        if let Selection::Folder { count, .. } = &sel {
+            // Die Anzahl wächst beim Laden; dafür nicht alles neu
+            self.sub.set_text(&format!("Ordner · {}", elements(*count)));
+        }
+        if self.shown.borrow().as_deref() == Some(key.as_str()) {
+            return;
+        }
+        self.shown.replace(Some(key));
+        self.stop();
+        let cancel = gio::Cancellable::new();
+        self.cancel.replace(Some(cancel.clone()));
+        let generation = self.generation.get();
+        self.picture.set_paintable(None::<&gdk::Paintable>);
+        self.picture.set_visible(false);
+        self.facts.replace(Facts::default());
+
+        match sel {
+            Selection::Many { count, bytes } => {
+                self.current.replace(None);
+                self.set_icon(Category::Other);
+                self.name.set_text(&format!("{count} Elemente ausgewählt"));
+                self.sub.set_text(&if bytes > 0 { format!("zusammen {}", glib::format_size(bytes)) } else { String::new() });
+                self.sub.set_visible(bytes > 0);
+                self.buttons.set_visible(false);
+            }
+            Selection::Folder { file, name, count } => {
+                self.current.replace(None);
+                self.set_icon(Category::Folder);
+                self.name.set_text(&name);
+                self.sub.set_text(&format!("Ordner · {}", elements(count)));
+                self.sub.set_visible(true);
+                self.buttons.set_visible(false);
+                self.facts.borrow_mut().place = place_of(&file);
+                self.query_info(&file, generation, &cancel);
+            }
+            Selection::One { file, entry } => {
+                let dir = entry.is_dir();
+                let category = Category::of(&entry);
+                self.current.replace(Some((file.clone(), dir, entry.content_type.clone())));
+                self.set_icon(category);
+                self.name.set_text(&entry.display);
+                let kind = format::kind(&entry);
+                self.sub.set_text(&if dir { kind.clone() } else { format!("{kind} · {}", glib::format_size(entry.size)) });
+                self.sub.set_visible(true);
+                self.buttons.set_visible(true);
+                {
+                    let mut f = self.facts.borrow_mut();
+                    f.kind = format!("{kind} ({})", entry.content_type);
+                    if !dir {
+                        f.size = if entry.size < 1000 {
+                            glib::format_size(entry.size).to_string()
+                        } else {
+                            format!("{} ({} Bytes)", glib::format_size(entry.size), grouped(entry.size))
+                        };
+                    }
+                    f.modified = format::modified(entry.mtime);
+                    f.place = file.parent().map(|p| place_of(&p)).unwrap_or_default();
+                }
+                self.query_info(&file, generation, &cancel);
+                if dir {
+                    self.count_children(&file, generation);
+                } else if entry.content_type.starts_with("image/") && entry.size <= IMAGE_MAX_BYTES {
+                    self.load_image(&file, generation, &cancel);
+                }
+            }
+        }
+        self.render_facts();
+    }
+
+    fn set_icon(&self, category: Category) {
+        self.category.set(Some(category));
+        self.icon.set_paintable(icons::file_sized(category, adw::StyleManager::default().is_dark(), 192).as_ref());
+        self.icon.set_visible(true);
+        self.art.add_css_class("icon");
+    }
+
+    fn render_facts(&self) {
+        while let Some(c) = self.props.first_child() {
+            self.props.remove(&c);
+        }
+        let facts = self.facts.borrow();
+        let rows = facts.rows();
+        self.caption.set_visible(!rows.is_empty());
+        for (i, (k, v)) in rows.into_iter().enumerate() {
+            let key = gtk::Label::builder().label(k).xalign(0.0).yalign(0.0).width_request(92).build();
+            key.add_css_class("dm-pv-dim");
+            let value = gtk::Label::builder()
+                .label(v)
+                .xalign(0.0)
+                .wrap(true)
+                .wrap_mode(gtk::pango::WrapMode::WordChar)
+                .hexpand(true)
+                .build();
+            self.props.attach(&key, 0, i as i32, 1, 1);
+            self.props.attach(&value, 1, i as i32, 1, 1);
+        }
+    }
+
+    /// Erstellt, Rechte, Verknüpfungsziel (und ohne Eintrag: Geändert) aus GIO, im Hintergrund.
+    fn query_info(self: &Rc<Self>, file: &gio::File, generation: u64, cancel: &gio::Cancellable) {
+        let w = Rc::downgrade(self);
+        let file = file.clone();
+        let cancel = cancel.clone();
+        glib::spawn_future_local(async move {
+            // Einem Link folgen (Rechte und Zeiten des Ziels, wie Größe und Typ in der Liste); dass es ein
+            // Link ist und wohin er zeigt, meldet GIO trotzdem
+            let fut = file.query_info_future(INFO_ATTRS, gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT);
+            let result = gio::CancellableFuture::new(fut, cancel).await;
+            let (Some(s), Ok(Ok(info))) = (w.upgrade(), result) else { return };
+            if s.generation.get() != generation {
+                return;
+            }
+            {
+                let mut f = s.facts.borrow_mut();
+                if f.modified.is_empty()
+                    && let Some(t) = info.modification_date_time()
+                {
+                    f.modified = format::modified(t.to_unix());
+                }
+                if let Some(t) = info.creation_date_time() {
+                    f.created = format::modified(t.to_unix());
+                }
+                if info.is_symlink() {
+                    f.target = info.symlink_target().map(|p| p.display().to_string()).unwrap_or_default();
+                }
+                if info.has_attribute("unix::mode") {
+                    let mode = info.attribute_uint32("unix::mode");
+                    let user = info.attribute_string("owner::user").map(|u| u.to_string()).unwrap_or_default();
+                    f.rights = if user.is_empty() { rights(mode) } else { format!("{} · {user}", rights(mode)) };
+                }
+            }
+            s.render_facts();
+        });
+    }
+
+    /// Inhalt eines markierten Ordners (nur lokal; im Netz wäre das zu teuer).
+    fn count_children(self: &Rc<Self>, file: &gio::File, generation: u64) {
+        let Some(path) = file.path().filter(|_| file.has_uri_scheme("file")) else { return };
+        let w = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let counted = gio::spawn_blocking(move || {
+                let rd = std::fs::read_dir(path).ok()?;
+                let (mut shown, mut hidden) = (0u32, 0u32);
+                for de in rd.flatten() {
+                    let n = de.file_name();
+                    let n = n.to_string_lossy();
+                    if n.starts_with('.') || n.ends_with('~') {
+                        hidden += 1;
+                    } else {
+                        shown += 1;
+                    }
+                }
+                Some((shown, hidden))
+            })
+            .await;
+            let (Some(s), Ok(Some((shown, hidden)))) = (w.upgrade(), counted) else { return };
+            if s.generation.get() != generation {
+                return;
+            }
+            s.facts.borrow_mut().content = match hidden {
+                0 => elements(shown),
+                h => format!("{} (dazu {h} versteckte)", elements(shown)),
+            };
+            s.render_facts();
+        });
+    }
+
+    /// Bild im Hintergrund lesen, schon beim Dekodieren verkleinert (doppelte Auflösung für scharfe
+    /// Darstellung), EXIF-Drehung beachtet. Fehler: es bleibt beim Symbol.
+    fn load_image(self: &Rc<Self>, file: &gio::File, generation: u64, cancel: &gio::Cancellable) {
+        let w = Rc::downgrade(self);
+        let uri = file.uri().to_string();
+        let cancel = cancel.clone();
+        glib::timeout_add_local_once(IMAGE_DELAY, move || {
+            let Some(s) = w.upgrade() else { return };
+            if s.generation.get() != generation {
+                return;
+            }
+            let w = Rc::downgrade(&s);
+            glib::spawn_future_local(async move {
+                let decoded = gio::spawn_blocking(move || decode(&uri, &cancel)).await;
+                let (Some(s), Ok(Ok(d))) = (w.upgrade(), decoded) else { return };
+                if s.generation.get() != generation {
+                    return;
+                }
+                s.set_image(d);
+            });
+        });
+    }
+
+    fn set_image(&self, d: Decoded) {
+        let format = if d.alpha { gdk::MemoryFormat::R8g8b8a8 } else { gdk::MemoryFormat::R8g8b8 };
+        let texture = gdk::MemoryTexture::new(d.width, d.height, format, &d.bytes, d.stride);
+        let (ow, oh) = d.original;
+        let scale = (ART_W as f64 / ow as f64).min(ART_H as f64 / oh as f64).min(1.0);
+        let (dw, dh) = ((ow as f64 * scale).round().max(1.0) as i32, (oh as f64 * scale).round().max(1.0) as i32);
+        self.picture.set_size_request(dw, dh);
+        // Runde Ecken nur bei Bildern, die groß genug sind (ein kleines Symbol würde sonst zum Kreis)
+        if dw.min(dh) >= 64 {
+            self.picture.add_css_class("dm-round");
+        } else {
+            self.picture.remove_css_class("dm-round");
+        }
+        self.picture.set_paintable(Some(&texture));
+        self.picture.set_visible(true);
+        self.icon.set_visible(false);
+        self.art.remove_css_class("icon");
+        self.facts.borrow_mut().dims = format!("{ow} × {oh} Pixel");
+        self.render_facts();
+    }
+
+    /// Anwendungen für „Öffnen mit“: empfohlene, darunter die übrigen, die den Typ können.
+    fn apps_popover(&self) -> gtk::Popover {
+        let popover = gtk::Popover::new();
+        popover.add_css_class("menu");
+        let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        list.set_margin_top(4);
+        list.set_margin_bottom(4);
+        popover.set_child(Some(&list));
+        let Some((file, _, mime)) = self.current.borrow().clone() else { return popover };
+        // Manche Programme haben mehrere Startdateien mit gleichem Namen (z. B. Browser): nur einmal zeigen
+        let mut seen = std::collections::HashSet::new();
+        let mut once = |apps: Vec<gio::AppInfo>| -> Vec<gio::AppInfo> {
+            apps.into_iter().filter(|a| seen.insert(a.display_name().to_string())).collect()
+        };
+        let recommended = once(gio::AppInfo::recommended_for_type(&mime));
+        let others = once(gio::AppInfo::all_for_type(&mime));
+        if recommended.is_empty() && others.is_empty() {
+            let l = gtk::Label::new(Some("Keine Anwendung für diesen Typ"));
+            l.add_css_class("dm-pv-dim");
+            l.set_margin_start(12);
+            l.set_margin_end(12);
+            l.set_margin_top(6);
+            l.set_margin_bottom(6);
+            list.append(&l);
+        }
+        for (i, group) in [recommended, others].into_iter().enumerate() {
+            if i == 1 && !group.is_empty() && list.first_child().is_some() {
+                list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            }
+            for app in group {
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                if let Some(icon) = app.icon() {
+                    let img = gtk::Image::from_gicon(&icon);
+                    img.set_pixel_size(16);
+                    row.append(&img);
+                }
+                row.append(&gtk::Label::new(Some(&app.display_name())));
+                let button = gtk::Button::builder().child(&row).build();
+                button.add_css_class("flat");
+                let (file, pop, notify) = (file.clone(), popover.downgrade(), self.notify.clone());
+                button.connect_clicked(move |b| {
+                    if let Some(p) = pop.upgrade() {
+                        p.popdown();
+                    }
+                    let ctx = b.display().app_launch_context();
+                    if let Err(e) = app.launch(std::slice::from_ref(&file), Some(&ctx)) {
+                        notify(&format!("{} ließ sich nicht starten: {}", app.display_name(), e.message()));
+                    }
+                });
+                list.append(&button);
+            }
+        }
+        popover
+    }
+}
+
+fn decode(uri: &str, cancel: &gio::Cancellable) -> Result<Decoded, String> {
+    let err = |e: glib::Error| e.message().to_string();
+    let stream = gio::File::for_uri(uri).read(Some(cancel)).map_err(err)?;
+    let loader = gdk_pixbuf::PixbufLoader::new();
+    let original = Rc::new(Cell::new((0, 0)));
+    let o = original.clone();
+    loader.connect_size_prepared(move |l, w, h| {
+        o.set((w, h));
+        // Nur verkleinern, auf die doppelte Anzeigegröße
+        let s = (2.0 * ART_W as f64 / w as f64).min(2.0 * ART_H as f64 / h as f64);
+        if s < 1.0 {
+            l.set_size(((w as f64 * s).round() as i32).max(1), ((h as f64 * s).round() as i32).max(1));
+        }
+    });
+    loop {
+        let chunk = stream.read_bytes(256 * 1024, Some(cancel)).map_err(err)?;
+        if chunk.is_empty() {
+            break;
+        }
+        loader.write_bytes(&chunk).map_err(err)?;
+    }
+    loader.close().map_err(err)?;
+    let pb = loader.pixbuf().ok_or_else(|| "kein Bild".to_string())?;
+    let turned = pb.option("orientation").is_some_and(|o| matches!(o.as_str(), "5" | "6" | "7" | "8"));
+    let pb = pb.apply_embedded_orientation().unwrap_or(pb);
+    let (w, h) = original.get();
+    Ok(Decoded {
+        bytes: pb.read_pixel_bytes(),
+        width: pb.width(),
+        height: pb.height(),
+        stride: pb.rowstride() as usize,
+        alpha: pb.has_alpha(),
+        original: if turned { (h, w) } else { (w, h) },
+    })
+}
+
+fn elements(n: u32) -> String {
+    format!("{n} {}", if n == 1 { "Element" } else { "Elemente" })
+}
+
+/// 2516482 → „2 516 482“ (schmale Leerzeichen wie im Entwurf)
+fn grouped(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push('\u{202F}');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `rwxr-xr-x` aus dem Unix-Modus
+fn rights(mode: u32) -> String {
+    let mut s = String::with_capacity(9);
+    for shift in [6, 3, 0] {
+        let b = (mode >> shift) & 7;
+        s.push(if b & 4 != 0 { 'r' } else { '-' });
+        s.push(if b & 2 != 0 { 'w' } else { '-' });
+        s.push(if b & 1 != 0 { 'x' } else { '-' });
+    }
+    s
+}
+
+/// Ort für die Anzeige: lokal mit `~` für den Persönlichen Ordner, sonst wie in der Pfadleiste.
+fn place_of(dir: &gio::File) -> String {
+    if let Some(p) = dir.path().filter(|_| dir.has_uri_scheme("file")) {
+        let home = glib::home_dir();
+        if let Ok(rest) = p.strip_prefix(&home) {
+            return if rest.as_os_str().is_empty() { "~".into() } else { format!("~/{}", rest.display()) };
+        }
+        return p.display().to_string();
+    }
+    dir.parse_name().to_string()
+}

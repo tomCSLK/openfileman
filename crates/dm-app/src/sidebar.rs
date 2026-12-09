@@ -250,6 +250,8 @@ pub struct Sidebar {
     location: RefCell<Option<gio::File>>,
     /// Ordner, bis zu dem der Baum noch aufklappen soll (wartet ggf. auf das Lesen der Unterordner)
     reveal: RefCell<Option<gio::File>>,
+    /// Versteckte Ordner zeigen (folgt Strg+H des aktiven Tabs)
+    show_hidden: Cell<bool>,
     on_navigate: RefCell<Option<NavigateFn>>,
     on_open_tab: RefCell<Option<NavigateFn>>,
     volumes: gio::VolumeMonitor,
@@ -325,6 +327,7 @@ impl Sidebar {
                 painter: Painter::default(),
                 location: RefCell::new(None),
                 reveal: RefCell::new(None),
+                show_hidden: Cell::new(false),
                 on_navigate: RefCell::new(None),
                 on_open_tab: RefCell::new(None),
                 volumes: gio::VolumeMonitor::get(),
@@ -448,12 +451,30 @@ impl Sidebar {
         }
     }
 
+    /// Versteckte Ordner im Baum zeigen oder nicht (wie die Liste des aktiven Tabs, Strg+H). Alle
+    /// aufgeklappten Ordner werden abgeglichen; was aufgeklappt war, bleibt es. Danach wieder bis zum
+    /// aktuellen Ordner aufklappen (er kann selbst versteckt sein).
+    pub fn set_show_hidden(self: &Rc<Self>, on: bool) {
+        if self.show_hidden.replace(on) == on {
+            return;
+        }
+        let open: Vec<(SideNode, gio::ListStore)> = (0..self.tree.n_items())
+            .filter_map(|pos| self.tree.item(pos).and_downcast::<gtk::TreeListRow>())
+            .filter(|row| row.is_expanded())
+            .filter_map(|row| Some((row.item().and_downcast::<SideNode>()?, row.children().and_downcast::<gio::ListStore>()?)))
+            .collect();
+        self.reveal.replace(self.location.borrow().clone());
+        for (node, store) in open {
+            self.refresh_children(&node, &store);
+        }
+    }
+
     /// Unterordner von `node` im Hintergrund lesen und in `store` legen; danach den Ordner überwachen.
     fn load_children(self: &Rc<Self>, node: &SideNode, store: &gio::ListStore) {
         let Some(dir) = node.data().file.clone() else { return };
         node.imp().loaded.set(false);
         let (tx, rx) = async_channel::bounded(1);
-        dm_core::tree::spawn_list_dirs(source_of(&dir), false, tx);
+        dm_core::tree::spawn_list_dirs(source_of(&dir), self.show_hidden.get(), tx);
         let w = Rc::downgrade(self);
         let n = node.downgrade();
         let st = store.downgrade();
@@ -509,10 +530,11 @@ impl Sidebar {
     fn refresh_children(self: &Rc<Self>, node: &SideNode, store: &gio::ListStore) {
         let Some(dir) = node.data().file.clone() else { return };
         let (tx, rx) = async_channel::bounded(1);
-        dm_core::tree::spawn_list_dirs(source_of(&dir), false, tx);
+        dm_core::tree::spawn_list_dirs(source_of(&dir), self.show_hidden.get(), tx);
         let st = store.downgrade();
+        let w = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let (Ok(Ok(dirs)), Some(store)) = (rx.recv().await, st.upgrade()) else { return };
+            let (Ok(Ok(dirs)), Some(store), Some(s)) = (rx.recv().await, st.upgrade(), w.upgrade()) else { return };
             let wanted: Vec<gio::File> = dirs.iter().map(|d| dir.child(&d.name)).collect();
             // Weg damit, was es nicht mehr gibt (von hinten)
             for i in (0..store.n_items()).rev() {
@@ -525,18 +547,21 @@ impl Sidebar {
                     store.remove(i);
                 }
             }
-            // Neues an seiner Stelle einfügen; die Reihenfolge der übrigen stimmt schon
+            // Neues an seiner Stelle einfügen; die Reihenfolge der übrigen stimmt schon. Hat sich nur geändert,
+            // ob ein Ordner Unterordner hat (z. B. nur versteckte), wird seine Zeile ersetzt: zugeklappt war
+            // sie dann ohnehin bzw. leer.
             for (j, (d, file)) in dirs.into_iter().zip(wanted).enumerate() {
                 let j = j as u32;
-                let same = store
-                    .item(j)
-                    .and_downcast::<SideNode>()
-                    .and_then(|n| n.data().file.clone())
-                    .is_some_and(|f| f.equal(&file));
+                let expandable = d.has_children != Some(false);
+                let existing = store.item(j).and_downcast::<SideNode>();
+                let same = existing.as_ref().and_then(|n| n.data().file.clone()).is_some_and(|f| f.equal(&file));
                 if !same {
-                    store.insert(j, &folder_node(file, d.display, d.has_children != Some(false)));
+                    store.insert(j, &folder_node(file, d.display, expandable));
+                } else if existing.is_some_and(|n| n.data().expandable != expandable) {
+                    store.splice(j, 1, &[folder_node(file, d.display, expandable)]);
                 }
             }
+            s.continue_reveal();
         });
     }
 

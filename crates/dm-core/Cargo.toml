@@ -1,0 +1,15 @@
+[package]
+name = "dm-core"
+description = "Kern des Dateimanagers ohne Oberfläche: Einträge, Ordner lesen, Sortieren"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Nur für MIME-Typen und Nicht-lokale Orte (smb://, sftp://); kein GTK im Kern
+gio.workspace = true
+async-channel.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

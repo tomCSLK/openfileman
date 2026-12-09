@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = ["crates/dm-core", "crates/dm-app"]
+# Wegwerf-Prototypen mit eigenem Cargo.lock
+exclude = ["prototyp", "prototyp-cosmic"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+dm-core = { path = "crates/dm-core" }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
+gio = { version = "0.22", features = ["v2_80"] }
+async-channel = "2"
+tempfile = "3"
+
+[profile.release]
+opt-level = 3

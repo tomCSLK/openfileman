@@ -1,6 +1,6 @@
 # CLAUDE.md – Dateimanager (Arbeitstitel)
 
-Sprache: Deutsch. Stand: 2026-12-09 (**Entwurf**, noch nicht abgenommen; Prüfsteine mit GTK4 (`prototyp/`) und libcosmic (`prototyp-cosmic/`) gemacht, Toolkit-Festlegung offen; Repo privat).
+Sprache: Deutsch. Stand: 2026-12-09 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; **Phase 1 läuft**, Schritte 1.1–1.2 umgesetzt, Test durch den Nutzer offen (`PLAN.md`); Repo privat).
 
 ## Ziel
 
@@ -19,6 +19,19 @@ Zielsystem: **Zorin OS 18** (GNOME, Wayland), dort bleibt der Nutzer. Ziel ist, 
 nicht gefallen, durch eigene zu ersetzen; Pakete als `.deb`, Debian-Basis bleibt. Eine eigene Distro (Debian 13+
 mit COSMIC) ist nur eine Überlegung, keine Festlegung und kein Vorhaben (Nutzer, 2026-12-09).
 
+## Bauen und starten
+
+```
+cargo build --release -p dm-app          # Programm: target/release/dateimanager [ORDNER|URI …]
+cargo test --workspace                   # Tests (Kern)
+cargo clippy --workspace --all-targets   # ohne Warnungen halten
+DM_ZEIT=1 target/release/dateimanager …  # Ladezeiten zusätzlich im Terminal
+```
+Aufbau: `crates/dm-core` (Einträge, Ordner lesen im Hintergrund, Sortieren; kein GTK), `crates/dm-app`
+(GTK4/libadwaita; `pane.rs` = ein Ansichtsbereich mit Pfadleiste, Liste, Statuszeile). `prototyp/` und
+`prototyp-cosmic/` sind Wegwerfcode aus Phase 0 und nicht Teil des Workspace. Gebraucht: `libgtk-4-dev`,
+`libadwaita-1-dev` (Zorin 18: GTK 4.14, libadwaita 1.5).
+
 ## Arbeitsregeln
 
 1. **Schritt für Schritt:** Umsetzung erst nach „go“, nur den freigegebenen Schritt, danach abstimmen.
@@ -33,9 +46,8 @@ mit COSMIC) ist nur eine Überlegung, keine Festlegung und kein Vorhaben (Nutzer
 
 Entschieden (Nutzer, 2026-12-09): **MIT OR Apache-2.0**; Repo `tomCSLK/dateimanager`, **privat** bis zum ersten
 Release (Name des Repos folgt dem späteren Programmnamen).
-Offen: **Oberflächen-Technik**. Beide Prüfsteine bestanden (`PLAN.md` Abschnitt 2); für Zorin/GNOME passt GTK4
-(libcosmic dort schwarz, Knöpfe unsichtbar); Empfehlung GTK4 + libadwaita + GIO, Festlegung durch den Nutzer offen.
-**Name** (Arbeitstitel „Dateimanager“).
+Entschieden (Nutzer, 2026-12-09): **GTK4 + libadwaita + GIO in Rust** (nach beiden Prüfsteinen, `PLAN.md`
+Abschnitt 2). Offen: **Name** (Arbeitstitel „Dateimanager“, App-ID vorläufig `io.github.tomcslk.Dateimanager`).
 
 ## Nebenbei: Arke-Probe
 

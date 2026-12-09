@@ -1,0 +1,18 @@
+[package]
+name = "dm-app"
+description = "Dateimanager (Arbeitstitel): GTK4-Oberfläche"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "dateimanager"
+path = "src/main.rs"
+
+[dependencies]
+dm-core.workspace = true
+gtk.workspace = true
+adw.workspace = true
+gio.workspace = true
+async-channel.workspace = true

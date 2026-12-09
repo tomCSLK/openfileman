@@ -1,0 +1,10 @@
+//! Kern des Dateimanagers: was die Oberfläche über Dateien weiß und wie sie geladen und sortiert werden.
+//! Kein GTK; GIO nur für MIME-Typen und Orte, die keine lokalen Pfade sind.
+
+pub mod entry;
+pub mod listing;
+pub mod sort;
+
+pub use entry::{Entry, Kind};
+pub use listing::{Cancel, Event, Source};
+pub use sort::{SortColumn, natural_cmp};

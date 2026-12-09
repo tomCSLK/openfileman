@@ -79,7 +79,8 @@ in COSMIC Files abgeschaltet (stürzt ab), libcosmic nur über Git. Ergebnis: GT
 - **Name** (Arbeitstitel „Dateimanager“): offen, später.
 - **Lizenz:** entschieden MIT OR Apache-2.0 (Nutzer, 2026-12-09).
 - **Repo:** entschieden `tomCSLK/dateimanager`, privat bis zum ersten Release; Umbenennung mit dem Namen.
-- **Toolkit:** vor der Festlegung derselbe Prüfstein mit libcosmic (Nutzer, 2026-12-09).
+- **Toolkit:** entschieden **GTK4 + libadwaita + GIO in Rust** (Nutzer, 2026-12-09), nach beiden Prüfsteinen;
+  Zielsystem Zorin OS 18 (GNOME, Wayland). Lokale Ordner mit `std::fs` lesen (schneller), GIO für alles andere.
 - **Paket:** `.deb` für Zorin/Debian; Flatpak eher nicht (die Abschottung behindert einen Dateimanager).
 
 ## 4. Aufbau (Entwurf)
@@ -96,6 +97,17 @@ in COSMIC Files abgeschaltet (stürzt ab), libcosmic nur über Git. Ergebnis: GT
 0. **Entscheidungen und Prototyp:** (1) Toolkit, Name, Lizenz, Repo. (2) Prüfstein-Prototyp aus Abschnitt 2.
 1. **Kern und Ansicht:** Ordner anzeigen (Details, Liste, Symbole), Navigation mit Pfadleiste als Text, Tabs,
    geteilte Ansicht, vollständige Tastaturbedienung, Filter beim Tippen, Live-Aktualisierung, versteckte Dateien.
+   Schritte (freigegeben 2026-12-09):
+   - 1.1 Gerüst: Workspace `crates/dm-core` (ohne Oberfläche, mit Tests) und `crates/dm-app` (GTK). **Erledigt.**
+   - 1.2 Detailansicht: schnelles Lesen (lokal `std::fs` im Hintergrund, sonst GIO), Sortieren, Ordner zuerst,
+     versteckte Dateien (auch `.hidden`), Pfadleiste als Text, Zurück/Vor/Hoch/Home, Öffnen, Filter beim Tippen,
+     Statuszeile, beim Hochgehen den vorherigen Ordner markieren. **Umgesetzt 2026-12-09, Test durch den Nutzer
+     offen.** Gemessen: 99 999 Einträge lokal in ca. 0,4 s gelesen (inkl. MIME-Typ aus dem Namen; GIO: 0,9 s).
+   - 1.3 Live-Aktualisierung (Änderungen einzeln einpflegen statt neu laden).
+   - 1.4 Tabs.
+   - 1.5 Geteilte Ansicht (zwei Bereiche, F3).
+   - 1.6 Listen- und Symbolansicht.
+   - 1.7 Tastatur vervollständigen, Tastenkürzel-Übersicht, Einstellungen merken (Fenster, Ansicht, Sortierung).
 2. **Dateioperationen:** Warteschlange mit Fortschritt, Pause und Abbruch, Konfliktdialog, Papierkorb,
    Rückgängig, Umbenennen (auch mehrere Dateien), Zwischenablage, Ziehen und Ablegen, „Öffnen mit“,
    Eigenschaften, Rechte.

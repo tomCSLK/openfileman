@@ -1,6 +1,6 @@
 # CLAUDE.md – Dateimanager (Arbeitstitel)
 
-Sprache: Deutsch. Stand: 2026-12-09 (**Entwurf**, noch nicht abgenommen; GTK4-Prüfstein in `prototyp/` bestanden, Vergleich mit libcosmic läuft; Repo privat).
+Sprache: Deutsch. Stand: 2026-12-09 (**Entwurf**, noch nicht abgenommen; Prüfsteine mit GTK4 (`prototyp/`) und libcosmic (`prototyp-cosmic/`) gemacht, Toolkit-Festlegung offen; Repo privat).
 
 ## Ziel
 

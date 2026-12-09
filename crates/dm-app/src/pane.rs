@@ -6,6 +6,7 @@
 //! ([`dm_core::listing`]), eingefügt in wenigen vorsortierten Stapeln, nachsortiert schrittweise.
 
 use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
@@ -47,7 +48,28 @@ pub struct Pane {
     notify: Box<dyn Fn(&str)>,
     listeners: RefCell<Vec<Rc<dyn Fn()>>>,
     change_pending: Cell<bool>,
+    live: RefCell<Live>,
+    /// Name → Eintrag, damit Live-Änderungen ihren Eintrag finden, ohne die ganze Liste abzusuchen
+    index: RefCell<HashMap<OsString, Item>>,
 }
+
+/// Live-Aktualisierung: Ordnerüberwachung und gesammelte, noch nicht eingepflegte Änderungen.
+#[derive(Default)]
+struct Live {
+    monitor: Option<gio::FileMonitor>,
+    /// Namen, die neu gelesen werden müssen (neu, geändert oder weg)
+    dirty: HashSet<OsString>,
+    /// Umbenennungen (alt, neu); der Eintrag behält sein Objekt und damit die Markierung
+    renames: Vec<(OsString, OsString)>,
+    scheduled: bool,
+    /// Ein Nachlesen läuft; das nächste wartet, damit Ergebnisse nicht überholt werden
+    busy: bool,
+}
+
+/// Wartezeit, in der Änderungen gesammelt werden (z. B. beim Kopieren vieler Dateien).
+const LIVE_DELAY: Duration = Duration::from_millis(150);
+/// Mehr gesammelte Änderungen auf einmal: Ordner neu laden statt einzeln einpflegen.
+const LIVE_MAX: usize = 5000;
 
 struct State {
     location: gio::File,
@@ -73,7 +95,7 @@ impl Pane {
         let filtered = gtk::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
 
         let sorter = gtk::MultiSorter::new();
-        sorter.append(gtk::CustomSorter::new(|a, b| sort::dirs_first(entry_of(a), entry_of(b)).into()));
+        sorter.append(gtk::CustomSorter::new(|a, b| sort::dirs_first(&entry_of(a), &entry_of(b)).into()));
         let sorted = gtk::SortListModel::new(Some(filtered), Some(sorter.clone()));
         // Nachsortieren in kleinen Schritten zwischen den Bildern, statt die Oberfläche anzuhalten
         sorted.set_incremental(true);
@@ -114,6 +136,8 @@ impl Pane {
             notify: Box::new(notify),
             listeners: RefCell::new(Vec::new()),
             change_pending: Cell::new(false),
+            live: RefCell::new(Live::default()),
+            index: RefCell::new(HashMap::new()),
         });
 
         pane.add_columns();
@@ -146,7 +170,7 @@ impl Pane {
             let row = li.child().and_downcast::<gtk::Box>().expect("Box");
             let image = row.first_child().and_downcast::<gtk::Image>().expect("Image");
             let dark = adw::StyleManager::default().is_dark();
-            match icons::file(Category::of(e), dark) {
+            match icons::file(Category::of(&e), dark) {
                 Some(t) => image.set_paintable(Some(&t)),
                 None => image.set_from_gicon(&gio::content_type_get_symbolic_icon(&e.content_type)),
             }
@@ -189,7 +213,7 @@ impl Pane {
         factory.connect_bind(move |_, obj| {
             let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
             let item = li.item().and_downcast::<Item>().expect("Item");
-            li.child().and_downcast::<gtk::Label>().expect("Label").set_text(&text(item.entry()));
+            li.child().and_downcast::<gtk::Label>().expect("Label").set_text(&text(&item.entry()));
         });
         let col = gtk::ColumnViewColumn::new(Some(title), Some(factory));
         col.set_fixed_width(width);
@@ -207,7 +231,7 @@ impl Pane {
             if e.hidden && !pane.show_hidden.get() {
                 return false;
             }
-            if !pane.kind.get().matches(e) {
+            if !pane.kind.get().matches(&e) {
                 return false;
             }
             let st = pane.state.borrow();
@@ -372,13 +396,13 @@ impl Pane {
             (st.generation, cancel)
         };
         self.store.remove_all();
+        self.index.borrow_mut().clear();
         self.filter.changed(gtk::FilterChange::LessStrict);
         self.emit_changed();
+        // Überwachung vor dem Lesen starten, damit keine Änderung dazwischen verloren geht
+        self.watch(&location, generation);
 
-        let source = match location.path() {
-            Some(p) if location.has_uri_scheme("file") => Source::Local(p),
-            _ => Source::Uri(location.uri().to_string()),
-        };
+        let source = source_of(&location);
         let (tx, rx) = async_channel::unbounded();
         dm_core::listing::spawn(source, tx, cancel);
 
@@ -393,6 +417,13 @@ impl Pane {
                 match event {
                     Event::Batch(entries) => {
                         let items: Vec<Item> = entries.into_iter().map(Item::new).collect();
+                        {
+                            let mut index = pane.index.borrow_mut();
+                            index.reserve(items.len());
+                            for item in &items {
+                                index.insert(item.entry().name.clone(), item.clone());
+                            }
+                        }
                         pane.store.extend_from_slice(&items);
 
                     }
@@ -407,6 +438,7 @@ impl Pane {
                         }
                         pane.apply_focus();
                         pane.emit_changed();
+                        pane.schedule_live(generation);
                     }
                     Event::Failed(msg) => {
                         let text = format!("Kann {} nicht öffnen: {msg}", loc.parse_name());
@@ -422,7 +454,11 @@ impl Pane {
             }
         });
 
-        // Freier Speicher, ebenfalls ohne zu warten
+        self.update_free(location, generation);
+    }
+
+    /// Freier Speicher, ohne zu warten.
+    fn update_free(self: &Rc<Self>, location: gio::File, generation: u64) {
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let Ok(info) = location.query_filesystem_info_future("filesystem::free", glib::Priority::LOW).await else {
@@ -435,6 +471,268 @@ impl Pane {
             pane.state.borrow_mut().free = Some(info.attribute_uint64("filesystem::free"));
             pane.emit_changed();
         });
+    }
+
+    // ─── Live-Aktualisierung ──────────────────────────────────────────────────
+
+    /// Ordner überwachen: lokal (inotify), Papierkorb und „Zuletzt verwendet“. Netzorte (SMB, SFTP) melden
+    /// über GVfs keine Änderungen; dort hilft F5 (Netz in Phase 3).
+    fn watch(self: &Rc<Self>, location: &gio::File, generation: u64) {
+        let old = std::mem::take(&mut *self.live.borrow_mut());
+        if let Some(m) = old.monitor {
+            m.cancel();
+        }
+        let watchable = ["file", "trash", "recent"].iter().any(|s| location.has_uri_scheme(s));
+        if !watchable {
+            return;
+        }
+        let Ok(monitor) =
+            location.monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, None::<&gio::Cancellable>)
+        else {
+            return;
+        };
+        let w = Rc::downgrade(self);
+        monitor.connect_changed(move |_, file, other, event| {
+            with(&w, |p| p.on_monitor(generation, file, other, event));
+        });
+        self.live.borrow_mut().monitor = Some(monitor);
+    }
+
+    fn on_monitor(
+        self: &Rc<Self>,
+        generation: u64,
+        file: &gio::File,
+        other: Option<&gio::File>,
+        event: gio::FileMonitorEvent,
+    ) {
+        use gio::FileMonitorEvent as E;
+        let location = {
+            let st = self.state.borrow();
+            if st.generation != generation {
+                return;
+            }
+            st.location.clone()
+        };
+        // Der angezeigte Ordner selbst wurde umbenannt, verschoben oder gelöscht
+        if file.equal(&location) {
+            match (event, other) {
+                (E::Renamed, Some(new)) => {
+                    let new = new.clone();
+                    self.state.borrow_mut().location = new.clone();
+                    self.reload();
+                }
+                (E::Deleted | E::MovedOut, _) => {
+                    (self.notify)(&format!("„{}“ gibt es nicht mehr", location.parse_name()));
+                    if let Some(parent) = location.parent() {
+                        self.navigate(parent);
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+        let name = |f: &gio::File| f.basename().map(|b| b.into_os_string());
+        {
+            let mut live = self.live.borrow_mut();
+            match event {
+                E::Renamed => match (name(file), other.and_then(name)) {
+                    (Some(a), Some(b)) => live.renames.push((a, b)),
+                    (Some(a), None) => {
+                        live.dirty.insert(a);
+                    }
+                    _ => {}
+                },
+                E::Created
+                | E::Deleted
+                | E::MovedIn
+                | E::MovedOut
+                | E::Changed
+                | E::ChangesDoneHint
+                | E::AttributeChanged => {
+                    if let Some(n) = name(file) {
+                        live.dirty.insert(n);
+                    }
+                }
+                _ => return,
+            }
+        }
+        self.schedule_live(generation);
+    }
+
+    /// Änderungen kurz sammeln und dann gebündelt einpflegen (nicht während des Ladens, nie zwei auf einmal).
+    fn schedule_live(self: &Rc<Self>, generation: u64) {
+        {
+            let mut live = self.live.borrow_mut();
+            if live.scheduled || (live.dirty.is_empty() && live.renames.is_empty()) {
+                return;
+            }
+            live.scheduled = true;
+        }
+        let w = Rc::downgrade(self);
+        glib::timeout_add_local_once(LIVE_DELAY, move || {
+            with(&w, |p| {
+                p.live.borrow_mut().scheduled = false;
+                p.flush_live(generation);
+            })
+        });
+    }
+
+    fn flush_live(self: &Rc<Self>, generation: u64) {
+        let (location, loading) = {
+            let st = self.state.borrow();
+            if st.generation != generation {
+                return;
+            }
+            (st.location.clone(), st.loading)
+        };
+        if loading {
+            return; // geht nach „Done“ weiter
+        }
+        let (dirty, renames) = {
+            let mut live = self.live.borrow_mut();
+            if live.busy {
+                drop(live);
+                self.schedule_live(generation);
+                return;
+            }
+            live.busy = true;
+            (std::mem::take(&mut live.dirty), std::mem::take(&mut live.renames))
+        };
+        // `.hidden` geändert oder sehr viel auf einmal: einfacher und schneller, alles neu zu laden
+        if dirty.contains(std::ffi::OsStr::new(".hidden")) || dirty.len() + renames.len() > LIVE_MAX {
+            self.live.borrow_mut().busy = false;
+            self.reload();
+            return;
+        }
+        let mut names: Vec<OsString> = dirty.into_iter().collect();
+        names.extend(renames.iter().map(|(_, new)| new.clone()));
+        names.sort();
+        names.dedup();
+
+        let count = names.len();
+        let t0 = std::time::Instant::now();
+        let (tx, rx) = async_channel::bounded(1);
+        dm_core::listing::spawn_stat(source_of(&location), names, tx);
+        let w = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let result = rx.recv().await;
+            let Some(p) = w.upgrade() else { return };
+            if p.state.borrow().generation != generation {
+                return;
+            }
+            p.live.borrow_mut().busy = false;
+            if let Ok(entries) = result {
+                p.apply_live(renames, entries);
+                if std::env::var_os("DM_ZEIT").is_some() {
+                    eprintln!("live: {count} Änderungen eingepflegt in {} ms", t0.elapsed().as_millis());
+                }
+                p.update_free(location, generation);
+            }
+            p.schedule_live(generation);
+        });
+    }
+
+    /// Nachgelesene Einträge einpflegen: ändern (gleiches Objekt, die Markierung bleibt), entfernen,
+    /// anhängen. Positionen über das Namensverzeichnis; nur bei sehr vielen Änderungen ein Durchlauf.
+    fn apply_live(&self, renames: Vec<(OsString, OsString)>, entries: Vec<(OsString, Option<dm_core::Entry>)>) {
+        let mut wanted: Vec<OsString> = entries.iter().map(|(n, _)| n.clone()).collect();
+        wanted.extend(renames.iter().map(|(old, _)| old.clone()));
+        let mut pos = self.positions(&wanted);
+        let mut fresh: HashMap<OsString, Option<dm_core::Entry>> = entries.into_iter().collect();
+        let mut changed: Vec<u32> = Vec::new();
+        let mut removed: Vec<(u32, OsString)> = Vec::new();
+        let mut index = self.index.borrow_mut();
+
+        for (old, new) in renames {
+            let Some(p) = pos.remove(&old) else { continue };
+            match fresh.remove(&new) {
+                Some(Some(e)) => {
+                    // Ein vorhandener Eintrag mit dem neuen Namen wurde überschrieben
+                    if let Some(q) = pos.remove(&new) {
+                        removed.push((q, new.clone()));
+                    }
+                    if let Some(item) = index.remove(&old) {
+                        item.set_entry(e);
+                        index.insert(new.clone(), item);
+                    }
+                    changed.push(p);
+                    pos.insert(new, p);
+                }
+                // Schon wieder weg (oder nicht lesbar): alten Eintrag entfernen
+                _ => removed.push((p, old)),
+            }
+        }
+        let mut added = Vec::new();
+        for (name, e) in fresh {
+            match (pos.get(&name), e) {
+                (Some(&p), Some(e)) => {
+                    if let Some(item) = index.get(&name) {
+                        item.set_entry(e);
+                    }
+                    changed.push(p);
+                }
+                (Some(&p), None) => removed.push((p, name)),
+                (None, Some(e)) => {
+                    let item = Item::new(e);
+                    index.insert(name, item.clone());
+                    added.push(item);
+                }
+                (None, None) => {}
+            }
+        }
+        for (_, name) in &removed {
+            // Nur entfernen, wenn der Name nicht schon wieder einem geänderten Eintrag gehört
+            if !pos.get(name).is_some_and(|p| changed.contains(p)) {
+                index.remove(name);
+            }
+        }
+        drop(index);
+
+        // Ohne schrittweises Sortieren: bei 100 000 Einträgen kostet eine Änderung sonst 150 ms statt 2 ms.
+        // Beim Laden und Umsortieren bleibt es an, damit die Oberfläche dort nicht anhält.
+        self.sorted.set_incremental(false);
+        // Erst ändern (Positionen bleiben), dann von hinten entfernen, zuletzt anhängen
+        let removed_pos: HashSet<u32> = removed.iter().map(|(p, _)| *p).collect();
+        changed.sort_unstable();
+        changed.dedup();
+        for p in changed {
+            if !removed_pos.contains(&p) {
+                self.store.items_changed(p, 1, 1);
+            }
+        }
+        let mut removed_pos: Vec<u32> = removed_pos.into_iter().collect();
+        removed_pos.sort_unstable_by(|a, b| b.cmp(a));
+        for p in removed_pos {
+            self.store.remove(p);
+        }
+        if !added.is_empty() {
+            self.store.extend_from_slice(&added);
+        }
+        self.sorted.set_incremental(true);
+    }
+
+    /// Positionen im Modell zu den Namen (fehlende Namen fehlen in der Antwort).
+    fn positions(&self, names: &[OsString]) -> HashMap<OsString, u32> {
+        let mut pos = HashMap::new();
+        if names.len() <= 64 {
+            let index = self.index.borrow();
+            for name in names {
+                if let Some(p) = index.get(name).and_then(|item| self.store.find(item)) {
+                    pos.insert(name.clone(), p);
+                }
+            }
+        } else {
+            let wanted: HashSet<&OsString> = names.iter().collect();
+            for i in 0..self.store.n_items() {
+                if let Some(obj) = self.store.item(i) {
+                    let e = entry_of(&obj);
+                    if wanted.contains(&e.name) {
+                        pos.insert(e.name.clone(), i);
+                    }
+                }
+            }
+        }
+        pos
     }
 
     /// Markiert den gemerkten Eintrag bzw. setzt den Fokus auf den ersten, sobald geladen und fertig sortiert.
@@ -588,7 +886,14 @@ impl Pane {
 }
 
 fn column_sorter(column: SortColumn) -> gtk::CustomSorter {
-    gtk::CustomSorter::new(move |a, b| sort::compare(entry_of(a), entry_of(b), column).into())
+    gtk::CustomSorter::new(move |a, b| sort::compare(&entry_of(a), &entry_of(b), column).into())
+}
+
+fn source_of(location: &gio::File) -> Source {
+    match location.path() {
+        Some(p) if location.has_uri_scheme("file") => Source::Local(p),
+        _ => Source::Uri(location.uri().to_string()),
+    }
 }
 
 fn with(w: &Weak<Pane>, f: impl FnOnce(&Rc<Pane>)) {

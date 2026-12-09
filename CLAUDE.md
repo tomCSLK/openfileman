@@ -1,6 +1,6 @@
 # CLAUDE.md – Dateimanager (Arbeitstitel)
 
-Sprache: Deutsch. Stand: 2026-12-09 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); **Phase 1 läuft**, 1.1–1.4 umgesetzt, Test von 1.4 (Seitenleiste) durch den Nutzer offen; Repo privat).
+Sprache: Deutsch. Stand: 2026-12-09 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); **Phase 1 läuft**, 1.1–1.5 umgesetzt, Test von 1.5 (Live-Aktualisierung) durch den Nutzer offen; Repo privat).
 
 ## Ziel
 
@@ -25,7 +25,7 @@ mit COSMIC) ist nur eine Überlegung, keine Festlegung und kein Vorhaben (Nutzer
 cargo build --release -p dm-app          # Programm: target/release/dateimanager [ORDNER|URI …]
 cargo test --workspace                   # Tests (Kern)
 cargo clippy --workspace --all-targets   # ohne Warnungen halten
-DM_ZEIT=1 target/release/dateimanager …  # Ladezeiten zusätzlich im Terminal
+DM_ZEIT=1 target/release/dateimanager …  # Lade- und Live-Zeiten zusätzlich im Terminal
 DM_SCHNAPPSCHUSS=/pfad/bild.png [DM_SCHNAPPSCHUSS_MS=3000] [DM_MARKIEREN=name] \
   [ADW_DEBUG_COLOR_SCHEME=prefer-dark] target/release/dateimanager ORDNER   # Fenster als PNG, zum Abgleich mit dem Entwurf
 ```

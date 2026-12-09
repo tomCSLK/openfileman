@@ -156,6 +156,15 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Zustand erst nach einer Prüfung, die mit Phase 3 kommt; Lesezeichen für lokale Ordner zeigt die
      Seitenleiste nicht (der Entwurf hat dafür keinen Platz; Vorschlag: eigener Abschnitt „Lesezeichen“ später).
    - 1.5 Live-Aktualisierung (Änderungen einzeln einpflegen statt neu laden).
+     **Umgesetzt 2026-12-09, Test durch den Nutzer offen.** Ordnerüberwachung (GIO/inotify) für lokale Ordner,
+     Papierkorb und „Zuletzt verwendet“; Änderungen werden 150 ms gesammelt, die betroffenen Einträge im
+     Hintergrund neu gelesen und einzeln eingepflegt (neu, geändert, gelöscht, umbenannt, überschrieben).
+     Geänderte und umbenannte Einträge behalten ihr Listenobjekt, die Markierung bleibt. Mehr als 5000
+     Änderungen auf einmal oder eine geänderte `.hidden`: Ordner neu laden. Wird der angezeigte Ordner gelöscht,
+     geht es eine Ebene höher (mit Hinweis); wird er umbenannt, folgt die Ansicht. Gemessen: 3000 neue Dateien
+     in 0,1 s; eine Änderung im Ordner mit 100 000 Einträgen rund 20 ms (das schrittweise Sortieren von GTK ist
+     dafür kurz aus, sonst 150 ms; beim Laden und Umsortieren bleibt es an). Netzorte (SMB, SFTP) melden über
+     GVfs keine Änderungen, dort F5; mehr dazu in Phase 3. Am Entwurf ändert sich nichts Sichtbares.
    - 1.6 **Tabs** (Tableiste wie im Entwurf, Strg+T, Strg+W, Strg+Tab, Mittelklick öffnet im neuen Tab).
    - 1.7 **Vorschaubereich** rechts: Bild (Bilder direkt), Name, Typ und Größe, „Öffnen“, „Öffnen mit“,
      Eigenschaften; ein/aus über die Befehlsleiste. Weitere Dateiarten und Leertaste-Schnellansicht in Phase 5.

@@ -2,6 +2,8 @@
 //! (smb://, sftp://, …). Ergebnisse kommen in Stapeln: der erste sofort, danach gesammelt höchstens alle
 //! [`FLUSH`], vorsortiert. Jedes Einfügen kostet in GTK eine Neusortierung; wenige große Stapel sind billiger.
 
+use std::ffi::OsString;
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -119,30 +121,98 @@ fn read_local(dir: &Path, out: &mut Batcher) -> Result<(), String> {
     let hidden = HiddenList::read(dir);
     for de in rd {
         let Ok(de) = de else { continue };
-        let name = de.file_name();
         let symlink = de.file_type().is_ok_and(|t| t.is_symlink());
         // Bei Links zählt das Ziel; fehlt es, bleibt es ein „anderer“ Eintrag.
         let meta = if symlink { std::fs::metadata(de.path()) } else { de.metadata() };
-        let (kind, size, mtime) = match &meta {
-            Ok(m) => (
-                if m.is_dir() {
-                    Kind::Dir
-                } else if m.is_file() {
-                    Kind::File
-                } else {
-                    Kind::Other
-                },
-                m.len(),
-                m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64),
-            ),
-            Err(_) => (Kind::Other, 0, 0),
-        };
-        let listed = hidden.contains(&name);
-        if !out.push(Entry::new(name, kind, symlink, size, mtime, listed, None)) {
+        if !out.push(local_entry(de.file_name(), symlink, meta, &hidden)) {
             break;
         }
     }
     Ok(())
+}
+
+fn local_entry(name: OsString, symlink: bool, meta: std::io::Result<Metadata>, hidden: &HiddenList) -> Entry {
+    let (kind, size, mtime) = match &meta {
+        Ok(m) => (
+            if m.is_dir() {
+                Kind::Dir
+            } else if m.is_file() {
+                Kind::File
+            } else {
+                Kind::Other
+            },
+            m.len(),
+            m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64),
+        ),
+        Err(_) => (Kind::Other, 0, 0),
+    };
+    let listed = hidden.contains(&name);
+    Entry::new(name, kind, symlink, size, mtime, listed, None)
+}
+
+/// Eintrag aus einer GIO-Dateiinfo (mit den Attributen aus [`GIO_ATTRS`]).
+fn gio_entry(info: &gio::FileInfo) -> Entry {
+    let kind = match info.file_type() {
+        gio::FileType::Directory | gio::FileType::Mountable => Kind::Dir,
+        gio::FileType::Regular => Kind::File,
+        _ => Kind::Other,
+    };
+    let mtime = info.modification_date_time().map_or(0, |t| t.to_unix());
+    let ct = info.attribute_string("standard::fast-content-type").map(|s| s.to_string());
+    let e = Entry::new(
+        info.name().into_os_string(),
+        kind,
+        info.is_symlink(),
+        u64::try_from(info.size()).unwrap_or(0),
+        mtime,
+        false,
+        ct,
+    );
+    let display = info.display_name().to_string();
+    let e = if display.is_empty() || display == e.display { e } else { e.with_display(display) };
+    e.with_target(info.attribute_string("standard::target-uri").map(|s| s.to_string()))
+}
+
+/// Einzelne Einträge eines Ordners neu lesen (Live-Aktualisierung). `None`: gibt es nicht (mehr).
+pub fn stat(source: &Source, names: Vec<OsString>) -> Vec<(OsString, Option<Entry>)> {
+    match source {
+        Source::Local(dir) => {
+            let hidden = HiddenList::read(dir);
+            names
+                .into_iter()
+                .map(|name| {
+                    let path = dir.join(&name);
+                    let e = std::fs::symlink_metadata(&path).ok().map(|lm| {
+                        let symlink = lm.file_type().is_symlink();
+                        let meta = if symlink { std::fs::metadata(&path) } else { Ok(lm) };
+                        local_entry(name.clone(), symlink, meta, &hidden)
+                    });
+                    (name, e)
+                })
+                .collect()
+        }
+        Source::Uri(uri) => {
+            use gio::prelude::*;
+            let parent = gio::File::for_uri(uri);
+            names
+                .into_iter()
+                .map(|name| {
+                    let info = parent
+                        .child(&name)
+                        .query_info(GIO_ATTRS, gio::FileQueryInfoFlags::NONE, None::<&gio::Cancellable>);
+                    (name, info.ok().map(|i| gio_entry(&i)))
+                })
+                .collect()
+        }
+    }
+}
+
+/// [`stat`] in einem eigenen Thread; das Ergebnis kommt über `tx`. Startet der Thread nicht, wird `tx`
+/// fallen gelassen und der Empfänger sieht einen geschlossenen Kanal.
+pub fn spawn_stat(source: Source, names: Vec<OsString>, tx: async_channel::Sender<Vec<(OsString, Option<Entry>)>>) {
+    let _ = std::thread::Builder::new().name("eintraege-lesen".into()).spawn(move || {
+        let _ = tx.send_blocking(stat(&source, names));
+    });
 }
 
 fn read_gio(uri: &str, out: &mut Batcher) -> Result<(), String> {
@@ -153,25 +223,7 @@ fn read_gio(uri: &str, out: &mut Batcher) -> Result<(), String> {
         .enumerate_children(GIO_ATTRS, gio::FileQueryInfoFlags::NONE, Some(&cancellable))
         .map_err(|e| e.message().to_string())?;
     while let Some(info) = en.next_file(Some(&cancellable)).map_err(|e| e.message().to_string())? {
-        let kind = match info.file_type() {
-            gio::FileType::Directory | gio::FileType::Mountable => Kind::Dir,
-            gio::FileType::Regular => Kind::File,
-            _ => Kind::Other,
-        };
-        let mtime = info.modification_date_time().map_or(0, |t| t.to_unix());
-        let ct = info.attribute_string("standard::fast-content-type").map(|s| s.to_string());
-        let e = Entry::new(
-            info.name().into_os_string(),
-            kind,
-            info.is_symlink(),
-            u64::try_from(info.size()).unwrap_or(0),
-            mtime,
-            false,
-            ct,
-        );
-        let display = info.display_name().to_string();
-        let e = if display.is_empty() || display == e.display { e } else { e.with_display(display) };
-        let e = e.with_target(info.attribute_string("standard::target-uri").map(|s| s.to_string()));
+        let e = gio_entry(&info);
         if !out.push(e) {
             cancellable.cancel();
             break;
@@ -183,6 +235,22 @@ fn read_gio(uri: &str, out: &mut Batcher) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn einzelne_eintraege_neu_lesen() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("da.txt"), b"12345").unwrap();
+        std::fs::create_dir(dir.path().join("Ordner")).unwrap();
+        std::fs::write(dir.path().join(".hidden"), "da.txt\n").unwrap();
+        let src = Source::Local(dir.path().to_path_buf());
+        let out = stat(&src, vec!["da.txt".into(), "Ordner".into(), "weg.txt".into()]);
+        let e = out[0].1.as_ref().expect("da.txt");
+        assert_eq!(e.size, 5);
+        assert!(e.hidden, ".hidden gilt auch beim Nachlesen");
+        assert!(out[1].1.as_ref().expect("Ordner").is_dir());
+        assert!(out[2].1.is_none());
+        assert_eq!(out[2].0, "weg.txt");
+    }
 
     fn collect(source: Source) -> (Vec<Entry>, Option<String>) {
         let (tx, rx) = async_channel::unbounded();

@@ -159,7 +159,19 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      auf der Leinwand ergänzt, Abnahme offen): Persönlicher Ordner, Laufwerke und Netzlaufwerke als Wurzeln mit
      ▸/▾, Unterordner erst beim Aufklappen im Hintergrund gelesen, Baum klappt bis zum geöffneten Ordner auf und
      hebt ihn hervor, Seitenleiste scrollt (Einstellungen unten fest), Breite per Ziehen (etwa 200–400 px),
-     Pfeiltasten/Rechts/Links/Enter. Umsetzung nach Abnahme, vor 1.7.
+     Pfeiltasten/Rechts/Links/Enter. **Entwurf abgenommen und umgesetzt 2026-12-09, Test durch den Nutzer offen.**
+     Die ganze Seitenleiste (Kacheln, Baum, Orte, Laufwerke, Netz) ist eine einzige Liste (`ListView` mit
+     `TreeListModel`): nur sichtbare Zeilen werden gebaut, auch bei tausenden Unterordnern. Unterordner liest
+     `dm_core::tree` im Hintergrund (nur Ordner, auch über Links, natürlich sortiert; ob ein Ordner selbst
+     Unterordner hat, prüft es beim Lesen, ohne Unterordner kein Winkel). Aufgeklappte lokale Ordner werden
+     überwacht (neue, gelöschte, umbenannte Unterordner erscheinen nach 0,3 s, Aufklappzustand bleibt). Klick auf
+     den Winkel klappt nur auf/zu, Klick auf die Zeile öffnet, Mittelklick öffnet im neuen Tab. Tasten: Hoch/Runter,
+     Enter öffnet, Rechts klappt auf bzw. springt zum ersten Unterordner, Links klappt zu bzw. springt zum
+     übergeordneten Ordner. Breite per Ziehen 200–400 px (`gtk::Paned` statt `adw::OverlaySplitView`), F9
+     blendet aus. Abweichungen/Offenes: versteckte Ordner zeigt der Baum nie (auch nicht bei Strg+H); Netzorte
+     zeigen immer einen Winkel (ob es Unterordner gibt, wird dort nicht vorab geprüft, das wäre langsam); die
+     Breite wird noch nicht gespeichert (kommt mit den Einstellungen); Benutzerordner im Baum tragen Symbol und
+     Farbe ihrer Kachel, andere Ordner ein blaues Ordnersymbol.
    - 1.5 Live-Aktualisierung (Änderungen einzeln einpflegen statt neu laden).
      **Umgesetzt 2026-12-09, Test durch den Nutzer offen.** Ordnerüberwachung (GIO/inotify) für lokale Ordner,
      Papierkorb und „Zuletzt verwendet“; Änderungen werden 150 ms gesammelt, die betroffenen Einträge im

@@ -127,14 +127,24 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     toolbar.add_top_bar(&cmdbar);
     // Seitenleiste links unter Kopf- und Befehlsleiste, wie im Entwurf
     let sidebar = Sidebar::new();
-    let split = adw::OverlaySplitView::builder()
-        .sidebar(&sidebar.root)
-        .content(&toasts)
-        .min_sidebar_width(236.0)
-        .max_sidebar_width(256.0)
-        .sidebar_width_fraction(0.2)
+    // Breite per Ziehen am rechten Rand (Entwurf 1.4b), in Grenzen
+    let split = gtk::Paned::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .start_child(&sidebar.root)
+        .end_child(&toasts)
+        .resize_start_child(false)
+        .shrink_start_child(false)
+        .shrink_end_child(false)
+        .position(crate::sidebar::WIDTH)
         .build();
-    sidebar_toggle.bind_property("active", &split, "show-sidebar").bidirectional().sync_create().build();
+    split.add_css_class("dm-split");
+    split.connect_position_notify(|p| {
+        let clamped = p.position().clamp(crate::sidebar::WIDTH_MIN, crate::sidebar::WIDTH_MAX);
+        if clamped != p.position() {
+            p.set_position(clamped);
+        }
+    });
+    sidebar_toggle.bind_property("active", &sidebar.root, "visible").bidirectional().sync_create().build();
     toolbar.set_content(Some(&split));
     toolbar.add_bottom_bar(&statusbar);
     toolbar.set_top_bar_style(adw::ToolbarStyle::Flat);

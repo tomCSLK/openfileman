@@ -129,9 +129,64 @@ columnview.dm-list > listview > row:selected .dm-dim {
   margin-left: 4px;
 }
 
-/* Seitenleiste */
+/* Seitenleiste mit Ordnerbaum (Entwurf 1.4b) */
 .dm-sidebar {
-  padding: 12px 10px;
+  background-color: @sidebar_bg_color;
+  color: @sidebar_fg_color;
+  padding-bottom: 10px;
+}
+paned.dm-split > separator {
+  min-width: 1px;
+  background-color: alpha(currentColor, 0.12);
+}
+.dm-grip {
+  min-width: 3px;
+  min-height: 32px;
+  margin-right: 1px;
+  border-radius: 2px;
+  background-color: alpha(currentColor, 0.15);
+}
+listview.dm-tree {
+  background: none;
+  color: inherit;
+  padding: 12px 6px 4px 10px;
+}
+listview.dm-tree > row {
+  padding: 0;
+  min-height: 0;
+  margin-bottom: 1px;
+  border-radius: 6px;
+  background: none;
+}
+listview.dm-tree > row:selected {
+  background-color: alpha(@accent_bg_color, 0.16);
+  color: inherit;
+}
+listview.dm-tree > row:selected .dm-name {
+  font-weight: 600;
+}
+listview.dm-tree treeexpander indent {
+  -gtk-icon-size: 14px;
+}
+listview.dm-tree treeexpander expander {
+  -gtk-icon-size: 12px;
+  min-width: 14px;
+  opacity: 0.7;
+}
+.dm-srow {
+  min-height: 27px;
+  padding: 0 8px 0 4px;
+  border-radius: 6px;
+}
+.dm-srow:hover {
+  background-color: alpha(currentColor, 0.06);
+}
+.dm-srow.dm-drive {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+.dm-quick {
+  margin-bottom: 10px;
 }
 .dm-caption {
   font-size: 11px;
@@ -139,29 +194,30 @@ columnview.dm-list > listview > row:selected .dm-dim {
   color: alpha(currentColor, 0.6);
   padding: 0 6px;
 }
+.dm-caption.dm-section {
+  margin-top: 12px;
+  margin-bottom: 3px;
+}
 .dm-sidebar button.dm-tile {
   padding: 8px 2px;
   border-radius: 8px;
   font-size: 11px;
+  font-weight: normal;
 }
 .dm-sidebar button.dm-row {
   min-height: 32px;
   padding: 0 8px;
-  border-radius: 6px;
-  font-weight: normal;
-}
-.dm-sidebar button.dm-drive {
-  padding: 6px 8px;
+  margin: 0 10px;
   border-radius: 6px;
   font-weight: normal;
 }
 .dm-sidebar button.dm-current {
   background-color: alpha(@accent_bg_color, 0.16);
 }
-.dm-sidebar button.dm-offline label {
+.dm-offline label {
   color: alpha(currentColor, 0.7);
 }
-.dm-sidebar button.dm-connect {
+.dm-connect {
   color: @accent_color;
 }
 .dm-count, .dm-empty {
@@ -228,4 +284,13 @@ button.dm-tab-new {
   min-height: 30px;
   padding: 0;
   border-radius: 6px;
+}
+/* Winkel im Ordnerbaum (Entwurf: Winkel statt Dreieck, aufgeklappt um 90° gedreht) */
+image.dm-chev {
+  min-width: 12px;
+  margin-right: -2px;
+  transition: transform 120ms ease-out;
+}
+image.dm-chev.open {
+  transform: rotate(90deg);
 }

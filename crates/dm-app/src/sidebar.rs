@@ -1,12 +1,19 @@
-//! Seitenleiste wie im Entwurf: Schnellzugriff als 3×2-Kacheln, Persönlicher Ordner, Zuletzt verwendet,
-//! Papierkorb mit Anzahl, Laufwerke mit Belegung, Netzwerk mit Statuspunkt, unten Einstellungen.
-//! Alles, was das Dateisystem fragt (Belegung, Papierkorb, Lesezeichen), läuft asynchron.
-//! Verbinden, Einbinden und Auswerfen kommen in Phase 3.
+//! Seitenleiste wie im Entwurf: Schnellzugriff als 3×2-Kacheln, darunter ein Ordnerbaum wie im
+//! Windows-Explorer (Persönlicher Ordner, Laufwerke und Netzlaufwerke als Wurzeln), Zuletzt verwendet,
+//! Papierkorb mit Anzahl, Laufwerke mit Belegung, Netzwerk mit Statuspunkt, unten fest „Einstellungen“.
+//!
+//! Alles steckt in einer einzigen Liste (`ListView` mit `TreeListModel`): GTK baut nur die sichtbaren
+//! Zeilen, auch wenn ein Ordner tausende Unterordner hat, und die Tastatur geht wie in jeder Liste.
+//! Unterordner werden erst beim Aufklappen im Hintergrund gelesen ([`dm_core::tree`]); der Baum klappt
+//! beim Navigieren bis zum geöffneten Ordner auf. Verbinden, Einbinden und Auswerfen kommen in Phase 3.
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::cell::{Cell, Ref, RefCell};
+use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use adw::prelude::*;
+use adw::subclass::prelude::*;
+use dm_core::listing::Source;
 use gtk::{gio, glib};
 
 use crate::icons;
@@ -69,151 +76,272 @@ pub fn place_icon(file: &gio::File) -> &'static str {
         .map_or(FOLDER, |t| t.path)
 }
 
+/// Breite der Seitenleiste: Vorgabe und Grenzen beim Ziehen.
+pub const WIDTH: i32 = 256;
+pub const WIDTH_MIN: i32 = 200;
+pub const WIDTH_MAX: i32 = 400;
+
+const FOLDER_COLOR: (&str, &str) = ("#5294e2", "#4f8fdc");
+
+/// Art einer Zeile der Seitenleiste.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    #[default]
+    Caption,
+    Tiles,
+    Place,
+    Drive,
+    Net,
+    Empty,
+    Connect,
+    Folder,
+}
+
+/// Was eine Zeile zeigt und wohin sie führt.
+#[derive(Clone, Default)]
+pub struct Data {
+    kind: Kind,
+    label: String,
+    icon: &'static str,
+    /// Symbolfarbe (hell, dunkel); `None`: Textfarbe
+    color: Option<(&'static str, &'static str)>,
+    file: Option<gio::File>,
+    /// Kann aufgeklappt werden (hat ▸)
+    expandable: bool,
+    /// Rechts: Anzahl (Papierkorb), freier Platz (Laufwerk), Protokoll (Netz)
+    extra: String,
+    /// Belegung eines Laufwerks 0…1
+    usage: Option<f64>,
+    tip: Option<String>,
+    connected: bool,
+}
+
+mod node_imp {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct SideNode {
+        pub data: RefCell<Data>,
+        /// Unterordner sind gelesen
+        pub loaded: Cell<bool>,
+        /// Aktualisiert die gerade gebundene Zeile, wenn sich Anzahl oder Belegung ändern
+        pub updater: RefCell<Option<super::Updater>>,
+        /// Überwachung des aufgeklappten Ordners (neue und gelöschte Unterordner)
+        pub monitor: RefCell<Option<gio::FileMonitor>>,
+        /// Beobachtung „aufgeklappt?“ der gebundenen Zeile (für den Winkel), wird beim Lösen getrennt
+        pub expand_handler: RefCell<Option<(glib::WeakRef<gtk::TreeListRow>, glib::SignalHandlerId)>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for SideNode {
+        const NAME: &'static str = "DmSideNode";
+        type Type = super::SideNode;
+    }
+
+    impl ObjectImpl for SideNode {}
+}
+
+glib::wrapper! {
+    pub struct SideNode(ObjectSubclass<node_imp::SideNode>);
+}
+
+impl SideNode {
+    fn new(data: Data) -> Self {
+        let obj: Self = glib::Object::new();
+        obj.imp().data.replace(data);
+        obj
+    }
+
+    fn data(&self) -> Ref<'_, Data> {
+        self.imp().data.borrow()
+    }
+
+    /// Anzahl, Belegung o. Ä. ändern und die sichtbare Zeile nachziehen.
+    fn update(&self, f: impl FnOnce(&mut Data)) {
+        f(&mut self.imp().data.borrow_mut());
+        let data = self.data().clone();
+        if let Some(u) = self.imp().updater.borrow().as_ref() {
+            u(&data);
+        }
+    }
+}
+
+fn node(kind: Kind, label: &str, icon: &'static str, file: Option<gio::File>) -> SideNode {
+    SideNode::new(Data { kind, label: label.to_string(), icon, file, ..Default::default() })
+}
+
+/// Ordner im Baum: Benutzerordner mit Symbol und Farbe ihrer Kachel, sonst Ordnersymbol in Ordnerfarbe.
+fn folder_node(file: gio::File, label: String, expandable: bool) -> SideNode {
+    let tile = file.path().and_then(|p| TILES.iter().find(|t| glib::user_special_dir(t.dir).is_some_and(|d| d == p)));
+    let (icon, color) = match tile {
+        Some(t) => (t.path, (t.color, t.color_dark)),
+        None => (FOLDER, FOLDER_COLOR),
+    };
+    SideNode::new(Data {
+        kind: Kind::Folder,
+        label,
+        icon,
+        color: Some(color),
+        file: Some(file),
+        expandable,
+        ..Default::default()
+    })
+}
+
+fn source_of(file: &gio::File) -> Source {
+    match file.path() {
+        Some(p) if file.has_uri_scheme("file") => Source::Local(p),
+        _ => Source::Uri(file.uri().to_string()),
+    }
+}
+
+/// Symbole, die beim Wechsel hell/dunkel neu gezeichnet werden.
+#[derive(Default)]
+struct Painter(RefCell<Vec<Painted>>);
+
+/// Symbol, Strichpfad, Farbe (hell, dunkel), Pixelgröße
+type Painted = (glib::WeakRef<gtk::Image>, &'static str, Option<(&'static str, &'static str)>, u32);
+type Updater = Box<dyn Fn(&Data)>;
+
+impl Painter {
+    fn image(&self, path: &'static str, color: Option<(&'static str, &'static str)>, size: i32) -> gtk::Image {
+        let image = gtk::Image::new();
+        image.set_pixel_size(size);
+        let px = (size * 2) as u32;
+        Self::paint_one(&image, path, color, px);
+        let mut list = self.0.borrow_mut();
+        if list.len() > 256 {
+            list.retain(|(w, ..)| w.upgrade().is_some());
+        }
+        list.push((image.downgrade(), path, color, px));
+        image
+    }
+
+    fn paint_one(image: &gtk::Image, path: &'static str, color: Option<(&'static str, &'static str)>, px: u32) {
+        let dark = adw::StyleManager::default().is_dark();
+        let t = match color {
+            Some((light, dk)) => icons::stroke(path, if dark { dk } else { light }, px),
+            None => icons::stroke(path, if dark { "#f0f0f2" } else { "#2e2e33" }, px),
+        };
+        image.set_paintable(t.as_ref());
+    }
+
+    fn repaint(&self) {
+        self.0.borrow_mut().retain(|(w, ..)| w.upgrade().is_some());
+        for (w, path, color, px) in self.0.borrow().iter() {
+            if let Some(img) = w.upgrade() {
+                Self::paint_one(&img, path, *color, *px);
+            }
+        }
+    }
+}
+
 pub struct Sidebar {
-    pub root: gtk::ScrolledWindow,
-    drives: gtk::Box,
-    net: gtk::Box,
-    trash_count: gtk::Label,
-    tile_images: RefCell<Vec<(gtk::Image, &'static Tile)>>,
-    /// Zeilensymbole in der Textfarbe, werden beim Wechsel hell/dunkel neu gezeichnet
-    line_images: RefCell<Vec<(gtk::Image, &'static str)>>,
-    /// dasselbe für Laufwerke und Netz, wird bei jedem Neuaufbau geleert
-    line_images_dyn: RefCell<Vec<(gtk::Image, &'static str)>>,
-    /// Ziele fester Einträge (Kacheln, Orte) und ihre Knöpfe, zum Hervorheben des aktuellen Ordners
-    fixed: RefCell<Vec<(gio::File, gtk::Widget)>>,
-    dynamic: RefCell<Vec<(gio::File, gtk::Widget)>>,
+    /// Wurzel-Widget (Liste, darunter fest „Einstellungen“, rechts der Griff zum Ziehen)
+    pub root: gtk::Overlay,
+    view: gtk::ListView,
+    roots: gio::ListStore,
+    tree: gtk::TreeListModel,
+    selection: gtk::SingleSelection,
+    tiles: gtk::Grid,
+    tile_buttons: RefCell<Vec<(gio::File, gtk::Button)>>,
+    trash: SideNode,
+    painter: Painter,
     location: RefCell<Option<gio::File>>,
+    /// Ordner, bis zu dem der Baum noch aufklappen soll (wartet ggf. auf das Lesen der Unterordner)
+    reveal: RefCell<Option<gio::File>>,
     on_navigate: RefCell<Option<NavigateFn>>,
     on_open_tab: RefCell<Option<NavigateFn>>,
-    monitor: gio::VolumeMonitor,
+    volumes: gio::VolumeMonitor,
     trash_monitor: RefCell<Option<gio::FileMonitor>>,
     bookmarks: RefCell<Vec<(String, Option<String>)>>,
-    generation: Cell<u64>,
 }
+
+/// Position der ersten Zeile, die beim Neuaufbau von Laufwerken und Netz ersetzt wird
+/// (Kacheln, Persönlicher Ordner, Zuletzt verwendet, Papierkorb, „Laufwerke“).
+const DYNAMIC_START: u32 = 5;
 
 impl Sidebar {
     pub fn new() -> Rc<Self> {
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 14);
-        content.add_css_class("dm-sidebar");
+        let home_dir = glib::home_dir();
+        let home = SideNode::new(Data {
+            kind: Kind::Place,
+            label: "Persönlicher Ordner".into(),
+            icon: HOME,
+            file: Some(gio::File::for_path(&home_dir)),
+            expandable: true,
+            ..Default::default()
+        });
+        let trash = node(Kind::Place, "Papierkorb", TRASH, Some(gio::File::for_uri("trash:///")));
+        let roots = gio::ListStore::new::<SideNode>();
+        roots.extend_from_slice(&[
+            node(Kind::Tiles, "", "", None),
+            home.clone(),
+            node(Kind::Place, "Zuletzt verwendet", RECENT, Some(gio::File::for_uri("recent:///"))),
+            trash.clone(),
+            node(Kind::Caption, "Laufwerke", "", None),
+        ]);
 
-        let root = gtk::ScrolledWindow::builder()
-            .child(&content)
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .vexpand(true)
-            .build();
+        let this = Rc::new_cyclic(|weak: &Weak<Self>| {
+            let w = weak.clone();
+            let tree = gtk::TreeListModel::new(roots.clone(), false, false, move |obj| {
+                let node = obj.downcast_ref::<SideNode>()?;
+                if !node.data().expandable {
+                    return None;
+                }
+                let store = gio::ListStore::new::<SideNode>();
+                if let Some(s) = w.upgrade() {
+                    s.load_children(node, &store);
+                }
+                Some(store.upcast())
+            });
+            let selection = gtk::SingleSelection::builder().model(&tree).autoselect(false).can_unselect(true).build();
+            selection.set_selected(gtk::INVALID_LIST_POSITION);
+            let view = gtk::ListView::new(Some(selection.clone()), None::<gtk::ListItemFactory>);
+            view.add_css_class("dm-tree");
 
-        let drives = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        let net = gtk::Box::new(gtk::Orientation::Vertical, 1);
-        let trash_count = gtk::Label::new(None);
-        trash_count.add_css_class("dm-count");
+            let tiles = gtk::Grid::builder().column_spacing(4).row_spacing(4).column_homogeneous(true).build();
 
-        let this = Rc::new(Self {
-            root,
-            drives,
-            net,
-            trash_count,
-            tile_images: RefCell::new(Vec::new()),
-            line_images: RefCell::new(Vec::new()),
-            line_images_dyn: RefCell::new(Vec::new()),
-            fixed: RefCell::new(Vec::new()),
-            dynamic: RefCell::new(Vec::new()),
-            location: RefCell::new(None),
-            on_navigate: RefCell::new(None),
-            on_open_tab: RefCell::new(None),
-            monitor: gio::VolumeMonitor::get(),
-            trash_monitor: RefCell::new(None),
-            bookmarks: RefCell::new(Vec::new()),
-            generation: Cell::new(0),
+            let scroller = gtk::ScrolledWindow::builder()
+                .child(&view)
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .vexpand(true)
+                .build();
+            let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            content.add_css_class("dm-sidebar");
+            content.set_size_request(WIDTH_MIN, -1);
+            content.append(&scroller);
+            let root = gtk::Overlay::builder().child(&content).build();
+
+            Self {
+                root,
+                view,
+                roots: roots.clone(),
+                tree,
+                selection,
+                tiles,
+                tile_buttons: RefCell::new(Vec::new()),
+                trash,
+                painter: Painter::default(),
+                location: RefCell::new(None),
+                reveal: RefCell::new(None),
+                on_navigate: RefCell::new(None),
+                on_open_tab: RefCell::new(None),
+                volumes: gio::VolumeMonitor::get(),
+                trash_monitor: RefCell::new(None),
+                bookmarks: RefCell::new(Vec::new()),
+            }
         });
 
-        // ─── Schnellzugriff ───
-        let quick = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        quick.append(&caption("Schnellzugriff"));
-        let grid = gtk::Grid::builder().column_spacing(4).row_spacing(4).column_homogeneous(true).build();
-        let home = glib::home_dir();
-        let mut n = 0;
-        for tile in &TILES {
-            let Some(path) = glib::user_special_dir(tile.dir).filter(|p| *p != home) else { continue };
-            let image = gtk::Image::new();
-            image.set_pixel_size(22);
-            let b = gtk::Box::new(gtk::Orientation::Vertical, 5);
-            b.append(&image);
-            let l = gtk::Label::new(Some(tile.label));
-            l.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            b.append(&l);
-            let button = this.target_button(&b, gio::File::for_path(&path), true);
-            button.add_css_class("dm-tile");
-            button.set_tooltip_text(Some(&path.display().to_string()));
-            grid.attach(&button, n % 3, n / 3, 1, 1);
-            this.tile_images.borrow_mut().push((image, tile));
-            n += 1;
-        }
-        quick.append(&grid);
-        content.append(&quick);
-        this.paint_tiles();
-
-        // ─── Orte ───
-        let places = gtk::Box::new(gtk::Orientation::Vertical, 1);
-        places.append(&this.row(
-            HOME,
-            "Persönlicher Ordner",
-            None,
-            gio::File::for_path(&home),
-            true,
-        ));
-        places.append(&this.row(
-            RECENT,
-            "Zuletzt verwendet",
-            None,
-            gio::File::for_uri("recent:///"),
-            true,
-        ));
-        let trash = gio::File::for_uri("trash:///");
-        places.append(&this.row(TRASH, "Papierkorb", Some(this.trash_count.upcast_ref()), trash.clone(), true));
-        content.append(&places);
-
-        // ─── Laufwerke ───
-        let drives_section = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        drives_section.append(&caption("Laufwerke"));
-        drives_section.append(&this.drives);
-        content.append(&drives_section);
-
-        // ─── Netzwerk ───
-        let net_section = gtk::Box::new(gtk::Orientation::Vertical, 1);
-        net_section.append(&caption("Netzwerk"));
-        net_section.append(&this.net);
-        let connect = gtk::Button::new();
-        let cb = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        cb.append(&this.line_image(PLUS));
-        cb.append(&gtk::Label::new(Some("Mit Server verbinden …")));
-        connect.set_child(Some(&cb));
-        connect.add_css_class("flat");
-        connect.add_css_class("dm-row");
-        connect.add_css_class("dm-connect");
-        connect.set_tooltip_text(Some("Kommt mit Phase 3 (SMB, SFTP)"));
-        connect.set_sensitive(false);
-        net_section.append(&connect);
-        content.append(&net_section);
-
-        // ─── unten: Einstellungen ───
-        let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        spacer.set_vexpand(true);
-        content.append(&spacer);
-        let settings = gtk::Button::new();
-        let sb = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        sb.append(&this.line_image(SETTINGS));
-        sb.append(&gtk::Label::new(Some("Einstellungen")));
-        settings.set_child(Some(&sb));
-        settings.add_css_class("flat");
-        settings.add_css_class("dm-row");
-        settings.set_tooltip_text(Some("Kommt später (Phase 6)"));
-        settings.set_sensitive(false);
-        content.append(&settings);
+        this.build_tiles();
+        this.build_bottom();
+        this.view.set_factory(Some(&this.factory()));
+        this.connect_keys();
 
         // Laufwerke und Netz: jetzt und bei jeder Änderung
         for sig in ["mount-added", "mount-removed", "mount-changed"] {
             let w = Rc::downgrade(&this);
-            this.monitor.connect_local(sig, false, move |_| {
+            this.volumes.connect_local(sig, false, move |_| {
                 if let Some(s) = w.upgrade() {
                     s.rebuild_mounts();
                 }
@@ -225,7 +353,7 @@ impl Sidebar {
 
         // Papierkorb: Anzahl jetzt und bei Änderungen
         this.update_trash_count();
-        if let Ok(m) = trash.monitor_directory(gio::FileMonitorFlags::NONE, None::<&gio::Cancellable>) {
+        if let Ok(m) = gio::File::for_uri("trash:///").monitor_directory(gio::FileMonitorFlags::NONE, None::<&gio::Cancellable>) {
             let w = Rc::downgrade(&this);
             m.connect_changed(move |_, _, _, _| {
                 if let Some(s) = w.upgrade() {
@@ -238,8 +366,7 @@ impl Sidebar {
         let w = Rc::downgrade(&this);
         adw::StyleManager::default().connect_dark_notify(move |_| {
             if let Some(s) = w.upgrade() {
-                s.paint_tiles();
-                s.paint_lines();
+                s.painter.repaint();
             }
         });
         this
@@ -254,114 +381,510 @@ impl Sidebar {
         *self.on_open_tab.borrow_mut() = Some(Rc::new(f));
     }
 
-    /// Den Eintrag des aktuellen Ordners hervorheben (nur bei genauer Übereinstimmung).
+    fn navigate(&self, file: gio::File) {
+        let cb = self.on_navigate.borrow().clone();
+        if let Some(cb) = cb {
+            cb(file);
+        }
+    }
+
+    fn open_tab(&self, file: gio::File) {
+        let cb = self.on_open_tab.borrow().clone();
+        if let Some(cb) = cb {
+            cb(file);
+        }
+    }
+
+    /// Aktueller Ordner: Kachel hervorheben, Baum bis dorthin aufklappen und die Zeile markieren.
     pub fn set_location(&self, file: &gio::File) {
         *self.location.borrow_mut() = Some(file.clone());
-        self.highlight();
-    }
-
-    fn highlight(&self) {
-        let loc = self.location.borrow().clone();
-        for (target, widget) in self.fixed.borrow().iter().chain(self.dynamic.borrow().iter()) {
-            if loc.as_ref().is_some_and(|l| l.equal(target)) {
-                widget.add_css_class("dm-current");
+        for (target, button) in self.tile_buttons.borrow().iter() {
+            if target.equal(file) {
+                button.add_css_class("dm-current");
             } else {
-                widget.remove_css_class("dm-current");
+                button.remove_css_class("dm-current");
+            }
+        }
+        *self.reveal.borrow_mut() = Some(file.clone());
+        self.continue_reveal();
+    }
+
+    /// Einen Schritt Richtung Ziel: passende Zeile markieren, sonst den tiefsten passenden Vorfahren
+    /// aufklappen. Sind dessen Unterordner noch nicht gelesen, geht es nach dem Lesen hier weiter.
+    fn continue_reveal(&self) {
+        let Some(target) = self.reveal.borrow().clone() else { return };
+        let mut best: Option<(gtk::TreeListRow, usize)> = None;
+        for pos in 0..self.tree.n_items() {
+            let Some(row) = self.tree.item(pos).and_downcast::<gtk::TreeListRow>() else { continue };
+            let Some(node) = row.item().and_downcast::<SideNode>() else { continue };
+            let Some(file) = node.data().file.clone() else { continue };
+            if file.equal(&target) {
+                self.reveal.replace(None);
+                self.selection.set_selected(pos);
+                self.view.scroll_to(pos, gtk::ListScrollFlags::NONE, None);
+                return;
+            }
+            if node.data().expandable && target.has_prefix(&file) {
+                let depth = file.uri().len();
+                if best.as_ref().is_none_or(|(_, d)| depth > *d) {
+                    best = Some((row, depth));
+                }
+            }
+        }
+        match best {
+            Some((row, _)) if !row.is_expanded() => row.set_expanded(true),
+            Some((row, _)) => {
+                let loaded = row.item().and_downcast::<SideNode>().is_some_and(|n| n.imp().loaded.get());
+                if loaded {
+                    // Ziel nicht im Baum (z. B. versteckter Ordner): nichts markieren
+                    self.reveal.replace(None);
+                    self.selection.set_selected(gtk::INVALID_LIST_POSITION);
+                }
+            }
+            None => {
+                self.reveal.replace(None);
+                self.selection.set_selected(gtk::INVALID_LIST_POSITION);
             }
         }
     }
 
-    fn paint_tiles(&self) {
-        let dark = adw::StyleManager::default().is_dark();
-        for (image, tile) in self.tile_images.borrow().iter() {
-            if let Some(t) = icons::stroke(tile.path, if dark { tile.color_dark } else { tile.color }, 44) {
-                image.set_paintable(Some(&t));
+    /// Unterordner von `node` im Hintergrund lesen und in `store` legen; danach den Ordner überwachen.
+    fn load_children(self: &Rc<Self>, node: &SideNode, store: &gio::ListStore) {
+        let Some(dir) = node.data().file.clone() else { return };
+        node.imp().loaded.set(false);
+        let (tx, rx) = async_channel::bounded(1);
+        dm_core::tree::spawn_list_dirs(source_of(&dir), false, tx);
+        let w = Rc::downgrade(self);
+        let n = node.downgrade();
+        let st = store.downgrade();
+        glib::spawn_future_local(async move {
+            let result = rx.recv().await;
+            let (Some(s), Some(node), Some(store)) = (w.upgrade(), n.upgrade(), st.upgrade()) else { return };
+            if let Ok(Ok(dirs)) = result {
+                let items: Vec<SideNode> = dirs
+                    .into_iter()
+                    .map(|d| folder_node(dir.child(&d.name), d.display, d.has_children != Some(false)))
+                    .collect();
+                store.splice(0, store.n_items(), &items);
             }
+            node.imp().loaded.set(true);
+            s.watch_children(&node, &store);
+            s.continue_reveal();
+        });
+    }
+
+    /// Aufgeklappten Ordner überwachen: neue, gelöschte und umbenannte Unterordner nachziehen (gesammelt).
+    fn watch_children(self: &Rc<Self>, node: &SideNode, store: &gio::ListStore) {
+        if node.imp().monitor.borrow().is_some() {
+            return;
+        }
+        let Some(dir) = node.data().file.clone() else { return };
+        if !["file", "trash"].iter().any(|s| dir.has_uri_scheme(s)) {
+            return;
+        }
+        let Ok(monitor) = dir.monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, None::<&gio::Cancellable>) else {
+            return;
+        };
+        let w = Rc::downgrade(self);
+        let n = node.downgrade();
+        let st = store.downgrade();
+        let pending = Rc::new(Cell::new(false));
+        monitor.connect_changed(move |_, _, _, event| {
+            use gio::FileMonitorEvent as E;
+            if !matches!(event, E::Created | E::Deleted | E::MovedIn | E::MovedOut | E::Renamed) || pending.replace(true) {
+                return;
+            }
+            let (w, n, st, pending) = (w.clone(), n.clone(), st.clone(), pending.clone());
+            glib::timeout_add_local_once(Duration::from_millis(300), move || {
+                pending.set(false);
+                if let (Some(s), Some(node), Some(store)) = (w.upgrade(), n.upgrade(), st.upgrade()) {
+                    s.refresh_children(&node, &store);
+                }
+            });
+        });
+        node.imp().monitor.replace(Some(monitor));
+    }
+
+    /// Unterordner neu lesen und abgleichen: vorhandene Zeilen bleiben (samt Aufklappzustand).
+    fn refresh_children(self: &Rc<Self>, node: &SideNode, store: &gio::ListStore) {
+        let Some(dir) = node.data().file.clone() else { return };
+        let (tx, rx) = async_channel::bounded(1);
+        dm_core::tree::spawn_list_dirs(source_of(&dir), false, tx);
+        let st = store.downgrade();
+        glib::spawn_future_local(async move {
+            let (Ok(Ok(dirs)), Some(store)) = (rx.recv().await, st.upgrade()) else { return };
+            let wanted: Vec<gio::File> = dirs.iter().map(|d| dir.child(&d.name)).collect();
+            // Weg damit, was es nicht mehr gibt (von hinten)
+            for i in (0..store.n_items()).rev() {
+                let gone = store
+                    .item(i)
+                    .and_downcast::<SideNode>()
+                    .and_then(|n| n.data().file.clone())
+                    .is_none_or(|f| !wanted.iter().any(|x| x.equal(&f)));
+                if gone {
+                    store.remove(i);
+                }
+            }
+            // Neues an seiner Stelle einfügen; die Reihenfolge der übrigen stimmt schon
+            for (j, (d, file)) in dirs.into_iter().zip(wanted).enumerate() {
+                let j = j as u32;
+                let same = store
+                    .item(j)
+                    .and_downcast::<SideNode>()
+                    .and_then(|n| n.data().file.clone())
+                    .is_some_and(|f| f.equal(&file));
+                if !same {
+                    store.insert(j, &folder_node(file, d.display, d.has_children != Some(false)));
+                }
+            }
+        });
+    }
+
+    // ─── Aufbau ───────────────────────────────────────────────────────────────
+
+    fn build_tiles(self: &Rc<Self>) {
+        let home = glib::home_dir();
+        let mut n = 0;
+        for tile in &TILES {
+            let Some(path) = glib::user_special_dir(tile.dir).filter(|p| *p != home) else { continue };
+            let image = self.painter.image(tile.path, Some((tile.color, tile.color_dark)), 22);
+            let b = gtk::Box::new(gtk::Orientation::Vertical, 5);
+            b.append(&image);
+            let l = gtk::Label::new(Some(tile.label));
+            l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            b.append(&l);
+            let button = gtk::Button::builder().child(&b).tooltip_text(path.display().to_string()).build();
+            button.add_css_class("flat");
+            button.add_css_class("dm-tile");
+            let file = gio::File::for_path(&path);
+            let w = Rc::downgrade(self);
+            let f = file.clone();
+            button.connect_clicked(move |_| {
+                if let Some(s) = w.upgrade() {
+                    s.navigate(f.clone());
+                }
+            });
+            self.middle_click(&button, file.clone());
+            self.tiles.attach(&button, n % 3, n / 3, 1, 1);
+            self.tile_buttons.borrow_mut().push((file, button));
+            n += 1;
         }
     }
 
-    fn paint_lines(&self) {
-        let dark = adw::StyleManager::default().is_dark();
-        for (image, path) in self.line_images.borrow().iter().chain(self.line_images_dyn.borrow().iter()) {
-            image.set_paintable(icons::line(path, dark).as_ref());
+    /// Unten fest „Einstellungen“, rechts der Griff zum Ziehen der Breite.
+    fn build_bottom(&self) {
+        let content = self.root.child().and_downcast::<gtk::Box>().expect("Box");
+        let settings = gtk::Button::new();
+        let sb = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        sb.append(&self.painter.image(SETTINGS, None, 16));
+        sb.append(&gtk::Label::new(Some("Einstellungen")));
+        settings.set_child(Some(&sb));
+        settings.add_css_class("flat");
+        settings.add_css_class("dm-row");
+        settings.add_css_class("dm-settings");
+        settings.set_tooltip_text(Some("Kommt später (Phase 6)"));
+        settings.set_sensitive(false);
+        content.append(&settings);
+
+        let grip = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        grip.add_css_class("dm-grip");
+        grip.set_halign(gtk::Align::End);
+        grip.set_valign(gtk::Align::Center);
+        grip.set_can_target(false);
+        self.root.add_overlay(&grip);
+    }
+
+    fn middle_click(self: &Rc<Self>, widget: &impl IsA<gtk::Widget>, file: gio::File) {
+        let middle = gtk::GestureClick::builder().button(2).build();
+        let w = Rc::downgrade(self);
+        middle.connect_released(move |g, _, _, _| {
+            g.set_state(gtk::EventSequenceState::Claimed);
+            if let Some(s) = w.upgrade() {
+                s.open_tab(file.clone());
+            }
+        });
+        widget.add_controller(middle);
+    }
+
+    fn factory(self: &Rc<Self>) -> gtk::SignalListItemFactory {
+        let factory = gtk::SignalListItemFactory::new();
+        factory.connect_setup(|_, obj| {
+            let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
+            li.set_child(Some(&gtk::TreeExpander::new()));
+        });
+        let w = Rc::downgrade(self);
+        factory.connect_bind(move |_, obj| {
+            let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
+            let Some(s) = w.upgrade() else { return };
+            let expander = li.child().and_downcast::<gtk::TreeExpander>().expect("TreeExpander");
+            let row = li.item().and_downcast::<gtk::TreeListRow>().expect("TreeListRow");
+            let node = row.item().and_downcast::<SideNode>().expect("SideNode");
+            expander.set_list_row(Some(&row));
+            let kind = node.data().kind;
+            let treeish = matches!(kind, Kind::Place | Kind::Drive | Kind::Net | Kind::Folder);
+            // Eigener Winkel wie im Entwurf statt des Dreiecks aus dem Thema; der Expander rückt nur ein
+            expander.set_hide_expander(true);
+            expander.set_indent_for_icon(false);
+            let navigable = treeish && node.data().file.is_some();
+            li.set_selectable(navigable);
+            li.set_activatable(navigable);
+            li.set_focusable(navigable || kind == Kind::Tiles);
+            let child = s.row_widget(&node);
+            if treeish && let Some(b) = child.downcast_ref::<gtk::Box>() {
+                b.prepend(&s.chevron(&row, &node));
+            }
+            if navigable && let Some(file) = node.data().file.clone() {
+                let click = gtk::GestureClick::builder().button(1).build();
+                let w2 = Rc::downgrade(&s);
+                let f = file.clone();
+                click.connect_released(move |_, n, _, _| {
+                    if n == 1
+                        && let Some(s) = w2.upgrade()
+                    {
+                        s.navigate(f.clone());
+                    }
+                });
+                child.add_controller(click);
+                s.middle_click(&child, file);
+            }
+            expander.set_child(Some(&child));
+        });
+        factory.connect_unbind(|_, obj| {
+            let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
+            if let Some(expander) = li.child().and_downcast::<gtk::TreeExpander>() {
+                expander.set_child(None::<&gtk::Widget>);
+                expander.set_list_row(None);
+            }
+            if let Some(node) = li.item().and_downcast::<gtk::TreeListRow>().and_then(|r| r.item()).and_downcast::<SideNode>() {
+                node.imp().updater.replace(None);
+                if let Some((row, id)) = node.imp().expand_handler.take()
+                    && let Some(row) = row.upgrade()
+                {
+                    row.disconnect(id);
+                }
+            }
+        });
+        factory
+    }
+
+    /// Winkel ▸/▾ vor einer Baumzeile; Klick klappt auf oder zu (ohne zu navigieren).
+    fn chevron(&self, row: &gtk::TreeListRow, node: &SideNode) -> gtk::Image {
+        let image = self.painter.image(icons::CHEVRON, Some(("#77767b", "#9a9996")), 12);
+        image.add_css_class("dm-chev");
+        if !row.is_expandable() {
+            image.set_opacity(0.0);
+            image.set_can_target(false);
+            return image;
         }
-    }
-
-    /// 16-px-Strichsymbol in der Textfarbe (wird bei hell/dunkel mitgezogen).
-    fn line_image(&self, path: &'static str) -> gtk::Image {
-        self.line_image_in(path, true)
-    }
-
-    fn line_image_in(&self, path: &'static str, fixed: bool) -> gtk::Image {
-        let image = gtk::Image::new();
-        image.set_pixel_size(16);
-        image.set_paintable(icons::line(path, adw::StyleManager::default().is_dark()).as_ref());
-        let list = if fixed { &self.line_images } else { &self.line_images_dyn };
-        list.borrow_mut().push((image.clone(), path));
+        let set = |img: &gtk::Image, open: bool| {
+            if open {
+                img.add_css_class("open");
+            } else {
+                img.remove_css_class("open");
+            }
+        };
+        set(&image, row.is_expanded());
+        let img = image.downgrade();
+        let id = row.connect_expanded_notify(move |r| {
+            if let Some(i) = img.upgrade() {
+                set(&i, r.is_expanded());
+            }
+        });
+        if let Some((old, old_id)) = node.imp().expand_handler.replace(Some((row.downgrade(), id)))
+            && let Some(old) = old.upgrade()
+        {
+            old.disconnect(old_id);
+        }
+        let click = gtk::GestureClick::builder().button(1).build();
+        let r = row.downgrade();
+        click.connect_pressed(move |g, _, _, _| {
+            // Beansprucht den Klick, damit die Zeile nicht zusätzlich navigiert
+            g.set_state(gtk::EventSequenceState::Claimed);
+            if let Some(r) = r.upgrade() {
+                r.set_expanded(!r.is_expanded());
+            }
+        });
+        image.add_controller(click);
         image
     }
 
-    /// Flacher Knopf, der zu `target` springt.
-    fn target_button(self: &Rc<Self>, child: &impl IsA<gtk::Widget>, target: gio::File, fixed: bool) -> gtk::Button {
-        let button = gtk::Button::builder().child(child).build();
-        button.add_css_class("flat");
-        let w = Rc::downgrade(self);
-        let t = target.clone();
-        button.connect_clicked(move |_| {
-            let Some(s) = w.upgrade() else { return };
-            let cb = s.on_navigate.borrow().clone();
-            if let Some(cb) = cb {
-                cb(t.clone());
+    /// Inhalt einer Zeile je nach Art.
+    fn row_widget(&self, node: &SideNode) -> gtk::Widget {
+        let d = node.data().clone();
+        match d.kind {
+            Kind::Tiles => {
+                // Die Kacheln gibt es nur einmal: aus einer früher gebundenen Zeile lösen
+                if let Some(old) = self.tiles.parent().and_downcast::<gtk::Box>() {
+                    old.remove(&self.tiles);
+                }
+                let b = gtk::Box::new(gtk::Orientation::Vertical, 6);
+                b.add_css_class("dm-quick");
+                b.append(&caption("Schnellzugriff"));
+                b.append(&self.tiles);
+                b.upcast()
             }
-        });
-        let middle = gtk::GestureClick::builder().button(2).build();
-        let w = Rc::downgrade(self);
-        let t = target.clone();
-        middle.connect_released(move |g, _, _, _| {
-            g.set_state(gtk::EventSequenceState::Claimed);
-            let Some(s) = w.upgrade() else { return };
-            let cb = s.on_open_tab.borrow().clone();
-            if let Some(cb) = cb {
-                cb(t.clone());
+            Kind::Caption => {
+                let l = caption(&d.label);
+                l.add_css_class("dm-section");
+                l.upcast()
             }
-        });
-        button.add_controller(middle);
-        let list = if fixed { &self.fixed } else { &self.dynamic };
-        list.borrow_mut().push((target, button.clone().upcast()));
-        button
+            Kind::Empty => {
+                let l = gtk::Label::builder().label(&d.label).xalign(0.0).build();
+                l.add_css_class("dm-empty");
+                l.upcast()
+            }
+            Kind::Connect => {
+                let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                b.add_css_class("dm-srow");
+                b.add_css_class("dm-connect");
+                b.append(&self.painter.image(PLUS, Some(("#1c71d8", "#78aeed")), 16));
+                b.append(&gtk::Label::new(Some(&d.label)));
+                b.set_tooltip_text(Some("Kommt mit Phase 3 (SMB, SFTP)"));
+                b.set_sensitive(false);
+                b.upcast()
+            }
+            Kind::Drive => {
+                let outer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                outer.add_css_class("dm-srow");
+                outer.add_css_class("dm-drive");
+                outer.append(&self.painter.image(d.icon, None, 16));
+                let col = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                col.set_hexpand(true);
+                col.set_valign(gtk::Align::Center);
+                let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                top.append(&name_label(&d.label));
+                let free = gtk::Label::new(Some(&d.extra));
+                free.add_css_class("dm-count");
+                top.append(&free);
+                col.append(&top);
+                let bar = gtk::ProgressBar::new();
+                bar.add_css_class("dm-usage");
+                col.append(&bar);
+                outer.append(&col);
+                let apply = {
+                    let (free, bar, outer) = (free.downgrade(), bar.downgrade(), outer.downgrade());
+                    move |d: &Data| {
+                        let (Some(free), Some(bar), Some(outer)) = (free.upgrade(), bar.upgrade(), outer.upgrade()) else { return };
+                        free.set_text(&d.extra);
+                        bar.set_visible(d.usage.is_some());
+                        bar.set_fraction(d.usage.unwrap_or(0.0));
+                        if d.usage.is_some_and(|u| u >= 0.9) {
+                            bar.add_css_class("voll");
+                        }
+                        outer.set_tooltip_text(d.tip.as_deref());
+                    }
+                };
+                apply(&d);
+                node.imp().updater.replace(Some(Box::new(apply)));
+                outer.upcast()
+            }
+            Kind::Net => {
+                let b = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                b.add_css_class("dm-srow");
+                b.append(&self.painter.image(d.icon, None, 16));
+                b.append(&name_label(&d.label));
+                let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+                dot.add_css_class("dm-dot");
+                if d.connected {
+                    dot.add_css_class("ok");
+                } else {
+                    b.add_css_class("dm-offline");
+                }
+                dot.set_valign(gtk::Align::Center);
+                b.append(&dot);
+                let l = gtk::Label::new(Some(&d.extra));
+                l.add_css_class("dm-count");
+                b.append(&l);
+                b.set_tooltip_text(d.tip.as_deref());
+                b.upcast()
+            }
+            Kind::Place | Kind::Folder => {
+                let b = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                b.add_css_class("dm-srow");
+                b.append(&self.painter.image(d.icon, d.color, 16));
+                b.append(&name_label(&d.label));
+                let count = gtk::Label::new(Some(&d.extra));
+                count.add_css_class("dm-count");
+                b.append(&count);
+                let c = count.downgrade();
+                node.imp().updater.replace(Some(Box::new(move |d: &Data| {
+                    if let Some(c) = c.upgrade() {
+                        c.set_text(&d.extra);
+                    }
+                })));
+                b.upcast()
+            }
+        }
     }
 
-    /// Zeile: Symbol, Name, rechts optional ein Zusatz (Anzahl, Status).
-    fn row(
-        self: &Rc<Self>,
-        icon: &'static str,
-        label: &str,
-        extra: Option<&gtk::Widget>,
-        target: gio::File,
-        fixed: bool,
-    ) -> gtk::Button {
-        let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        b.append(&self.line_image_in(icon, fixed));
-        let l = gtk::Label::builder().label(label).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build();
-        b.append(&l);
-        if let Some(e) = extra {
-            b.append(e);
-        }
-        let button = self.target_button(&b, target, fixed);
-        button.add_css_class("dm-row");
-        button
+    /// Enter öffnet; Rechts klappt auf bzw. geht zum ersten Unterordner, Links klappt zu bzw. geht zum
+    /// übergeordneten Ordner (wie im Explorer).
+    fn connect_keys(self: &Rc<Self>) {
+        let w = Rc::downgrade(self);
+        self.view.connect_activate(move |_, pos| {
+            let Some(s) = w.upgrade() else { return };
+            let file = s
+                .tree
+                .item(pos)
+                .and_downcast::<gtk::TreeListRow>()
+                .and_then(|r| r.item())
+                .and_downcast::<SideNode>()
+                .and_then(|n| n.data().file.clone());
+            if let Some(f) = file {
+                s.navigate(f);
+            }
+        });
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let w = Rc::downgrade(self);
+        keys.connect_key_pressed(move |_, key, _, mods| {
+            let Some(s) = w.upgrade() else { return glib::Propagation::Proceed };
+            if !mods.is_empty() || !matches!(key, gtk::gdk::Key::Left | gtk::gdk::Key::Right) {
+                return glib::Propagation::Proceed;
+            }
+            if s.tree_key(key == gtk::gdk::Key::Right) {
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        });
+        self.view.add_controller(keys);
     }
+
+    /// Rechts/Links auf der Zeile mit dem Fokus; `false`, wenn keine Baumzeile den Fokus hat.
+    fn tree_key(&self, right: bool) -> bool {
+        let Some(row) = self.focused_row() else { return false };
+        if right {
+            if row.is_expandable() && !row.is_expanded() {
+                row.set_expanded(true);
+            } else if row.is_expanded() && row.children().is_some_and(|c| c.n_items() > 0) {
+                self.view.scroll_to(row.position() + 1, gtk::ListScrollFlags::FOCUS, None);
+            }
+        } else if row.is_expanded() {
+            row.set_expanded(false);
+        } else if let Some(parent) = row.parent() {
+            self.view.scroll_to(parent.position(), gtk::ListScrollFlags::FOCUS, None);
+        }
+        true
+    }
+
+    fn focused_row(&self) -> Option<gtk::TreeListRow> {
+        let row_widget = self.view.focus_child()?;
+        let expander = row_widget.first_child().and_downcast::<gtk::TreeExpander>()?;
+        expander.list_row()
+    }
+
+    // ─── Papierkorb, Laufwerke, Netz ──────────────────────────────────────────
 
     fn update_trash_count(self: &Rc<Self>) {
         let w = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let trash = gio::File::for_uri("trash:///");
-            let info = trash
+            let info = gio::File::for_uri("trash:///")
                 .query_info_future("trash::item-count", gio::FileQueryInfoFlags::NONE, glib::Priority::LOW)
                 .await;
             let Some(s) = w.upgrade() else { return };
             let n = info.map(|i| i.attribute_uint32("trash::item-count")).unwrap_or(0);
-            s.trash_count.set_text(&if n > 0 { n.to_string() } else { String::new() });
+            s.trash.update(|d| d.extra = if n > 0 { n.to_string() } else { String::new() });
         });
     }
 
@@ -388,80 +911,61 @@ impl Sidebar {
         });
     }
 
-    /// Laufwerke (System und eingebundene Datenträger) und Netzwerk (Netz-Einbindungen und -Lesezeichen) neu.
+    /// Laufwerke (System und eingebundene Datenträger) und Netzwerk neu; der Rest des Baums bleibt.
     fn rebuild_mounts(self: &Rc<Self>) {
-        let generation = self.generation.get() + 1;
-        self.generation.set(generation);
-        self.dynamic.borrow_mut().clear();
-        self.line_images_dyn.borrow_mut().clear();
-        while let Some(c) = self.drives.first_child() {
-            self.drives.remove(&c);
-        }
-        while let Some(c) = self.net.first_child() {
-            self.net.remove(&c);
-        }
-
-        let root = gio::File::for_path("/");
-        self.drives.append(&self.drive_row("System", root, generation));
-
-        let mut mounts: Vec<gio::Mount> = self.monitor.mounts().into_iter().filter(|m| !m.is_shadowed()).collect();
+        let mut items = vec![self.drive_node("System", gio::File::for_path("/"))];
+        let mut mounts: Vec<gio::Mount> = self.volumes.mounts().into_iter().filter(|m| !m.is_shadowed()).collect();
         mounts.sort_by_key(|m| m.name().to_lowercase());
+        let mut net = Vec::new();
         let mut net_roots = Vec::new();
         for m in &mounts {
             let r = m.root();
             let scheme = r.uri_scheme().map(|s| s.to_string()).unwrap_or_default();
             if NET_SCHEMES.contains(&scheme.as_str()) {
                 net_roots.push(r.clone());
-                let row = self.net_row(&m.name(), &scheme, true, r);
-                self.net.append(&row);
+                net.push(net_node(&m.name(), &scheme, true, r));
             } else {
-                self.drives.append(&self.drive_row(&m.name(), r, generation));
+                items.push(self.drive_node(&m.name(), r));
             }
         }
-        let marks = self.bookmarks.borrow().clone();
-        for (uri, label) in marks {
-            let f = gio::File::for_uri(&uri);
+        for (uri, label) in self.bookmarks.borrow().iter() {
+            let f = gio::File::for_uri(uri);
             if net_roots.iter().any(|r| f.equal(r) || f.has_prefix(r)) {
                 continue;
             }
             let scheme = f.uri_scheme().map(|s| s.to_string()).unwrap_or_default();
-            let name = label.unwrap_or_else(|| {
-                glib::Uri::parse(&uri, glib::UriFlags::NONE)
+            let name = label.clone().unwrap_or_else(|| {
+                glib::Uri::parse(uri, glib::UriFlags::NONE)
                     .ok()
                     .and_then(|u| u.host().map(|h| h.to_string()))
                     .unwrap_or(uri.clone())
             });
-            self.net.append(&self.net_row(&name, &scheme, false, f));
+            net.push(net_node(&name, &scheme, false, f));
         }
-        if self.net.first_child().is_none() {
-            let l = gtk::Label::builder().label("Keine Netzlaufwerke").xalign(0.0).build();
-            l.add_css_class("dm-empty");
-            self.net.append(&l);
+        items.push(node(Kind::Caption, "Netzwerk", "", None));
+        if net.is_empty() {
+            items.push(node(Kind::Empty, "Keine Netzlaufwerke", "", None));
         }
-        self.highlight();
+        items.extend(net);
+        items.push(node(Kind::Connect, "Mit Server verbinden …", "", None));
+        let n = self.roots.n_items().saturating_sub(DYNAMIC_START);
+        self.roots.splice(DYNAMIC_START, n, &items);
+        if let Some(loc) = self.location.borrow().clone() {
+            *self.reveal.borrow_mut() = Some(loc);
+        }
+        self.continue_reveal();
     }
 
-    fn drive_row(self: &Rc<Self>, name: &str, root: gio::File, generation: u64) -> gtk::Button {
-        let outer = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        outer.append(&self.line_image_in(DRIVE, false));
-        let col = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        col.set_hexpand(true);
-        let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let l = gtk::Label::builder().label(name).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build();
-        top.append(&l);
-        let free = gtk::Label::new(None);
-        free.add_css_class("dm-count");
-        top.append(&free);
-        col.append(&top);
-        let bar = gtk::ProgressBar::new();
-        bar.add_css_class("dm-usage");
-        bar.set_visible(false);
-        col.append(&bar);
-        outer.append(&col);
-        let button = self.target_button(&outer, root.clone(), false);
-        button.add_css_class("dm-drive");
-
-        let w = Rc::downgrade(self);
+    fn drive_node(self: &Rc<Self>, name: &str, root: gio::File) -> SideNode {
+        let n = SideNode::new(Data {
+            kind: Kind::Drive,
+            label: name.to_string(),
+            icon: DRIVE,
+            file: Some(root.clone()),
+            expandable: true,
+            ..Default::default()
+        });
+        let weak = n.downgrade();
         glib::spawn_future_local(async move {
             let Ok(info) = root
                 .query_filesystem_info_future("filesystem::free,filesystem::size", glib::Priority::LOW)
@@ -469,54 +973,40 @@ impl Sidebar {
             else {
                 return;
             };
-            let Some(s) = w.upgrade() else { return };
-            if s.generation.get() != generation {
-                return;
-            }
+            let Some(n) = weak.upgrade() else { return };
             let size = info.attribute_uint64("filesystem::size");
             let left = info.attribute_uint64("filesystem::free");
             if size == 0 {
                 return;
             }
-            free.set_text(&format!("{} frei", glib::format_size(left)));
-            let used = 1.0 - left as f64 / size as f64;
-            bar.set_fraction(used);
-            if used >= 0.9 {
-                bar.add_css_class("voll");
-            }
-            bar.set_visible(true);
-            bar.set_tooltip_text(Some(&format!(
-                "{} von {} belegt",
-                glib::format_size(size - left),
-                glib::format_size(size)
-            )));
+            n.update(|d| {
+                d.extra = format!("{} frei", glib::format_size(left));
+                d.usage = Some(1.0 - left as f64 / size as f64);
+                d.tip = Some(format!("{} von {} belegt", glib::format_size(size - left), glib::format_size(size)));
+            });
         });
-        button
+        n
     }
+}
 
-    fn net_row(self: &Rc<Self>, name: &str, scheme: &str, connected: bool, target: gio::File) -> gtk::Button {
-        let state = gtk::Box::new(gtk::Orientation::Horizontal, 5);
-        let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        dot.add_css_class("dm-dot");
-        if connected {
-            dot.add_css_class("ok");
-        }
-        dot.set_valign(gtk::Align::Center);
-        state.append(&dot);
-        let l = gtk::Label::new(Some(&scheme.to_uppercase()));
-        l.add_css_class("dm-count");
-        state.append(&l);
-        let button = self.row(SERVER, name, Some(state.upcast_ref()), target, false);
-        button.set_tooltip_text(Some(if connected {
-            "verbunden"
-        } else {
-            "nicht verbunden (Verbinden kommt mit Phase 3)"
-        }));
-        if !connected {
-            button.add_css_class("dm-offline");
-        }
-        button
-    }
+fn net_node(name: &str, scheme: &str, connected: bool, target: gio::File) -> SideNode {
+    SideNode::new(Data {
+        kind: Kind::Net,
+        label: name.to_string(),
+        icon: SERVER,
+        file: Some(target),
+        expandable: connected,
+        extra: scheme.to_uppercase(),
+        connected,
+        tip: Some(if connected { "verbunden".into() } else { "nicht verbunden (Verbinden kommt mit Phase 3)".into() }),
+        ..Default::default()
+    })
+}
+
+fn name_label(text: &str) -> gtk::Label {
+    let l = gtk::Label::builder().label(text).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build();
+    l.add_css_class("dm-name");
+    l
 }
 
 fn caption(text: &str) -> gtk::Label {

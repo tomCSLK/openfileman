@@ -5,8 +5,10 @@ pub mod category;
 pub mod entry;
 pub mod listing;
 pub mod sort;
+pub mod tree;
 
 pub use category::{Category, KindFilter};
 pub use entry::{Entry, Kind};
 pub use listing::{Cancel, Event, Source};
 pub use sort::{SortColumn, natural_cmp};
+pub use tree::DirNode;

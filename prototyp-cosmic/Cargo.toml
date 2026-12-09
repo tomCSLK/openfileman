@@ -1,0 +1,16 @@
+[package]
+name = "dm-pruefstein-cosmic"
+description = "Wegwerf-Prototyp: derselbe Prüfstein wie prototyp/, mit libcosmic (iced) statt GTK4"
+version = "0.0.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+# Dieselbe Revision wie COSMIC Files (epoch-1.12, Stand 2026-12-08), damit die Kombination erprobt ist
+libcosmic = { git = "https://github.com/pop-os/libcosmic.git", rev = "ce87e281b371afc89f346cf3e1afaa9b3b73bcbc", default-features = false, features = ["winit", "wayland", "wgpu", "tokio", "multi-window"] }
+tokio = { version = "1", features = ["rt", "fs"] }
+url = "2"
+
+[profile.release]
+opt-level = 3

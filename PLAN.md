@@ -59,6 +59,21 @@ die Marke von Arke (0,7 s) erreichbar wird.
 **Bestanden (Nutzer, 2026-12-09):** Scrollen flüssig, Ziehen in andere Programme und Kopieren/Einfügen mit
 Nautilus funktionieren. GTK4 + GIO hat den Prüfstein erfüllt.
 
+### Vergleich: derselbe Prüfstein mit libcosmic (Stand 2026-12-09)
+
+`prototyp-cosmic/` (Crate `dm-pruefstein-cosmic`, Wegwerfcode, eigene Umsetzung ohne Code aus COSMIC Files):
+libcosmic in der Revision von COSMIC Files `epoch-1.12` (`ce87e28`), Ordner lesen mit `std::fs` im
+Hintergrund-Thread, Liste mit nur sichtbaren Zeilen selbst gebaut (iced hat keine), Ziehen über `DndSource`,
+Zwischenablage über eigene MIME-Typen (`x-special/gnome-copied-files`, `text/uri-list`).
+
+Gemessen (99 999 Dateien): vollständig nach ca. 0,6 s (GTK + GIO: 1,1 s; der Unterschied kommt vom Lesen mit
+`std::fs` statt GIO und wäre mit GTK genauso erreichbar), erste Zeilen nach ca. 0,5 s inkl. Fensterstart.
+
+Befund des Nutzers: Bedienung und Gefühl wie bei GTK, aber unter Zorin ist das Fenster schwarz und Knöpfe und
+Symbole sind nicht erkennbar (schwarz auf schwarz). Vermutete Ursache: libcosmic liest Thema und Symbole aus
+der Konfiguration des COSMIC-Desktops, die hier fehlt. Dazu: Liste muss selbst gebaut werden, Barrierefreiheit
+in COSMIC Files abgeschaltet (stürzt ab), libcosmic nur über Git. Ergebnis: GTK4 passt für Zorin/GNOME besser.
+
 ## 3. Weitere Entscheidungen
 
 - **Name** (Arbeitstitel „Dateimanager“): offen, später.

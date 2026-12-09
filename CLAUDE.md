@@ -5,7 +5,7 @@ Sprache: Deutsch. Stand: 2026-12-09 (**Entwurf**, noch nicht abgenommen; GTK4-Pr
 ## Ziel
 
 Eigener Dateimanager für Linux, auf Thomas' Bedürfnisse zugeschnitten, als Baustein einer späteren eigenen
-Linux-Distribution. Anlass: Nautilus (Zorin) und Nemo genügen nicht. Vorbild für Tempo und Ideen ist Arke
+Linux-Distribution (nur eine Überlegung). Anlass: Nautilus (Zorin) und Nemo genügen nicht. Vorbild für Tempo und Ideen ist Arke
 (Windows-Dateimanager in Rust/GPUI, siehe unten), übernommen werden nur Ideen, kein Code.
 
 Muss-Liste (Nutzer, 2026-12-09):
@@ -15,9 +15,9 @@ Muss-Liste (Nutzer, 2026-12-09):
 4. **Tastatur und Tempo:** alles per Tastatur, die Oberfläche friert nie ein, große Ordner flüssig,
    Kopier-Warteschlange.
 
-Zielsystem: die geplante eigene Distro **direkt auf Debian 13 oder neuer, Desktop COSMIC** (Rust); dort sollen
-auch die bisherigen Desktop-Projekte (nicht die reinen Serverprogramme) ohne Probleme laufen (Nutzer, 2026-12-09,
-zur Information, noch kein Vorhaben). Bis dahin wird unter Zorin OS 18 (GNOME, Wayland) entwickelt und getestet.
+Zielsystem: **Zorin OS 18** (GNOME, Wayland), dort bleibt der Nutzer. Ziel ist, einzelne GNOME-Programme, die ihm
+nicht gefallen, durch eigene zu ersetzen; Pakete als `.deb`, Debian-Basis bleibt. Eine eigene Distro (Debian 13+
+mit COSMIC) ist nur eine Überlegung, keine Festlegung und kein Vorhaben (Nutzer, 2026-12-09).
 
 ## Arbeitsregeln
 
@@ -33,9 +33,9 @@ zur Information, noch kein Vorhaben). Bis dahin wird unter Zorin OS 18 (GNOME, W
 
 Entschieden (Nutzer, 2026-12-09): **MIT OR Apache-2.0**; Repo `tomCSLK/dateimanager`, **privat** bis zum ersten
 Release (Name des Repos folgt dem späteren Programmnamen).
-Offen: **Oberflächen-Technik**. Beide Prüfsteine bestanden (`PLAN.md` Abschnitt 2); unter Zorin passt GTK4
-besser (libcosmic dort schwarz), mit COSMIC als Ziel-Desktop spricht aber viel für libcosmic. Vor der Festlegung
-beide Prototypen unter COSMIC ansehen. **Name** (Arbeitstitel „Dateimanager“).
+Offen: **Oberflächen-Technik**. Beide Prüfsteine bestanden (`PLAN.md` Abschnitt 2); für Zorin/GNOME passt GTK4
+(libcosmic dort schwarz, Knöpfe unsichtbar); Empfehlung GTK4 + libadwaita + GIO, Festlegung durch den Nutzer offen.
+**Name** (Arbeitstitel „Dateimanager“).
 
 ## Nebenbei: Arke-Probe
 

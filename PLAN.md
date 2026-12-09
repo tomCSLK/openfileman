@@ -155,6 +155,11 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      verbinden …“ und „Einstellungen“ sind ausgegraut (Phase 3 bzw. 6); statt „offline“ zeigt der Entwurf den
      Zustand erst nach einer Prüfung, die mit Phase 3 kommt; Lesezeichen für lokale Ordner zeigt die
      Seitenleiste nicht (der Entwurf hat dafür keinen Platz; Vorschlag: eigener Abschnitt „Lesezeichen“ später).
+   - 1.4b **Ordnerbaum in der Seitenleiste** (Wunsch des Nutzers 2026-12-09, fehlte im ersten Entwurf; Entwurf
+     auf der Leinwand ergänzt, Abnahme offen): Persönlicher Ordner, Laufwerke und Netzlaufwerke als Wurzeln mit
+     ▸/▾, Unterordner erst beim Aufklappen im Hintergrund gelesen, Baum klappt bis zum geöffneten Ordner auf und
+     hebt ihn hervor, Seitenleiste scrollt (Einstellungen unten fest), Breite per Ziehen (etwa 200–400 px),
+     Pfeiltasten/Rechts/Links/Enter. Umsetzung nach Abnahme, vor 1.7.
    - 1.5 Live-Aktualisierung (Änderungen einzeln einpflegen statt neu laden).
      **Umgesetzt 2026-12-09, Test durch den Nutzer offen.** Ordnerüberwachung (GIO/inotify) für lokale Ordner,
      Papierkorb und „Zuletzt verwendet“; Änderungen werden 150 ms gesammelt, die betroffenen Einträge im

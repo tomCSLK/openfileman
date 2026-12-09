@@ -1,6 +1,6 @@
 # CLAUDE.md – Dateimanager (Arbeitstitel)
 
-Sprache: Deutsch. Stand: 2026-12-09 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); **Phase 1 läuft**, 1.1–1.6 umgesetzt, Test von 1.6 (Tabs) durch den Nutzer offen; Repo privat).
+Sprache: Deutsch. Stand: 2026-12-09 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); **Phase 1 läuft**, 1.1–1.6 umgesetzt; als Nächstes 1.4b Ordnerbaum, Entwurf dafür ergänzt, Abnahme offen; Repo privat).
 
 ## Ziel
 

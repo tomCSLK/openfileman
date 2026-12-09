@@ -1,0 +1,497 @@
+//! Hauptfenster nach dem Entwurf (`PLAN.md` Abschnitt 5, Leinwand „Hauptfenster“):
+//! Kopfleiste (Seitenleiste, Zurück, Vor, Hoch, Neu laden, Pfadleiste, Suchfeld, Hauptmenü),
+//! Befehlsleiste, Liste, Statuszeile. Seitenleiste, Tabs, Vorschau und geteilte Ansicht folgen in 1.4–1.8.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use adw::prelude::*;
+use dm_core::{KindFilter, SortColumn};
+use gtk::{gio, glib};
+
+use crate::icons;
+use crate::pane::Pane;
+use crate::pathbar::PathBar;
+
+struct Win {
+    window: adw::ApplicationWindow,
+    pane: Rc<Pane>,
+    pathbar: Rc<PathBar>,
+    search: gtk::SearchEntry,
+    back: gtk::Button,
+    forward: gtk::Button,
+    status: gtk::Label,
+    free: gtk::Label,
+    timing: gtk::Label,
+    filter_label: gtk::Label,
+    shown_location: RefCell<Option<gio::File>>,
+}
+
+pub fn open(app: &adw::Application, start: gio::File) {
+    let toasts = adw::ToastOverlay::new();
+    let t = toasts.clone();
+    let pane = Pane::new(start, move |msg| t.add_toast(adw::Toast::new(msg)));
+    toasts.set_child(Some(&pane.root));
+
+    // ─── Kopfleiste ───
+    // Eigene Kopfleiste statt adw::HeaderBar: dort bliebe die Pfadleiste mittig und schmal; hier füllt sie
+    // den Platz zwischen Navigation und Suchfeld wie im Entwurf.
+    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    bar.add_css_class("dm-header");
+    bar.append(&gtk::WindowControls::new(gtk::PackType::Start));
+    let sidebar = icon_button("sidebar-show-symbolic", "Seitenleiste (F9) – kommt mit Schritt 1.4");
+    sidebar.set_sensitive(false);
+    let back = icon_button("go-previous-symbolic", "Zurück (Alt+Links)");
+    back.set_action_name(Some("win.back"));
+    let forward = icon_button("go-next-symbolic", "Vor (Alt+Rechts)");
+    forward.set_action_name(Some("win.forward"));
+    let up = icon_button("go-up-symbolic", "Übergeordneter Ordner (Alt+Hoch, Rücktaste)");
+    up.set_action_name(Some("win.up"));
+    let reload = icon_button("view-refresh-symbolic", "Neu laden (F5)");
+    reload.set_action_name(Some("win.reload"));
+    for b in [&sidebar, &back, &forward, &up, &reload] {
+        b.add_css_class("flat");
+        bar.append(b);
+    }
+    let pathbar = PathBar::new();
+    pathbar.root.set_margin_start(4);
+    pathbar.root.set_margin_end(4);
+    bar.append(&pathbar.root);
+
+    let menu = gio::Menu::new();
+    menu.append(Some("Neues Fenster"), Some("win.new-window"));
+    menu.append(Some("Versteckte Dateien anzeigen"), Some("win.hidden"));
+    let about = gio::Menu::new();
+    about.append(Some("Über Dateimanager"), Some("win.about"));
+    menu.append_section(None, &about);
+    let menu_btn = gtk::MenuButton::builder()
+        .icon_name("open-menu-symbolic")
+        .menu_model(&menu)
+        .tooltip_text("Hauptmenü (F10)")
+        .primary(true)
+        .valign(gtk::Align::Center)
+        .build();
+    menu_btn.add_css_class("flat");
+    let search = gtk::SearchEntry::builder().width_chars(26).build();
+    search.add_css_class("dm-search");
+    search.set_valign(gtk::Align::Center);
+    search.set_key_capture_widget(Some(&pane.list_widget()));
+    bar.append(&search);
+    bar.append(&menu_btn);
+    bar.append(&gtk::WindowControls::new(gtk::PackType::End));
+    let header = gtk::WindowHandle::builder().child(&bar).build();
+
+    // ─── Befehlsleiste ───
+    let (cmdbar, filter_label) = command_bar();
+
+    // ─── Statuszeile ───
+    let status = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
+    status.add_css_class("dm-status-main");
+    let free = gtk::Label::new(None);
+    let timing = gtk::Label::new(None);
+    let statusbar = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+    statusbar.add_css_class("dm-statusbar");
+    statusbar.append(&status);
+    statusbar.append(&free);
+    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    spacer.set_hexpand(true);
+    statusbar.append(&spacer);
+    statusbar.append(&timing);
+
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&header);
+    toolbar.add_top_bar(&cmdbar);
+    toolbar.set_content(Some(&toasts));
+    toolbar.add_bottom_bar(&statusbar);
+    toolbar.set_top_bar_style(adw::ToolbarStyle::Flat);
+
+    let window = adw::ApplicationWindow::builder()
+        .application(app)
+        .title("Dateimanager")
+        .default_width(1280)
+        .default_height(820)
+        .content(&toolbar)
+        .build();
+
+    let win = Rc::new(Win {
+        window: window.clone(),
+        pane: pane.clone(),
+        pathbar: pathbar.clone(),
+        search: search.clone(),
+        back,
+        forward,
+        status,
+        free,
+        timing,
+        filter_label,
+        shown_location: RefCell::new(None),
+    });
+
+    let w = Rc::downgrade(&win);
+    pathbar.connect_navigate(move |target| {
+        if let Some(w) = w.upgrade() {
+            w.pane.navigate(target);
+            w.pane.focus_list();
+        }
+    });
+    let w = Rc::downgrade(&win);
+    pathbar.connect_cancel(move || {
+        if let Some(w) = w.upgrade() {
+            w.pane.focus_list();
+        }
+    });
+    let w = Rc::downgrade(&win);
+    search.connect_search_changed(move |s| {
+        if let Some(w) = w.upgrade() {
+            w.pane.set_filter_text(&s.text());
+        }
+    });
+    let w = Rc::downgrade(&win);
+    search.connect_stop_search(move |s| {
+        s.set_text("");
+        if let Some(w) = w.upgrade() {
+            w.pane.focus_list();
+        }
+    });
+    let w = Rc::downgrade(&win);
+    pane.connect_changed(move || {
+        if let Some(w) = w.upgrade() {
+            w.refresh();
+        }
+    });
+
+    add_actions(&win);
+    // Das Fenster hält Bereich und Leisten am Leben
+    let keep = win.clone();
+    window.connect_destroy(move |_| {
+        let _ = &keep;
+    });
+    win.refresh();
+    window.present();
+    pane.focus_list();
+
+    if let Some(name) = std::env::var_os("DM_MARKIEREN") {
+        pane.mark_after_load(name);
+    }
+    if let Some(path) = std::env::var_os("DM_SCHNAPPSCHUSS") {
+        snapshot_and_quit(&window, path.into());
+    }
+}
+
+impl Win {
+    /// Kopfleiste, Befehlsleiste und Statuszeile an den Zustand des Bereichs angleichen.
+    fn refresh(&self) {
+        let loc = self.pane.location();
+        let moved = !self.shown_location.borrow().as_ref().is_some_and(|l| l.equal(&loc));
+        if moved {
+            *self.shown_location.borrow_mut() = Some(loc.clone());
+            self.pathbar.set_location(&loc);
+            let name = folder_name(&loc);
+            self.search.set_text("");
+            self.search.set_placeholder_text(Some(&format!("In „{name}“ suchen (Strg+F)")));
+            self.window.set_title(Some(&name));
+        }
+        self.back.set_sensitive(self.pane.can_go_back());
+        self.forward.set_sensitive(self.pane.can_go_forward());
+        self.sync_action_states();
+
+        let s = self.pane.status();
+        let text = if let Some(err) = &s.error {
+            err.clone()
+        } else if s.loading && s.total == 0 {
+            "lädt …".to_string()
+        } else {
+            let mut t = if s.shown == s.total {
+                format!("{} {}", s.shown, if s.shown == 1 { "Element" } else { "Elemente" })
+            } else {
+                format!("{} von {} Elementen", s.shown, s.total)
+            };
+            if s.selected > 0 {
+                t.push_str(&format!(" · {} ausgewählt", s.selected));
+                if s.selected_bytes > 0 {
+                    t.push_str(&format!(" ({})", glib::format_size(s.selected_bytes)));
+                }
+            }
+            if self.pane.show_hidden() {
+                t.push_str(" · versteckte sichtbar");
+            }
+            t
+        };
+        self.status.set_text(&text);
+        self.free.set_text(&s.free.map(|f| format!("{} frei", glib::format_size(f))).unwrap_or_default());
+        self.timing.set_text(&match (s.loading, s.elapsed) {
+            (true, _) => "lädt …".to_string(),
+            (false, Some(e)) => format!("Gelesen in {} ms", e.as_millis()),
+            _ => String::new(),
+        });
+        let kind = self.pane.kind_filter();
+        self.filter_label.set_text(if kind == KindFilter::All { "Filter" } else { kind.label() });
+    }
+
+    fn sync_action_states(&self) {
+        let (col, desc) = self.pane.sort_state();
+        set_state(&self.window, "sort-by", sort_id(col).to_variant());
+        set_state(&self.window, "sort-desc", desc.to_variant());
+        set_state(&self.window, "hidden", self.pane.show_hidden().to_variant());
+        set_state(&self.window, "kind", self.pane.kind_filter().id().to_variant());
+    }
+}
+
+fn set_state(window: &adw::ApplicationWindow, name: &str, value: glib::Variant) {
+    if let Some(a) = window.lookup_action(name).and_downcast::<gio::SimpleAction>()
+        && a.state().as_ref() != Some(&value)
+    {
+        a.set_state(&value);
+    }
+}
+
+fn folder_name(f: &gio::File) -> String {
+    if f.path().is_some_and(|p| p == glib::home_dir()) {
+        return "Persönlicher Ordner".into();
+    }
+    f.basename()
+        .map(|b| b.to_string_lossy().into_owned())
+        .filter(|b| b != "/")
+        .unwrap_or_else(|| if f.has_uri_scheme("file") { "Rechner".into() } else { f.uri().to_string() })
+}
+
+fn sort_id(c: SortColumn) -> &'static str {
+    match c {
+        SortColumn::Name => "name",
+        SortColumn::Modified => "modified",
+        SortColumn::Size => "size",
+        SortColumn::Type => "type",
+    }
+}
+
+fn sort_from_id(id: &str) -> SortColumn {
+    match id {
+        "modified" => SortColumn::Modified,
+        "size" => SortColumn::Size,
+        "type" => SortColumn::Type,
+        _ => SortColumn::Name,
+    }
+}
+
+fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
+    let b = gtk::Button::from_icon_name(icon);
+    b.set_tooltip_text(Some(tooltip));
+    b
+}
+
+/// Knopf mit Symbol und Beschriftung, für Menüknöpfe der Befehlsleiste.
+fn labeled(icon: Option<&gtk::Image>, text: &str) -> (gtk::Box, gtk::Label) {
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    if let Some(i) = icon {
+        b.append(i);
+    }
+    let l = gtk::Label::new(Some(text));
+    b.append(&l);
+    (b, l)
+}
+
+/// Befehlsleiste wie im Entwurf. Dateibefehle sind sichtbar, arbeiten aber erst ab Phase 2.
+fn command_bar() -> (gtk::Box, gtk::Label) {
+    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    bar.add_css_class("dm-commandbar");
+
+    let (child, _) = labeled(Some(&gtk::Image::from_icon_name("list-add-symbolic")), "Neu");
+    let new_menu = gio::Menu::new();
+    new_menu.append(Some("Ordner"), Some("win.new-folder"));
+    new_menu.append(Some("Leere Datei"), Some("win.new-file"));
+    let new_btn = gtk::MenuButton::builder()
+        .child(&child)
+        .menu_model(&new_menu)
+        .always_show_arrow(true)
+        .tooltip_text("Neu (Strg+Umschalt+N) – ab Phase 2")
+        .build();
+    new_btn.add_css_class("dm-new");
+    new_btn.set_sensitive(false);
+    bar.append(&new_btn);
+    bar.append(&separator());
+
+    for (icon, tip) in [
+        ("edit-cut-symbolic", "Ausschneiden (Strg+X)"),
+        ("edit-copy-symbolic", "Kopieren (Strg+C)"),
+        ("edit-paste-symbolic", "Einfügen (Strg+V)"),
+        ("document-edit-symbolic", "Umbenennen (F2)"),
+        ("user-trash-symbolic", "In den Papierkorb (Entf)"),
+    ] {
+        let b = icon_button(icon, &format!("{tip} – ab Phase 2"));
+        b.add_css_class("flat");
+        b.set_sensitive(false);
+        bar.append(&b);
+    }
+    bar.append(&separator());
+
+    let sort_menu = gio::Menu::new();
+    let cols = gio::Menu::new();
+    for (label, id) in [("Name", "name"), ("Geändert", "modified"), ("Größe", "size"), ("Typ", "type")] {
+        let item = gio::MenuItem::new(Some(label), None);
+        item.set_action_and_target_value(Some("win.sort-by"), Some(&id.to_variant()));
+        cols.append_item(&item);
+    }
+    sort_menu.append_section(None, &cols);
+    let dir = gio::Menu::new();
+    dir.append(Some("Absteigend"), Some("win.sort-desc"));
+    sort_menu.append_section(None, &dir);
+    let (child, _) = labeled(Some(&gtk::Image::from_icon_name("view-sort-ascending-symbolic")), "Sortieren");
+    let sort_btn = gtk::MenuButton::builder().child(&child).menu_model(&sort_menu).always_show_arrow(true).build();
+    sort_btn.add_css_class("flat");
+    bar.append(&sort_btn);
+
+    let filter_menu = gio::Menu::new();
+    filter_menu.append(Some("Versteckte Dateien anzeigen"), Some("win.hidden"));
+    let kinds = gio::Menu::new();
+    for k in KindFilter::ALL {
+        let item = gio::MenuItem::new(Some(k.label()), None);
+        item.set_action_and_target_value(Some("win.kind"), Some(&k.id().to_variant()));
+        kinds.append_item(&item);
+    }
+    filter_menu.append_section(Some("Dateiart"), &kinds);
+    let funnel = gtk::Image::new();
+    let paint_funnel = {
+        let funnel = funnel.clone();
+        move || {
+            if let Some(t) = icons::line(icons::FUNNEL, adw::StyleManager::default().is_dark()) {
+                funnel.set_paintable(Some(&t));
+            }
+        }
+    };
+    paint_funnel();
+    adw::StyleManager::default().connect_dark_notify(move |_| paint_funnel());
+    funnel.set_pixel_size(16);
+    let (child, filter_label) = labeled(Some(&funnel), "Filter");
+    let filter_btn = gtk::MenuButton::builder()
+        .child(&child)
+        .menu_model(&filter_menu)
+        .always_show_arrow(true)
+        .tooltip_text("Filter: versteckte Dateien (Strg+H), Dateiart")
+        .build();
+    filter_btn.add_css_class("flat");
+    bar.append(&filter_btn);
+
+    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    spacer.set_hexpand(true);
+    bar.append(&spacer);
+
+    let views = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    views.add_css_class("dm-viewswitch");
+    let details = gtk::ToggleButton::builder().icon_name("view-list-symbolic").active(true).tooltip_text("Details (Strg+1)").build();
+    views.append(&details);
+    for (icon, tip) in [("view-list-bullet-symbolic", "Liste (Strg+2)"), ("view-grid-symbolic", "Symbole (Strg+3)")] {
+        let b = gtk::ToggleButton::builder()
+            .icon_name(icon)
+            .tooltip_text(format!("{tip} – kommt mit Schritt 1.9"))
+            .group(&details)
+            .sensitive(false)
+            .build();
+        views.append(&b);
+    }
+    bar.append(&views);
+
+    for (icon, tip) in [
+        ("sidebar-show-right-symbolic", "Vorschau – kommt mit Schritt 1.7"),
+        ("view-dual-symbolic", "Geteilte Ansicht (F3) – kommt mit Schritt 1.8"),
+    ] {
+        let b = gtk::ToggleButton::builder().icon_name(icon).tooltip_text(tip).sensitive(false).build();
+        b.add_css_class("flat");
+        bar.append(&b);
+    }
+    (bar, filter_label)
+}
+
+fn separator() -> gtk::Separator {
+    let s = gtk::Separator::new(gtk::Orientation::Vertical);
+    s.add_css_class("dm-cmdsep");
+    s
+}
+
+fn add_actions(win: &Rc<Win>) {
+    let window = &win.window;
+    let add = |name: &str, f: fn(&Win)| {
+        let action = gio::SimpleAction::new(name, None);
+        let weak = Rc::downgrade(win);
+        action.connect_activate(move |_, _| {
+            if let Some(w) = weak.upgrade() {
+                f(&w);
+            }
+        });
+        window.add_action(&action);
+    };
+    add("back", |w| w.pane.go_back());
+    add("forward", |w| w.pane.go_forward());
+    add("up", |w| w.pane.go_up());
+    add("home", |w| w.pane.go_home());
+    add("location", |w| w.pathbar.edit());
+    add("filter", |w| {
+        w.search.grab_focus();
+    });
+    add("reload", |w| w.pane.reload());
+    add("close", |w| w.window.close());
+    add("new-window", |w| {
+        if let Some(app) = w.window.application().and_downcast::<adw::Application>() {
+            open(&app, w.pane.location());
+        }
+    });
+    add("about", |w| {
+        adw::AboutDialog::builder()
+            .application_name("Dateimanager")
+            .comments("Arbeitstitel. Dateimanager für Zorin OS, GTK4 und libadwaita.")
+            .version(env!("CARGO_PKG_VERSION"))
+            .license_type(gtk::License::Custom)
+            .license("MIT OR Apache-2.0")
+            .build()
+            .present(Some(&w.window));
+    });
+
+    let (col, desc) = win.pane.sort_state();
+    let stateful = |name: &str, init: glib::Variant, ty: Option<&glib::VariantTy>, f: fn(&Win, &glib::Variant)| {
+        let action = gio::SimpleAction::new_stateful(name, ty, &init);
+        let weak = Rc::downgrade(win);
+        action.connect_change_state(move |a, v| {
+            let (Some(w), Some(v)) = (weak.upgrade(), v) else { return };
+            a.set_state(v);
+            f(&w, v);
+        });
+        window.add_action(&action);
+    };
+    stateful("sort-by", sort_id(col).to_variant(), Some(glib::VariantTy::STRING), |w, v| {
+        let (_, desc) = w.pane.sort_state();
+        w.pane.set_sort(sort_from_id(v.str().unwrap_or("name")), desc);
+    });
+    stateful("sort-desc", desc.to_variant(), None, |w, v| {
+        let (col, _) = w.pane.sort_state();
+        w.pane.set_sort(col, v.get::<bool>().unwrap_or(false));
+    });
+    stateful("hidden", false.to_variant(), None, |w, v| w.pane.set_show_hidden(v.get::<bool>().unwrap_or(false)));
+    stateful("kind", KindFilter::All.id().to_variant(), Some(glib::VariantTy::STRING), |w, v| {
+        w.pane.set_kind_filter(KindFilter::from_id(v.str().unwrap_or("")).unwrap_or_default());
+    });
+    // Ab Phase 2; die Einträge stehen schon im Menü „Neu“
+    for name in ["new-folder", "new-file"] {
+        let a = gio::SimpleAction::new(name, None);
+        a.set_enabled(false);
+        window.add_action(&a);
+    }
+}
+
+/// Nur zum Prüfen gegen den Entwurf: Fenster als PNG speichern und beenden (`DM_SCHNAPPSCHUSS=datei.png`).
+fn snapshot_and_quit(window: &adw::ApplicationWindow, path: std::path::PathBuf) {
+    let w = window.clone();
+    let ms = std::env::var("DM_SCHNAPPSCHUSS_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(1500);
+    glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
+        let paintable = gtk::WidgetPaintable::new(Some(&w));
+        let snap = gtk::Snapshot::new();
+        paintable.snapshot(&snap, w.width() as f64, w.height() as f64);
+        if let (Some(node), Some(renderer)) = (snap.to_node(), w.renderer()) {
+            let tex = renderer.render_texture(&node, None);
+            if let Err(e) = tex.save_to_png(&path) {
+                eprintln!("Schnappschuss fehlgeschlagen: {e}");
+            }
+        }
+        if let Some(app) = w.application() {
+            app.quit();
+        }
+    });
+}

@@ -111,7 +111,7 @@ Systemeinstellung. Ideen aus Arke und dem Windows-11-Explorer, kein Code.
 Nutzer und hier unter „Abweichungen“. Was sich bei der Umsetzung besser lösen ließe, wird vorgeschlagen, nicht
 eigenmächtig geändert.
 
-**Abweichungen des heutigen Stands (1.2) vom Entwurf**, werden in 1.3 behoben: Spaltenreihenfolge (heute Größe vor
+**Abweichungen des Stands 1.2 vom Entwurf** (in 1.3 behoben): Spaltenreihenfolge (heute Größe vor
 Geändert), Pfadleiste nur als Textfeld statt Brotkrumen, Navigation und Filter in einer eigenen Leiste statt in der
 Kopfleiste, graue Symbole statt farbiger je Dateiart, Titel „Dateimanager“ in der Kopfleiste (Entwurf: kein Titel),
 Statuszeile ohne freien Speicher.
@@ -134,6 +134,15 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      mit Textmodus, Suchfeld als Filter im Ordner, Hauptmenü), Befehlsleiste (Sortieren, Filter, Ansicht,
      Vorschau, Geteilt; die Dateibefehle sichtbar, aktiv ab Phase 2), Spalten in Entwurfsreihenfolge, farbige
      Symbole je Dateiart, Zeilenstil, Statuszeile mit freiem Speicher und Ladezeit. Behebt die Abweichungen oben.
+     **Umgesetzt 2026-12-09, Test durch den Nutzer offen.** Eigene Kopfleiste (Fenstergriff mit den
+     Fensterknöpfen des Systems), weil die Pfadleiste in `adw::HeaderBar` mittig und schmal bliebe. Filter-Menü:
+     versteckte Dateien und Dateiart (Alle, Ordner, Bilder, Dokumente, Audio, Videos, Archive). Behoben: Bei
+     großen Ordnern blieb die Liste leer (Sprung zum ersten Eintrag während des Nachsortierens; betraf auch 1.2),
+     jetzt erst nach dem Laden. Abgleich mit der Leinwand per Schnappschuss (`DM_SCHNAPPSCHUSS`, hell und dunkel).
+     Verbleibende Abweichungen: Symbole der Befehlsleiste aus dem System-Symbolthema (Trichter und Winkel der
+     Pfadleiste selbst gezeichnet wie im Entwurf); Spaltenkopf „Größe“ links statt rechts (GTK 4.14 kann
+     Spaltenköpfe nicht ausrichten); Kopf- und Befehlsleiste im Zorin-Thema fast gleich getönt; Größen und
+     Typnamen im Systemformat („49,2 KB“, „OpenDocument Tabelle“).
    - 1.4 **Seitenleiste:** Schnellzugriff-Kacheln (XDG-Benutzerordner), Persönlicher Ordner, Zuletzt verwendet,
      Papierkorb mit Anzahl, Laufwerke mit Belegung, Netzwerk-Abschnitt mit eingebundenen Orten und Status (Verbinden
      und schnelles Scheitern in Phase 3), Einstellungen-Knopf. F9 ein/aus.

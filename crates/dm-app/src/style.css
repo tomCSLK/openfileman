@@ -1,0 +1,130 @@
+/* Aussehen nach dem Entwurf (PLAN.md Abschnitt 5). Farben aus libadwaita, damit hell/dunkel stimmt. */
+
+/* Pfadleiste: Brotkrumen in einem abgerundeten Feld */
+.dm-pathbar {
+  background-color: alpha(currentColor, 0.08);
+  border-radius: 8px;
+  min-height: 34px;
+  padding: 0 8px 0 10px;
+}
+.dm-pathbar button.dm-crumb {
+  padding: 2px 6px;
+  min-height: 24px;
+  font-weight: normal;
+  color: alpha(currentColor, 0.7);
+}
+.dm-pathbar button.dm-crumb.current {
+  font-weight: 600;
+  color: @window_fg_color;
+}
+.dm-pathbar .dm-hint {
+  font-size: 11px;
+}
+entry.dm-pathentry {
+  min-height: 34px;
+  border-radius: 8px;
+}
+
+/* Befehlsleiste */
+.dm-commandbar {
+  padding: 6px 10px;
+  background-color: @window_bg_color;
+  border-top: 1px solid alpha(currentColor, 0.12);
+  border-bottom: 1px solid alpha(currentColor, 0.12);
+}
+.dm-commandbar separator.dm-cmdsep {
+  margin: 6px 6px;
+}
+.dm-new > button {
+  font-weight: 600;
+}
+.dm-viewswitch {
+  background-color: alpha(currentColor, 0.08);
+  border-radius: 8px;
+  padding: 2px;
+  margin-right: 4px;
+}
+.dm-viewswitch button {
+  min-height: 28px;
+  min-width: 32px;
+  padding: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+}
+.dm-viewswitch button:checked {
+  background-color: @view_bg_color;
+  box-shadow: 0 1px 2px alpha(black, 0.15);
+}
+
+/* Liste */
+columnview.dm-list {
+  background-color: @view_bg_color;
+}
+columnview.dm-list > header {
+  border-bottom: 1px solid alpha(currentColor, 0.12);
+  margin-bottom: 4px;
+}
+columnview.dm-list > header > button,
+columnview.dm-list > header > button:hover,
+columnview.dm-list > header > button:active {
+  background: none;
+  box-shadow: none;
+}
+columnview.dm-list > header > button {
+  padding: 7px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: alpha(currentColor, 0.7);
+}
+columnview.dm-list > listview > row {
+  margin: 0 6px;
+  border-radius: 6px;
+  min-height: 34px;
+}
+columnview.dm-list > listview > row > cell {
+  padding: 0 8px;
+}
+columnview.dm-list > listview > row:first-child > cell:first-child {
+  padding-left: 8px;
+}
+columnview.dm-list > listview > row:selected {
+  background-color: alpha(@accent_bg_color, 0.16);
+  box-shadow: inset 0 0 0 1px @accent_bg_color;
+  color: @view_fg_color;
+}
+.dm-dim {
+  color: alpha(currentColor, 0.68);
+}
+columnview.dm-list > listview > row:selected .dm-dim {
+  color: @view_fg_color;
+}
+
+/* Statuszeile */
+.dm-statusbar {
+  min-height: 30px;
+  padding: 0 14px;
+  font-size: 12px;
+  color: alpha(@window_fg_color, 0.68);
+  background-color: @headerbar_bg_color;
+  border-top: 1px solid alpha(currentColor, 0.12);
+}
+.dm-statusbar .dm-status-main {
+  color: @window_fg_color;
+}
+
+/* Eigene Kopfleiste (Fenstergriff) in den Farben der Kopfleiste */
+.dm-header {
+  min-height: 46px;
+  padding: 0 6px;
+  background-color: @headerbar_bg_color;
+  color: @headerbar_fg_color;
+}
+.dm-header windowcontrols {
+  margin: 0 4px;
+}
+.dm-header entry.dm-search {
+  min-height: 34px;
+  border-radius: 8px;
+  margin-left: 4px;
+}

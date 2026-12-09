@@ -1,5 +1,6 @@
-//! Ein Ansichtsbereich: Pfadleiste, Liste eines Ordners, Statuszeile. Später gibt es davon mehrere
-//! (Tabs, geteilte Ansicht); jeder lädt unabhängig und hat seinen eigenen Verlauf.
+//! Ein Ansichtsbereich: die Liste eines Ordners mit Verlauf, Filter und Sortierung. Kopfleiste, Befehlsleiste
+//! und Statuszeile gehören dem Fenster und lesen den Zustand über [`Pane::status`]; Änderungen meldet der
+//! Bereich über [`Pane::connect_changed`]. Später gibt es mehrere Bereiche (Tabs, geteilte Ansicht).
 //!
 //! Grundsatz: Die Oberfläche wartet nie auf das Dateisystem. Gelesen wird im Hintergrund
 //! ([`dm_core::listing`]), eingefügt in wenigen vorsortierten Stapeln, nachsortiert schrittweise.
@@ -7,32 +8,45 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
 use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use adw::prelude::*;
-use dm_core::{Cancel, Event, SortColumn, Source, sort};
+use dm_core::{Category, Cancel, Event, KindFilter, SortColumn, Source, sort};
 use gtk::{gio, glib};
 
 use crate::format;
+use crate::icons;
 use crate::item::{Item, entry_of};
+
+/// Was Kopf- und Statuszeile anzeigen.
+#[derive(Clone, Debug, Default)]
+pub struct Status {
+    pub shown: u32,
+    pub total: u32,
+    pub selected: u32,
+    pub selected_bytes: u64,
+    pub loading: bool,
+    pub elapsed: Option<Duration>,
+    pub error: Option<String>,
+    pub free: Option<u64>,
+}
 
 pub struct Pane {
     /// Wurzel-Widget, wird in Fenster, Tab oder geteilte Ansicht gesetzt
-    pub root: gtk::Box,
-    path: gtk::Entry,
-    search: gtk::SearchEntry,
-    status: gtk::Label,
-    timing: gtk::Label,
-    back_btn: gtk::Button,
-    forward_btn: gtk::Button,
+    pub root: gtk::ScrolledWindow,
     view: gtk::ColumnView,
     store: gio::ListStore,
     filter: gtk::CustomFilter,
     sorted: gtk::SortListModel,
     selection: gtk::MultiSelection,
+    columns: RefCell<Vec<(gtk::ColumnViewColumn, SortColumn)>>,
     state: RefCell<State>,
     show_hidden: Cell<bool>,
+    kind: Cell<KindFilter>,
     /// Meldungen gehen an das Fenster (Toast)
     notify: Box<dyn Fn(&str)>,
+    listeners: RefCell<Vec<Rc<dyn Fn()>>>,
+    change_pending: Cell<bool>,
 }
 
 struct State {
@@ -44,7 +58,12 @@ struct State {
     needle: String,
     /// Nach dem Laden diesen Eintrag markieren (beim Hochgehen: der Ordner, aus dem man kam)
     focus_name: Option<OsString>,
+    /// Nach dem Laden den Fokus auf den ersten Eintrag setzen (wenn nichts anderes gemerkt ist)
+    focus_first: Option<()>,
     loading: bool,
+    elapsed: Option<Duration>,
+    error: Option<String>,
+    free: Option<u64>,
 }
 
 impl Pane {
@@ -64,64 +83,18 @@ impl Pane {
         view.set_show_column_separators(false);
         view.set_reorderable(false);
         view.set_enable_rubberband(true);
-        view.add_css_class("data-table");
+        view.add_css_class("dm-list");
 
-        let back_btn = icon_button("go-previous-symbolic", "Zurück (Alt+Links)");
-        let forward_btn = icon_button("go-next-symbolic", "Vor (Alt+Rechts)");
-        let up_btn = icon_button("go-up-symbolic", "Übergeordneter Ordner (Alt+Hoch, Rücktaste)");
-        let path = gtk::Entry::builder().hexpand(true).tooltip_text("Pfad (Strg+L); auch smb://… oder sftp://…").build();
-        let search = gtk::SearchEntry::builder().placeholder_text("Filtern").width_chars(16).build();
-        search.set_key_capture_widget(Some(&view));
-
-        let bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        bar.set_margin_start(6);
-        bar.set_margin_end(6);
-        bar.set_margin_top(6);
-        bar.set_margin_bottom(6);
-        let nav = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        nav.add_css_class("linked");
-        nav.append(&back_btn);
-        nav.append(&forward_btn);
-        nav.append(&up_btn);
-        bar.append(&nav);
-        bar.append(&path);
-        bar.append(&search);
-
-        let scroller = gtk::ScrolledWindow::builder().child(&view).vexpand(true).build();
-
-        let status = gtk::Label::builder().xalign(0.0).hexpand(true).build();
-        let timing = gtk::Label::builder().xalign(1.0).build();
-        timing.add_css_class("dim-label");
-        let status_bar = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        status_bar.set_margin_start(12);
-        status_bar.set_margin_end(12);
-        status_bar.set_margin_top(3);
-        status_bar.set_margin_bottom(3);
-        status_bar.append(&status);
-        status_bar.append(&timing);
-        status.add_css_class("caption");
-        timing.add_css_class("caption");
-
-        let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        root.append(&bar);
-        root.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        root.append(&scroller);
-        root.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        root.append(&status_bar);
+        let root = gtk::ScrolledWindow::builder().child(&view).vexpand(true).hexpand(true).build();
 
         let pane = Rc::new(Self {
             root,
-            path,
-            search,
-            status,
-            timing,
-            back_btn,
-            forward_btn,
             view,
             store,
             filter,
             sorted,
             selection,
+            columns: RefCell::new(Vec::new()),
             state: RefCell::new(State {
                 location: start.clone(),
                 back: Vec::new(),
@@ -130,20 +103,25 @@ impl Pane {
                 generation: 0,
                 needle: String::new(),
                 focus_name: None,
+                focus_first: None,
                 loading: false,
+                elapsed: None,
+                error: None,
+                free: None,
             }),
             show_hidden: Cell::new(false),
+            kind: Cell::new(KindFilter::All),
             notify: Box::new(notify),
+            listeners: RefCell::new(Vec::new()),
+            change_pending: Cell::new(false),
         });
 
         pane.add_columns();
         if let Some(s) = pane.view.sorter() {
             sorter.append(s);
         }
-        if let Some(col) = pane.view.columns().item(0).and_downcast::<gtk::ColumnViewColumn>() {
-            pane.view.sort_by_column(Some(&col), gtk::SortType::Ascending);
-        }
-        pane.connect_signals(&up_btn);
+        pane.set_sort(SortColumn::Name, false);
+        pane.connect_signals();
         pane.load(start);
         pane
     }
@@ -154,8 +132,10 @@ impl Pane {
         let factory = gtk::SignalListItemFactory::new();
         factory.connect_setup(|_, obj| {
             let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
-            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            row.append(&gtk::Image::new());
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+            let image = gtk::Image::new();
+            image.set_pixel_size(18);
+            row.append(&image);
             row.append(&gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::Middle).build());
             li.set_child(Some(&row));
         });
@@ -165,10 +145,14 @@ impl Pane {
             let e = item.entry();
             let row = li.child().and_downcast::<gtk::Box>().expect("Box");
             let image = row.first_child().and_downcast::<gtk::Image>().expect("Image");
-            image.set_from_gicon(&gio::content_type_get_symbolic_icon(&e.content_type));
+            let dark = adw::StyleManager::default().is_dark();
+            match icons::file(Category::of(e), dark) {
+                Some(t) => image.set_paintable(Some(&t)),
+                None => image.set_from_gicon(&gio::content_type_get_symbolic_icon(&e.content_type)),
+            }
             let label = row.last_child().and_downcast::<gtk::Label>().expect("Label");
             label.set_text(&e.display);
-            // Versteckte Einträge (wenn eingeblendet) und Links etwas zurückhaltender
+            // Versteckte Einträge (wenn eingeblendet) etwas zurückhaltender
             if e.hidden {
                 row.add_css_class("dim-label");
             } else {
@@ -182,9 +166,11 @@ impl Pane {
         col.set_resizable(true);
         col.set_sorter(Some(&column_sorter(SortColumn::Name)));
         self.view.append_column(&col);
+        self.columns.borrow_mut().push((col, SortColumn::Name));
 
-        self.text_column("Größe", 100, 1.0, SortColumn::Size, format::size);
+        // Reihenfolge und Breiten wie im Entwurf
         self.text_column("Geändert", 150, 0.0, SortColumn::Modified, |e| format::modified(e.mtime));
+        self.text_column("Größe", 100, 1.0, SortColumn::Size, format::size);
         self.text_column("Typ", 180, 0.0, SortColumn::Type, format::kind);
     }
 
@@ -193,9 +179,10 @@ impl Pane {
         factory.connect_setup(move |_, obj| {
             let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
             let label = gtk::Label::builder().xalign(xalign).ellipsize(gtk::pango::EllipsizeMode::End).build();
-            label.add_css_class("dim-label");
+            label.add_css_class("dm-dim");
             if xalign > 0.5 {
                 label.add_css_class("numeric");
+                label.set_margin_end(8);
             }
             li.set_child(Some(&label));
         });
@@ -209,9 +196,10 @@ impl Pane {
         col.set_resizable(true);
         col.set_sorter(Some(&column_sorter(column)));
         self.view.append_column(&col);
+        self.columns.borrow_mut().push((col, column));
     }
 
-    fn connect_signals(self: &Rc<Self>, up_btn: &gtk::Button) {
+    fn connect_signals(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
         self.filter.set_filter_func(move |obj| {
             let Some(pane) = weak.upgrade() else { return true };
@@ -219,69 +207,70 @@ impl Pane {
             if e.hidden && !pane.show_hidden.get() {
                 return false;
             }
+            if !pane.kind.get().matches(e) {
+                return false;
+            }
             let st = pane.state.borrow();
             st.needle.is_empty() || e.key.contains(st.needle.as_str())
         });
 
         let w = Rc::downgrade(self);
-        self.back_btn.connect_clicked(move |_| with(&w, |p| p.go_back()));
-        let w = Rc::downgrade(self);
-        self.forward_btn.connect_clicked(move |_| with(&w, |p| p.go_forward()));
-        let w = Rc::downgrade(self);
-        up_btn.connect_clicked(move |_| with(&w, |p| p.go_up()));
-
-        let w = Rc::downgrade(self);
-        self.path.connect_activate(move |e| {
-            with(&w, |p| {
-                let text = e.text().trim().to_string();
-                if !text.is_empty() {
-                    p.navigate(parse_location(&text));
-                }
-                p.view.grab_focus();
-            })
-        });
-        // Escape in der Pfadleiste: zurück zur Liste, Text wiederherstellen
-        let keys = gtk::EventControllerKey::new();
-        let w = Rc::downgrade(self);
-        keys.connect_key_pressed(move |_, key, _, _| {
-            if key == gtk::gdk::Key::Escape {
-                with(&w, |p| {
-                    p.path.set_text(&p.state.borrow().location.parse_name());
-                    p.view.grab_focus();
-                });
-                return glib::Propagation::Stop;
-            }
-            glib::Propagation::Proceed
-        });
-        self.path.add_controller(keys);
-
-        let w = Rc::downgrade(self);
-        self.search.connect_search_changed(move |s| {
-            with(&w, |p| {
-                p.state.borrow_mut().needle = s.text().to_lowercase();
-                p.filter.changed(gtk::FilterChange::Different);
-            })
-        });
-        let w = Rc::downgrade(self);
-        self.search.connect_stop_search(move |s| {
-            s.set_text("");
-            with(&w, |p| {
-                p.view.grab_focus();
-            });
-        });
-
-        let w = Rc::downgrade(self);
         self.view.connect_activate(move |_, pos| with(&w, |p| p.activate(pos)));
 
+        // Rücktaste = hoch, nur wenn die Liste den Fokus hat (in Textfeldern löscht sie)
+        let shortcuts = gtk::ShortcutController::new();
         let w = Rc::downgrade(self);
-        self.sorted.connect_items_changed(move |_, _, _, _| with(&w, |p| p.update_status()));
+        shortcuts.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string("BackSpace"),
+            Some(gtk::CallbackAction::new(move |_, _| {
+                with(&w, |p| p.go_up());
+                glib::Propagation::Stop
+            })),
+        ));
+        self.view.add_controller(shortcuts);
+
         let w = Rc::downgrade(self);
-        self.selection.connect_selection_changed(move |_, _, _| with(&w, |p| p.update_status()));
+        self.sorted.connect_items_changed(move |_, _, _, _| with(&w, |p| p.emit_changed()));
+        let w = Rc::downgrade(self);
+        self.selection.connect_selection_changed(move |_, _, _| with(&w, |p| p.emit_changed()));
+        if let Some(s) = self.view.sorter() {
+            let w = Rc::downgrade(self);
+            s.connect_changed(move |_, _| with(&w, |p| p.emit_changed()));
+        }
         // Sobald fertig sortiert: gemerkten Eintrag markieren
         let w = Rc::downgrade(self);
         self.sorted.connect_pending_notify(move |m| {
             if m.pending() == 0 {
                 with(&w, |p| p.apply_focus());
+            }
+        });
+        // Farbschema gewechselt: Symbole neu zeichnen
+        let w = Rc::downgrade(self);
+        adw::StyleManager::default().connect_dark_notify(move |_| {
+            with(&w, |p| {
+                let n = p.selection.n_items();
+                p.selection.items_changed(0, n, n);
+            })
+        });
+    }
+
+    pub fn connect_changed(&self, f: impl Fn() + 'static) {
+        self.listeners.borrow_mut().push(Rc::new(f));
+    }
+
+    /// Meldet Änderungen gebündelt, sobald GTK wieder frei ist: nie mitten in einer Modell-Änderung (dann
+    /// sind Auswahl und Ansicht noch nicht nachgezogen) und höchstens einmal je Durchlauf.
+    fn emit_changed(self: &Rc<Self>) {
+        if self.change_pending.replace(true) {
+            return;
+        }
+        let w = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            let Some(p) = w.upgrade() else { return };
+            p.change_pending.set(false);
+            let listeners: Vec<_> = p.listeners.borrow().clone();
+            for l in listeners {
+                l();
             }
         });
     }
@@ -290,6 +279,14 @@ impl Pane {
 
     pub fn location(&self) -> gio::File {
         self.state.borrow().location.clone()
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        !self.state.borrow().back.is_empty()
+    }
+
+    pub fn can_go_forward(&self) -> bool {
+        !self.state.borrow().forward.is_empty()
     }
 
     pub fn navigate(self: &Rc<Self>, target: gio::File) {
@@ -344,10 +341,15 @@ impl Pane {
 
     pub fn reload(self: &Rc<Self>) {
         // Markierung behalten: den ersten markierten Eintrag nach dem Laden wieder markieren
-        let keep = self.selected_entries().first().map(|e| e.name.clone());
+        let keep = self.first_selected_name();
         let loc = self.location();
         self.load(loc);
         self.state.borrow_mut().focus_name = keep;
+    }
+
+    /// Nach dem Laden diesen Eintrag markieren.
+    pub fn mark_after_load(&self, name: OsString) {
+        self.state.borrow_mut().focus_name = Some(name);
     }
 
     fn load(self: &Rc<Self>, location: gio::File) {
@@ -359,17 +361,19 @@ impl Pane {
             st.generation += 1;
             st.location = location.clone();
             st.focus_name = None;
+            st.focus_first = Some(());
             st.loading = true;
+            st.elapsed = None;
+            st.error = None;
+            st.free = None;
+            st.needle.clear();
             let cancel = Cancel::default();
             st.cancel = Some(cancel.clone());
             (st.generation, cancel)
         };
-        self.path.set_text(&location.parse_name());
-        self.back_btn.set_sensitive(!self.state.borrow().back.is_empty());
-        self.forward_btn.set_sensitive(!self.state.borrow().forward.is_empty());
-        self.search.set_text("");
         self.store.remove_all();
-        self.timing.set_text("lädt …");
+        self.filter.changed(gtk::FilterChange::LessStrict);
+        self.emit_changed();
 
         let source = match location.path() {
             Some(p) if location.has_uri_scheme("file") => Source::Local(p),
@@ -379,8 +383,8 @@ impl Pane {
         dm_core::listing::spawn(source, tx, cancel);
 
         let weak = Rc::downgrade(self);
+        let loc = location.clone();
         glib::spawn_future_local(async move {
-            let mut first = true;
             while let Ok(event) = rx.recv().await {
                 let Some(pane) = weak.upgrade() else { return };
                 if pane.state.borrow().generation != generation {
@@ -390,44 +394,64 @@ impl Pane {
                     Event::Batch(entries) => {
                         let items: Vec<Item> = entries.into_iter().map(Item::new).collect();
                         pane.store.extend_from_slice(&items);
-                        if first {
-                            first = false;
-                            pane.focus_first_if_unset();
-                        }
+
                     }
                     Event::Done { total, elapsed } => {
-                        pane.state.borrow_mut().loading = false;
-                        pane.timing.set_text(&format!("{total} Einträge in {} ms", elapsed.as_millis()));
+                        {
+                            let mut st = pane.state.borrow_mut();
+                            st.loading = false;
+                            st.elapsed = Some(elapsed);
+                        }
                         if std::env::var_os("DM_ZEIT").is_some() {
-                            eprintln!("{}: {total} Einträge, gelesen in {} ms", location.parse_name(), elapsed.as_millis());
+                            eprintln!("{}: {total} Einträge, gelesen in {} ms", loc.parse_name(), elapsed.as_millis());
                         }
                         pane.apply_focus();
-                        pane.update_status();
+                        pane.emit_changed();
                     }
                     Event::Failed(msg) => {
-                        pane.state.borrow_mut().loading = false;
-                        pane.timing.set_text("");
-                        pane.status.set_text(&format!("Kann {} nicht öffnen: {msg}", location.parse_name()));
-                        (pane.notify)(&format!("Kann {} nicht öffnen: {msg}", location.parse_name()));
+                        let text = format!("Kann {} nicht öffnen: {msg}", loc.parse_name());
+                        {
+                            let mut st = pane.state.borrow_mut();
+                            st.loading = false;
+                            st.error = Some(text.clone());
+                        }
+                        (pane.notify)(&text);
+                        pane.emit_changed();
                     }
                 }
             }
         });
+
+        // Freier Speicher, ebenfalls ohne zu warten
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let Ok(info) = location.query_filesystem_info_future("filesystem::free", glib::Priority::LOW).await else {
+                return;
+            };
+            let Some(pane) = weak.upgrade() else { return };
+            if pane.state.borrow().generation != generation || !info.has_attribute("filesystem::free") {
+                return;
+            }
+            pane.state.borrow_mut().free = Some(info.attribute_uint64("filesystem::free"));
+            pane.emit_changed();
+        });
     }
 
-    fn focus_first_if_unset(&self) {
-        if self.state.borrow().focus_name.is_none() && self.sorted.n_items() > 0 {
-            self.view.scroll_to(0, None, gtk::ListScrollFlags::FOCUS, None);
-        }
-    }
-
-    /// Markiert den gemerkten Eintrag, sobald geladen und fertig sortiert.
+    /// Markiert den gemerkten Eintrag bzw. setzt den Fokus auf den ersten, sobald geladen und fertig sortiert.
+    /// Nicht früher: `scroll_to` während noch Stapel eingefügt und nachsortiert werden, lässt GTK 4.14 die
+    /// oberen Zeilen nicht mehr zeichnen (bei 100 000 Einträgen blieb die Liste ganz leer).
     fn apply_focus(&self) {
         let ready = !self.state.borrow().loading && self.sorted.pending() == 0;
         if !ready {
             return;
         }
-        let Some(name) = self.state.borrow_mut().focus_name.take() else { return };
+        let first = self.state.borrow_mut().focus_first.take();
+        let Some(name) = self.state.borrow_mut().focus_name.take() else {
+            if first.is_some() && self.sorted.n_items() > 0 {
+                self.view.scroll_to(0, None, gtk::ListScrollFlags::FOCUS, None);
+            }
+            return;
+        };
         let n = self.sorted.n_items();
         for pos in 0..n {
             if let Some(obj) = self.sorted.item(pos)
@@ -457,59 +481,105 @@ impl Pane {
         }
     }
 
-    // ─── Auswahl, Filter, Status ──────────────────────────────────────────────
+    // ─── Auswahl, Filter, Sortierung, Status ──────────────────────────────────
 
-    pub fn selected_entries(&self) -> Vec<dm_core::Entry> {
+    fn first_selected_name(&self) -> Option<OsString> {
         let bits = self.selection.selection();
-        (0..bits.size())
-            .filter_map(|i| self.selection.item(bits.nth(i as u32)).and_downcast::<Item>())
-            .map(|it| it.entry().clone())
-            .collect()
+        if bits.size() == 0 {
+            return None;
+        }
+        self.selection.item(bits.nth(0)).map(|o| entry_of(&o).name.clone())
     }
 
-    pub fn toggle_hidden(&self) {
-        self.show_hidden.set(!self.show_hidden.get());
-        self.filter.changed(if self.show_hidden.get() { gtk::FilterChange::LessStrict } else { gtk::FilterChange::MoreStrict });
-        self.update_status();
+    pub fn set_filter_text(&self, text: &str) {
+        let needle = text.to_lowercase();
+        let change = {
+            let mut st = self.state.borrow_mut();
+            if st.needle == needle {
+                return;
+            }
+            let change = if needle.contains(st.needle.as_str()) {
+                gtk::FilterChange::MoreStrict
+            } else if st.needle.contains(needle.as_str()) {
+                gtk::FilterChange::LessStrict
+            } else {
+                gtk::FilterChange::Different
+            };
+            st.needle = needle;
+            change
+        };
+        self.filter.changed(change);
     }
 
-    pub fn focus_path(&self) {
-        self.path.grab_focus();
-        self.path.select_region(0, -1);
+    pub fn show_hidden(&self) -> bool {
+        self.show_hidden.get()
     }
 
-    pub fn focus_filter(&self) {
-        self.search.grab_focus();
+    pub fn set_show_hidden(self: &Rc<Self>, on: bool) {
+        if self.show_hidden.replace(on) != on {
+            self.filter.changed(if on { gtk::FilterChange::LessStrict } else { gtk::FilterChange::MoreStrict });
+            self.emit_changed();
+        }
+    }
+
+    pub fn kind_filter(&self) -> KindFilter {
+        self.kind.get()
+    }
+
+    pub fn set_kind_filter(self: &Rc<Self>, kind: KindFilter) {
+        if self.kind.replace(kind) != kind {
+            self.filter.changed(gtk::FilterChange::Different);
+            self.emit_changed();
+        }
+    }
+
+    /// Spalte und Richtung (absteigend?) der Sortierung.
+    pub fn sort_state(&self) -> (SortColumn, bool) {
+        let Some(s) = self.view.sorter().and_downcast::<gtk::ColumnViewSorter>() else {
+            return (SortColumn::Name, false);
+        };
+        let col = s.primary_sort_column();
+        let column = self
+            .columns
+            .borrow()
+            .iter()
+            .find(|(c, _)| Some(c) == col.as_ref())
+            .map_or(SortColumn::Name, |(_, k)| *k);
+        (column, s.primary_sort_order() == gtk::SortType::Descending)
+    }
+
+    pub fn set_sort(&self, column: SortColumn, descending: bool) {
+        let col = self.columns.borrow().iter().find(|(_, k)| *k == column).map(|(c, _)| c.clone());
+        let order = if descending { gtk::SortType::Descending } else { gtk::SortType::Ascending };
+        self.view.sort_by_column(col.as_ref(), order);
     }
 
     pub fn focus_list(&self) {
         self.view.grab_focus();
     }
 
-    fn update_status(&self) {
-        if self.state.borrow().loading && self.store.n_items() == 0 {
-            self.status.set_text("");
-            return;
+    pub fn list_widget(&self) -> gtk::Widget {
+        self.view.clone().upcast()
+    }
+
+    pub fn status(&self) -> Status {
+        let st = self.state.borrow();
+        let bits = self.selection.selection();
+        let selected = bits.size() as u32;
+        let selected_bytes = (0..selected)
+            .filter_map(|i| self.selection.item(bits.nth(i)))
+            .map(|o| entry_of(&o).size)
+            .sum();
+        Status {
+            shown: self.sorted.n_items(),
+            total: self.store.n_items(),
+            selected,
+            selected_bytes,
+            loading: st.loading,
+            elapsed: st.elapsed,
+            error: st.error.clone(),
+            free: st.free,
         }
-        let shown = self.sorted.n_items();
-        let total = self.store.n_items();
-        let mut text = if shown == total {
-            format!("{shown} Elemente")
-        } else {
-            format!("{shown} von {total} Elementen")
-        };
-        let sel = self.selected_entries();
-        if !sel.is_empty() {
-            let bytes: u64 = sel.iter().map(|e| e.size).sum();
-            text.push_str(&format!(" · {} ausgewählt", sel.len()));
-            if bytes > 0 {
-                text.push_str(&format!(" ({})", glib::format_size(bytes)));
-            }
-        }
-        if self.show_hidden.get() {
-            text.push_str(" · versteckte sichtbar");
-        }
-        self.status.set_text(&text);
     }
 }
 
@@ -517,25 +587,8 @@ fn column_sorter(column: SortColumn) -> gtk::CustomSorter {
     gtk::CustomSorter::new(move |a, b| sort::compare(entry_of(a), entry_of(b), column).into())
 }
 
-fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
-    let b = gtk::Button::from_icon_name(icon);
-    b.set_tooltip_text(Some(tooltip));
-    b
-}
-
 fn with(w: &Weak<Pane>, f: impl FnOnce(&Rc<Pane>)) {
     if let Some(p) = w.upgrade() {
         f(&p);
     }
-}
-
-/// Text aus der Pfadleiste: `~` wird zum Home-Ordner, sonst wie GIO es versteht (Pfad oder URI).
-pub fn parse_location(text: &str) -> gio::File {
-    if text == "~" {
-        return gio::File::for_path(glib::home_dir());
-    }
-    if let Some(rest) = text.strip_prefix("~/") {
-        return gio::File::for_path(glib::home_dir().join(rest));
-    }
-    gio::File::for_parse_name(text)
 }

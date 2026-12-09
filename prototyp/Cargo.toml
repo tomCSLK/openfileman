@@ -1,0 +1,16 @@
+[package]
+name = "dm-pruefstein"
+description = "Wegwerf-Prototyp: prüft GTK4 + GIO für den Dateimanager (große Ordner, Ziehen in andere Programme, Zwischenablage mit Nautilus)"
+version = "0.0.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
+# Eigens eingebunden, um `move_future` (GLib 2.72) freizuschalten; dieselbe Version wie in gtk4
+gio = { version = "0.22", features = ["v2_80"] }
+
+[profile.release]
+opt-level = 3

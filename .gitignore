@@ -1,0 +1,10 @@
+# Nie ins Repo
+/CLAUDE.local.md
+.claude/settings.local.json
+# Lokales Hilfsskript für die Arke-Probe (zeigt auf den Scratchpad)
+/arke-probe-starten.sh
+
+# Bau und Testdaten
+target/
+**/*.rs.bk
+/prototyp/testdaten/

@@ -1,0 +1,96 @@
+# PLAN.md – Dateimanager (Entwurf)
+
+Stand: 2026-12-09. Entwurf zur Abstimmung, nichts davon ist entschieden oder freigegeben.
+
+## 1. Ziel und Grenzen
+
+Ein schneller, tastaturfreundlicher Dateimanager für Linux (Wayland zuerst, GNOME/Zorin als erstes Zielsystem),
+der später Teil einer eigenen Distribution werden kann. Schwerpunkte laut Muss-Liste (`CLAUDE.md`): Sofortsuche,
+geteilte Ansicht und Tabs, SMB/SFTP mit schnellem Scheitern, nie einfrieren, Kopier-Warteschlange.
+
+Bewusst **nicht** im ersten Wurf: Windows- und macOS-Fassung, Desktop-Symbole, Ersatz für den Dateiauswahldialog
+(Portal), Plugins, Cloud-Dienste, eingebauter Browser.
+
+## 2. Oberflächen-Technik: Vergleich
+
+Was ein Dateimanager vom Toolkit braucht, und wo die Kandidaten stehen (geprüft 2026-12-09):
+
+| Kriterium | egui/eframe 0.38 | GPUI (Zed, Arke) | iced 0.14 / libcosmic | GTK4 (gtk4-rs 0.11) + libadwaita |
+|---|---|---|---|---|
+| Dateien **aus** dem Programm in andere ziehen (Browser-Upload, Mail) | **nein** (winit kann keinen Ziehvorgang starten, Issue #720 offen) | unter Linux nicht gesichert; das Arke-Umfeld musste X11 selbst nachrüsten | iced: nein; libcosmic: ja unter Wayland (COSMIC Files kann es) | **ja**, Wayland und X11 |
+| Dateien in die Zwischenablage (mit Nautilus & Co. austauschbar) | nur Text/Bild, Dateilisten selbst bauen | selbst bauen | libcosmic: ja | **ja** (GdkClipboard mit Dateiliste) |
+| Große Ordner (100 000 Einträge) | gut (Zeilen nur sichtbar zeichnen) | sehr gut | mittel | gut mit `GtkColumnView` und Listenmodell |
+| Aussehen | eigener Stil | eigener Stil, sehr schön | COSMIC-Stil | GNOME/libadwaita, wirkt nativ |
+| Barrierefreiheit | AccessKit | AccessKit | teilweise | am vollständigsten (AT-SPI) |
+| Stabilität der Schnittstelle | Brüche je Version, gut handhabbar | wöchentliche Snapshots, ständig Brüche | libcosmic nur über Git, eigener iced-Fork | stabil |
+| Erfahrung in deinen Projekten | groß (NetzCampus, Player, openpacketmon) | keine | keine | keine |
+| Windows später | ja | ja | eingeschränkt | schwach (für die Distro egal) |
+
+Unabhängig vom Toolkit nutzbar: **GIO** (Rust-Crate `gio`) für Papierkorb, Laufwerke, „Öffnen mit“, MIME-Typen und
+über gvfs auch `smb://` und `sftp://`; dazu `notify`/inotify für Änderungen und die freedesktop-Standards für
+Vorschaubilder und Symbolthemen. Das deckt Muss-Punkt 3 bei jedem Toolkit größtenteils ab.
+
+Dritte Möglichkeit statt Neubau: **COSMIC Files forken** (System76, Rust/libcosmic, GPL-3.0, aktiv, Stand
+`epoch-1.12.0`). Vorteil: ein fertiger, funktionierender Dateimanager als Start. Nachteil: GPL-3.0, COSMIC-Stil,
+der Fork muss mit einem schnell wechselnden Upstream mithalten, und es bleibt „deren“ Programm.
+
+**Empfehlung: GTK4 + libadwaita mit GIO in Rust.** Für einen reinen Linux-Dateimanager zählen Ziehen und Ablegen
+in andere Programme sowie die Zwischenablage mit Dateien mehr als die Vertrautheit mit egui; GTK liefert beides,
+dazu Netzlaufwerke, Barrierefreiheit und eine stabile Schnittstelle. Passt die Distro später zu COSMIC, wäre
+libcosmic die zweite Wahl. egui nur, wenn Windows wichtig wird und das fehlende Herausziehen akzeptabel ist.
+
+Prüfstein vor der endgültigen Wahl (Phase 0, Schritt 2): ein Wegwerf-Prototyp mit dem gewählten Toolkit, der einen
+Ordner mit 100 000 Dateien flüssig anzeigt, eine Datei per Ziehen in Firefox hochlädt und Dateien mit Nautilus
+über die Zwischenablage austauscht.
+
+### Prüfstein-Prototyp (Stand 2026-12-09)
+
+`prototyp/` (Crate `dm-pruefstein`, Wegwerfcode): GTK 4.14 + libadwaita 1.5 über gtk4-rs 0.11, Ordner lesen über
+GIO (`enumerate_children` in Stapeln, asynchron), `GtkColumnView` mit Filter- und Sortiermodell, Ziehen als
+`GdkFileList`, Zwischenablage mit `x-special/gnome-copied-files` + Dateiliste + Text. Testordner
+`prototyp/testdaten/100k` (100 000 leere Dateien, gitignoriert).
+
+Gemessen (100 000 Dateien, lokal): erste Zeilen nach ca. 160 ms, vollständig nach ca. 1,1 s, davon ca. 0,9 s
+Einlesen über GIO. Lehre: Jedes Einfügen in `gio::ListStore` lässt `GtkSortListModel` alles neu sortieren
+(20 Stapel = 2,1 s). Abhilfe: ersten Stapel sofort, Rest gesammelt und vorsortiert höchstens alle 500 ms,
+Sortiermodell inkrementell. Für Phase 1: lokale Ordner evtl. schneller direkt lesen (GIO nur für Netz), damit
+die Marke von Arke (0,7 s) erreichbar wird.
+
+**Bestanden (Nutzer, 2026-12-09):** Scrollen flüssig, Ziehen in andere Programme und Kopieren/Einfügen mit
+Nautilus funktionieren. GTK4 + GIO hat den Prüfstein erfüllt.
+
+## 3. Weitere Entscheidungen
+
+- **Name** (Arbeitstitel „Dateimanager“): offen, später.
+- **Lizenz:** entschieden MIT OR Apache-2.0 (Nutzer, 2026-12-09).
+- **Repo:** entschieden `tomCSLK/dateimanager`, privat bis zum ersten Release; Umbenennung mit dem Namen.
+- **Toolkit:** vor der Festlegung derselbe Prüfstein mit libcosmic (Nutzer, 2026-12-09).
+- **Paket:** `.deb` für Zorin/Debian; Flatpak eher nicht (die Abschottung behindert einen Dateimanager).
+
+## 4. Aufbau (Entwurf)
+
+- `core`: Verzeichnis lesen im Hintergrund, Sortieren, Filtern, Dateisystem-Ereignisse, Warteschlange für
+  Dateioperationen (Kopieren, Verschieben, Löschen, Papierkorb, Pause, Konflikte, Rückgängig). Ohne Oberfläche,
+  mit Tests.
+- `index`: Dateinamen-Index für die Suche über die ganze Platte (eigener Hintergrunddienst, siehe Phase 4).
+- `platform`: GIO/gvfs, UDisks2 über GIO, Symbolthema, Vorschaubilder, „Öffnen mit“, D-Bus.
+- `app`: Oberfläche. Grundsatz wie bei Arke: Der Oberflächen-Thread wartet nie auf das Dateisystem.
+
+## 5. Phasen (Entwurf)
+
+0. **Entscheidungen und Prototyp:** (1) Toolkit, Name, Lizenz, Repo. (2) Prüfstein-Prototyp aus Abschnitt 2.
+1. **Kern und Ansicht:** Ordner anzeigen (Details, Liste, Symbole), Navigation mit Pfadleiste als Text, Tabs,
+   geteilte Ansicht, vollständige Tastaturbedienung, Filter beim Tippen, Live-Aktualisierung, versteckte Dateien.
+2. **Dateioperationen:** Warteschlange mit Fortschritt, Pause und Abbruch, Konfliktdialog, Papierkorb,
+   Rückgängig, Umbenennen (auch mehrere Dateien), Zwischenablage, Ziehen und Ablegen, „Öffnen mit“,
+   Eigenschaften, Rechte.
+3. **Netz und Server:** SMB und SFTP über gvfs, gespeicherte Verbindungen, Lesezeichen, Laufwerke einbinden und
+   auswerfen, schnelles Scheitern bei offline (Zeitlimits, nie im Oberflächen-Thread).
+4. **Suche:** Sofortsuche im Ordner; Index über die ganze Platte (erster Lauf parallel, danach Änderungen über
+   fanotify bzw. inotify), Filter nach Typ, Größe, Datum; Inhaltssuche später.
+5. **Vorschau:** Leertaste wie Quick Look (Bilder, Text/Code, Markdown, PDF, Archive), Vorschaubilder nach
+   freedesktop-Standard.
+6. **Einbindung und Paket:** als Standard-Dateimanager eintragen (`inode/directory`), D-Bus
+   `org.freedesktop.FileManager1` („Im Ordner anzeigen“ aus Browsern), Einstellungen, `.deb`.
+
+Danach: Feinschliff, Ordnervergleich, Arbeitsbereiche und die Einbindung in die eigene Distro.

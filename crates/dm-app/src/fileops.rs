@@ -1,5 +1,6 @@
-//! Dateioperationen in der Oberfläche (Phase 2, Schritt 2.1): Neuer Ordner, leere Datei, Umbenennen,
-//! Papierkorb, endgültig löschen, Rückgängig. Die Arbeit macht die Warteschlange im Kern
+//! Dateioperationen in der Oberfläche (Phase 2): Neuer Ordner, leere Datei, Umbenennen, Papierkorb,
+//! endgültig löschen, Rückgängig (2.1); Zwischenablage, Kopieren und Verschieben (2.2, Fortschritt und
+//! Fragen in `transfers.rs`). Die Arbeit macht die Warteschlange im Kern
 //! (`dm_core::ops`, eigener Thread); hier nur Fragen, Hinweise und das Markieren danach.
 //! Rückgängig gilt für das ganze Programm (wie in Nautilus), nicht je Fenster.
 
@@ -20,8 +21,10 @@ type Done = Box<dyn FnOnce(Report)>;
 thread_local! {
     static QUEUE: OnceCell<Queue> = const { OnceCell::new() };
     static WAITING: RefCell<HashMap<JobId, Done>> = RefCell::new(HashMap::new());
-    static UNDO: RefCell<Vec<Undo>> = const { RefCell::new(Vec::new()) };
+    static UNDO: RefCell<Vec<(JobId, Undo)>> = const { RefCell::new(Vec::new()) };
     static UNDO_LISTENERS: RefCell<Vec<Box<dyn Fn()>>> = RefCell::new(Vec::new());
+    /// „… zum Kopieren gemerkt“: weicht dem nächsten Hinweis, statt ihn aufzuhalten
+    static CLIP_TOAST: RefCell<glib::WeakRef<adw::Toast>> = RefCell::new(glib::WeakRef::new());
 }
 
 /// Wo Fragen und Hinweise erscheinen.
@@ -33,16 +36,24 @@ pub struct Ctx {
 
 impl Ctx {
     fn toast(&self, text: &str) {
-        self.toasts.add_toast(adw::Toast::new(text));
+        self.add(adw::Toast::new(text));
+    }
+
+    fn add(&self, toast: adw::Toast) {
+        if let Some(t) = CLIP_TOAST.with(|c| c.borrow().upgrade()) {
+            t.dismiss();
+        }
+        self.toasts.add_toast(toast);
     }
 }
 
-fn with_queue<R>(f: impl FnOnce(&Queue) -> R) -> R {
+pub fn with_queue<R>(f: impl FnOnce(&Queue) -> R) -> R {
     QUEUE.with(|q| {
         let q = q.get_or_init(|| {
             let (tx, rx) = async_channel::unbounded();
             glib::spawn_future_local(async move {
                 while let Ok(update) = rx.recv().await {
+                    crate::transfers::on_update(&update);
                     if let Update::Finished { report, .. } = update {
                         let done = WAITING.with(|w| w.borrow_mut().remove(&report.id));
                         if let Some(done) = done {
@@ -58,7 +69,7 @@ fn with_queue<R>(f: impl FnOnce(&Queue) -> R) -> R {
 }
 
 /// Auftrag einreihen; `done` läuft im Hauptthread, wenn er fertig ist. Rückgängig wird hier gemerkt.
-fn run(job: Job, done: impl FnOnce(Report) + 'static) {
+fn run(job: Job, done: impl FnOnce(Report) + 'static) -> JobId {
     let remember = !matches!(job, Job::Undo(_));
     with_queue(|q| {
         let id = q.push(job);
@@ -67,14 +78,58 @@ fn run(job: Job, done: impl FnOnce(Report) + 'static) {
                 id,
                 Box::new(move |report: Report| {
                     if remember && let Some(u) = report.undo.clone() {
-                        UNDO.with(|s| s.borrow_mut().push(u));
+                        UNDO.with(|s| s.borrow_mut().push((report.id, u)));
                         undo_changed();
                     }
                     done(report);
                 }),
             )
         });
+        id
+    })
+}
+
+/// Läuft oder wartet noch ein Auftrag?
+pub fn busy() -> bool {
+    QUEUE.with(|q| q.get().is_some_and(Queue::busy))
+}
+
+/// Beim Beenden: Laufendes abbrechen, halb Kopiertes wegräumen lassen (höchstens 3 s warten).
+pub fn shutdown() {
+    QUEUE.with(|q| {
+        if let Some(q) = q.get() {
+            q.cancel_all(std::time::Duration::from_secs(3));
+        }
     });
+}
+
+/// Vor dem Schließen des letzten Fensters bzw. Strg+Q: laufen noch Übertragungen, erst fragen.
+/// `go` schließt bzw. beendet.
+pub fn confirm_quit(window: &impl IsA<gtk::Widget>, go: impl Fn() + 'static) {
+    if !busy() || test_env("DM_SCHNAPPSCHUSS").is_some() {
+        go();
+        return;
+    }
+    let d = adw::AlertDialog::new(
+        Some("Übertragungen laufen noch"),
+        Some("Beim Beenden werden sie abgebrochen. Was schon fertig übertragen ist, bleibt erhalten; eine halb kopierte Datei wird entfernt."),
+    );
+    d.add_response("cancel", "Weiterlaufen lassen");
+    d.add_response("quit", "Abbrechen und beenden");
+    d.set_response_appearance("quit", adw::ResponseAppearance::Destructive);
+    d.set_default_response(Some("cancel"));
+    d.set_close_response("cancel");
+    d.connect_response(None, move |_, resp| {
+        if resp == "quit" {
+            go();
+        }
+    });
+    d.present(Some(window));
+}
+
+/// Auftrag, dessen Rückgängig als nächstes dran wäre (für den Knopf in der Übertragungskarte).
+pub fn undo_top() -> Option<JobId> {
+    UNDO.with(|s| s.borrow().last().map(|(id, _)| *id))
 }
 
 pub fn can_undo() -> bool {
@@ -143,7 +198,7 @@ pub fn trash(ctx: &Ctx, pane: &Rc<Pane>) {
                 .button_label("Rückgängig")
                 .action_name("win.undo")
                 .build();
-            ctx2.toasts.add_toast(toast);
+            ctx2.add(toast);
         }
         show_errors(&ctx2, "Nicht alles kam in den Papierkorb", &r.errors);
         if !r.not_trashable.is_empty() {
@@ -200,7 +255,7 @@ fn confirm_delete(ctx: &Ctx, pane: &Rc<Pane>, sel: Vec<(gio::File, dm_core::Entr
 // ─── Rückgängig ─────────────────────────────────────────────────────────────
 
 pub fn undo(ctx: &Ctx, panes: Vec<Rc<Pane>>) {
-    let Some(u) = UNDO.with(|s| s.borrow_mut().pop()) else {
+    let Some((_, u)) = UNDO.with(|s| s.borrow_mut().pop()) else {
         ctx.toast("Nichts zum Rückgängigmachen");
         return;
     };
@@ -210,10 +265,14 @@ pub fn undo(ctx: &Ctx, panes: Vec<Rc<Pane>>) {
         Undo::Trash { uris, .. } => format!("{} Elemente aus dem Papierkorb zurückgeholt", uris.len()),
         Undo::Rename { .. } => "Umbenennen rückgängig gemacht".to_string(),
         Undo::Create { .. } => "Angelegtes in den Papierkorb verschoben".to_string(),
+        Undo::Copy { .. } => "Kopien in den Papierkorb verschoben".to_string(),
+        Undo::Move { .. } => "Verschobenes ist wieder am alten Ort".to_string(),
     };
+    let long = matches!(u, Undo::Move { .. });
     let ctx2 = ctx.clone();
-    run(Job::Undo(u), move |r| {
-        if r.errors.is_empty() {
+    let id = run(Job::Undo(u), move |r| {
+        let shown = crate::transfers::finish(r.id, r.errors.is_empty(), text.clone());
+        if r.errors.is_empty() && !shown {
             ctx2.toast(&text);
         }
         show_errors(&ctx2, "Rückgängig ging nicht ganz", &r.errors);
@@ -233,10 +292,193 @@ pub fn undo(ctx: &Ctx, panes: Vec<Rc<Pane>>) {
             pane.after_change();
         }
     });
+    // Zurückverschieben über Laufwerke hinweg kann dauern: dann mit Fortschritt
+    if long {
+        crate::transfers::register(id, "Rückgängig", "Verschieben".into());
+    }
+}
+
+// ─── Zwischenablage, Kopieren, Verschieben (2.2) ────────────────────────────
+
+/// Wie Nautilus: „copy“ oder „cut“, dann je Zeile eine URI. Damit klappt Einfügen in beide Richtungen.
+const GNOME_FILES: &str = "x-special/gnome-copied-files";
+const URI_LIST: &str = "text/uri-list";
+
+/// Strg+C bzw. Strg+X: Auswahl in die Zwischenablage (auch für andere Programme).
+pub fn to_clipboard(ctx: &Ctx, pane: &Rc<Pane>, cut: bool) {
+    let sel = pane.selected();
+    if sel.is_empty() {
+        return;
+    }
+    let uris = uris(&sel);
+    let gnome = format!("{}\n{}", if cut { "cut" } else { "copy" }, uris.join("\n"));
+    let list = format!("{}\r\n", uris.join("\r\n"));
+    let text = sel.iter().map(|(f, _)| f.parse_name().to_string()).collect::<Vec<_>>().join("\n");
+    let provider = gtk::gdk::ContentProvider::new_union(&[
+        gtk::gdk::ContentProvider::for_bytes(GNOME_FILES, &glib::Bytes::from_owned(gnome.into_bytes())),
+        gtk::gdk::ContentProvider::for_bytes(URI_LIST, &glib::Bytes::from_owned(list.into_bytes())),
+        gtk::gdk::ContentProvider::for_bytes("text/plain;charset=utf-8", &glib::Bytes::from_owned(text.into_bytes())),
+    ]);
+    if ctx.window.clipboard().set_content(Some(&provider)).is_err() {
+        ctx.toast("Zwischenablage nicht verfügbar");
+        return;
+    }
+    let entries: Vec<_> = sel.iter().map(|(_, e)| e.clone()).collect();
+    let verb = if cut { "zum Verschieben" } else { "zum Kopieren" };
+    let toast = adw::Toast::builder().title(format!("{} {verb} gemerkt – Einfügen mit Strg+V", what(&entries))).timeout(2).build();
+    ctx.add(toast.clone());
+    CLIP_TOAST.with(|c| c.borrow().set(Some(&toast)));
+}
+
+/// Liegen Dateien in der Zwischenablage (von hier oder einem anderen Dateimanager)?
+pub fn clipboard_has_files(clipboard: &gtk::gdk::Clipboard) -> bool {
+    let f = clipboard.formats();
+    f.contain_mime_type(GNOME_FILES) || f.contain_mime_type(URI_LIST) || f.contains_type(gtk::gdk::FileList::static_type())
+}
+
+/// Strg+V: aus der Zwischenablage in den Ordner des Bereichs.
+pub fn paste(ctx: &Ctx, pane: &Rc<Pane>) {
+    let clipboard = ctx.window.clipboard();
+    let (ctx, pane) = (ctx.clone(), pane.clone());
+    glib::spawn_future_local(async move {
+        let Some((cut, sources)) = read_clipboard(&clipboard).await else {
+            ctx.toast("In der Zwischenablage sind keine Dateien");
+            return;
+        };
+        let dest = pane.location();
+        start_transfer(&ctx, &pane, sources, &dest, cut);
+        // Nach dem Verschieben gibt es das Ausgeschnittene am alten Ort nicht mehr (wie Nautilus)
+        // (GTK meldet danach unter GNOME/Wayland mitunter „gdk_clipboard_write_async: mime_type != NULL“: die
+        // Zwischenablage-Verwaltung fragt das zurückgezogene Angebot noch einmal ab; harmlos)
+        if cut && clipboard.is_local() {
+            let _ = clipboard.set_content(None::<&gtk::gdk::ContentProvider>);
+        }
+    });
+}
+
+async fn read_clipboard(clipboard: &gtk::gdk::Clipboard) -> Option<(bool, Vec<String>)> {
+    let formats = clipboard.formats();
+    for mime in [GNOME_FILES, URI_LIST] {
+        if !formats.contain_mime_type(mime) {
+            continue;
+        }
+        let (stream, _) = clipboard.read_future(&[mime], glib::Priority::DEFAULT).await.ok()?;
+        let out = gio::MemoryOutputStream::new_resizable();
+        out.splice_future(
+            &stream,
+            gio::OutputStreamSpliceFlags::CLOSE_SOURCE | gio::OutputStreamSpliceFlags::CLOSE_TARGET,
+            glib::Priority::DEFAULT,
+        )
+        .await
+        .ok()?;
+        let text = String::from_utf8_lossy(&out.steal_as_bytes()).into_owned();
+        let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));
+        let cut = if mime == GNOME_FILES {
+            match lines.next() {
+                Some("cut") => true,
+                Some("copy") => false,
+                _ => return None,
+            }
+        } else {
+            false
+        };
+        let uris: Vec<String> = lines.map(str::to_string).collect();
+        return (!uris.is_empty()).then_some((cut, uris));
+    }
+    // Andere GTK4-Programme bieten mitunter nur eine Dateiliste an
+    let value = clipboard.read_value_future(gtk::gdk::FileList::static_type(), glib::Priority::DEFAULT).await.ok()?;
+    let list = value.get::<gtk::gdk::FileList>().ok()?;
+    let uris: Vec<String> = list.files().iter().map(|f| f.uri().to_string()).collect();
+    (!uris.is_empty()).then_some((false, uris))
+}
+
+/// Umschalt+F5 / Umschalt+F6: Auswahl in den anderen Bereich kopieren bzw. verschieben.
+pub fn to_other(ctx: &Ctx, from: &Rc<Pane>, to: &Rc<Pane>, moving: bool) {
+    let sel = pane_uris(from);
+    if !sel.is_empty() {
+        start_transfer(ctx, to, sel, &to.location(), moving);
+    }
+}
+
+fn pane_uris(pane: &Pane) -> Vec<String> {
+    uris(&pane.selected())
+}
+
+/// Ziel für Anzeigen: „Fotos“, bei der Wurzel der ganze Pfad.
+fn place(dest: &gio::File) -> String {
+    dest.basename()
+        .map(|b| b.to_string_lossy().into_owned())
+        .filter(|b| b != "/")
+        .unwrap_or_else(|| dest.parse_name().to_string())
+}
+
+fn what_uris(uris: &[String]) -> String {
+    match uris {
+        [one] => format!("„{}“", ops_label(one)),
+        many => format!("{} Elemente", many.len()),
+    }
+}
+
+fn ops_label(uri: &str) -> String {
+    let f = gio::File::for_uri(uri);
+    f.basename().map(|b| b.to_string_lossy().into_owned()).unwrap_or_else(|| f.parse_name().to_string())
+}
+
+/// Kopieren oder Verschieben starten; Fortschritt und Fragen in der Übertragungskarte. `target` ist der
+/// Bereich, in dem das Ergebnis danach markiert wird (wenn er dann noch dort steht).
+fn start_transfer(ctx: &Ctx, target: &Rc<Pane>, sources: Vec<String>, dest: &gio::File, moving: bool) {
+    let verb = if moving { "Verschieben" } else { "Kopieren" };
+    let title = format!("{} → {}", what_uris(&sources), place(dest));
+    let what = what_uris(&sources);
+    let job = if moving {
+        Job::Move { sources, dest: dest.uri().to_string() }
+    } else {
+        Job::Copy { sources, dest: dest.uri().to_string() }
+    };
+    let (ctx2, pane, dest2) = (ctx.clone(), target.clone(), dest.clone());
+    let id = run(job, move |r| {
+        let done_verb = if moving { "verschoben" } else { "kopiert" };
+        let mut text = if r.cancelled {
+            format!("{verb} abgebrochen")
+        } else if r.done.is_empty() && r.skipped > 0 {
+            "Nichts übertragen, alles übersprungen".to_string()
+        } else {
+            format!("{what} {done_verb}")
+        };
+        if r.skipped > 0 && !r.done.is_empty() {
+            text.push_str(&format!(", {} übersprungen", r.skipped));
+        }
+        let ok = r.errors.is_empty() && !r.cancelled;
+        let shown = crate::transfers::finish(r.id, ok, text.clone());
+        if !shown && (!r.done.is_empty() || r.cancelled) {
+            let toast = adw::Toast::new(&text);
+            if r.undo.is_some() {
+                toast.set_button_label(Some("Rückgängig"));
+                toast.set_action_name(Some("win.undo"));
+            }
+            ctx2.add(toast);
+        }
+        show_errors(&ctx2, &format!("Beim {verb} ging nicht alles"), &r.errors);
+        // Eingefügtes markieren, wenn der Bereich noch dort steht
+        if pane.location().equal(&dest2) {
+            let names: Vec<OsString> = r
+                .results
+                .iter()
+                .map(|u| gio::File::for_uri(u))
+                .filter(|f| f.parent().is_some_and(|p| p.equal(&dest2)))
+                .filter_map(|f| f.basename().map(|b| b.into_os_string()))
+                .collect();
+            if !names.is_empty() {
+                pane.select_names(names);
+            }
+        }
+        pane.after_change();
+    });
+    crate::transfers::register(id, verb, title);
 }
 
 /// Nur im Prüfmodus (`DM_SCHNAPPSCHUSS`): Eingaben, die sonst Tastatur oder Maus bräuchten.
-fn test_env(name: &str) -> Option<String> {
+pub fn test_env(name: &str) -> Option<String> {
     std::env::var_os("DM_SCHNAPPSCHUSS")?;
     std::env::var(name).ok()
 }

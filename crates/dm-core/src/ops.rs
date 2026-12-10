@@ -3,7 +3,8 @@
 //! Dateien werden als URI übergeben (`gio::File` ist an keinen Thread gebunden, aber URIs sind schlicht).
 //!
 //! Schritt 2.1: Papierkorb, endgültig löschen, umbenennen, Ordner und leere Datei anlegen, Rückgängig.
-//! Kopieren und Verschieben folgen in 2.2 in derselben Warteschlange.
+//! Schritt 2.2: Kopieren und Verschieben (`transfer.rs`) mit Fortschritt in Bytes, Pause, Abbruch und
+//! Konfliktfrage.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -22,6 +23,10 @@ pub enum Job {
     Rename { uri: String, name: String },
     CreateFolder { parent: String, name: String },
     CreateFile { parent: String, name: String },
+    /// In den Ordner `dest` kopieren
+    Copy { sources: Vec<String>, dest: String },
+    /// In den Ordner `dest` verschieben
+    Move { sources: Vec<String>, dest: String },
     Undo(Undo),
 }
 
@@ -35,6 +40,10 @@ pub enum Undo {
     Rename { uri: String, name: String },
     /// Angelegtes wieder entfernen (in den Papierkorb, nicht endgültig).
     Create { uri: String },
+    /// Kopien wieder entfernen (in den Papierkorb). Ersetzte Dateien im Ziel kommen nicht zurück.
+    Copy { uris: Vec<String> },
+    /// Verschobenes zurück: (alter Ort, neuer Ort)
+    Move { pairs: Vec<(String, String)> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +53,8 @@ pub enum JobKind {
     Rename,
     CreateFolder,
     CreateFile,
+    Copy,
+    Move,
     Undo,
 }
 
@@ -55,6 +66,8 @@ impl Job {
             Job::Rename { .. } => JobKind::Rename,
             Job::CreateFolder { .. } => JobKind::CreateFolder,
             Job::CreateFile { .. } => JobKind::CreateFile,
+            Job::Copy { .. } => JobKind::Copy,
+            Job::Move { .. } => JobKind::Move,
             Job::Undo(_) => JobKind::Undo,
         }
     }
@@ -74,20 +87,81 @@ pub struct Report {
     pub not_trashable: Vec<String>,
     pub undo: Option<Undo>,
     pub cancelled: bool,
+    /// Übersprungen (Konflikt „Überspringen“)
+    pub skipped: usize,
+    /// Kopierte bzw. verschobene Bytes
+    pub bytes: u64,
 }
 
 #[derive(Debug)]
 pub enum Update {
     Started { id: JobId, kind: JobKind },
-    /// Fortschritt in Einträgen (für lange Aufträge; Bytes kommen mit Kopieren in 2.2)
-    Progress { id: JobId, done: u64, total: u64, current: String },
+    /// Fortschritt. `bytes_total` ist 0, wenn nur Einträge gezählt werden (Papierkorb, Verschieben auf
+    /// demselben Laufwerk).
+    Progress(Progress),
+    /// Im Ziel gibt es den Namen schon; der Auftrag wartet auf die Antwort über `reply`.
+    Conflict { id: JobId, conflict: Conflict, reply: mpsc::Sender<Resolution> },
     Finished { kind: JobKind, report: Report },
 }
 
-/// Abbruch eines laufenden oder wartenden Auftrags.
 #[derive(Clone, Debug, Default)]
-struct Control {
-    cancel: Arc<AtomicBool>,
+pub struct Progress {
+    pub id: JobId,
+    pub items_done: u64,
+    pub items_total: u64,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    /// Name des Eintrags, an dem gerade gearbeitet wird
+    pub current: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Conflict {
+    pub name: String,
+    pub source: Stat,
+    pub target: Stat,
+    /// Geschätzte Zahl der Konflikte in diesem Auftrag (für „Für alle N Konflikte“)
+    pub count: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stat {
+    pub size: u64,
+    /// Unix-Sekunden
+    pub mtime: i64,
+    pub dir: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConflictAction {
+    Replace,
+    KeepBoth,
+    Skip,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resolution {
+    pub action: ConflictAction,
+    /// Für alle weiteren Konflikte dieses Auftrags
+    pub all: bool,
+}
+
+/// Abbruch und Pause eines Auftrags; `all_paused` gilt für die ganze Warteschlange („Alle pausieren“).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Control {
+    pub(crate) cancel: Arc<AtomicBool>,
+    pub(crate) pause: Arc<AtomicBool>,
+    pub(crate) all_paused: Arc<AtomicBool>,
+}
+
+impl Control {
+    pub(crate) fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn paused(&self) -> bool {
+        self.pause.load(Ordering::Relaxed) || self.all_paused.load(Ordering::Relaxed)
+    }
 }
 
 /// Die Warteschlange. Ein Auftrag nach dem anderen (wie im Entwurf: „wartet, startet nach der Übertragung
@@ -96,6 +170,7 @@ pub struct Queue {
     tx: mpsc::Sender<(JobId, Job, Control)>,
     next: AtomicU64,
     controls: Arc<Mutex<HashMap<JobId, Control>>>,
+    all_paused: Arc<AtomicBool>,
 }
 
 impl Queue {
@@ -116,20 +191,52 @@ impl Queue {
                 }
             })
             .expect("Thread für Dateiaufträge");
-        Self { tx, next: AtomicU64::new(1), controls }
+        Self { tx, next: AtomicU64::new(1), controls, all_paused: Arc::default() }
     }
 
     pub fn push(&self, job: Job) -> JobId {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let control = Control::default();
+        let control = Control { all_paused: self.all_paused.clone(), ..Control::default() };
         self.controls.lock().expect("Sperre").insert(id, control.clone());
         let _ = self.tx.send((id, job, control));
         id
     }
 
+    /// Abbrechen; ein wartender Auftrag beginnt dann gar nicht erst, ein laufender hört sofort auf (eine
+    /// halb kopierte Datei wird entfernt, Fertiges bleibt).
     pub fn cancel(&self, id: JobId) {
         if let Some(c) = self.controls.lock().expect("Sperre").get(&id) {
             c.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub fn pause(&self, id: JobId, on: bool) {
+        if let Some(c) = self.controls.lock().expect("Sperre").get(&id) {
+            c.pause.store(on, Ordering::Relaxed);
+        }
+    }
+
+    pub fn pause_all(&self, on: bool) {
+        self.all_paused.store(on, Ordering::Relaxed);
+    }
+
+    pub fn all_paused(&self) -> bool {
+        self.all_paused.load(Ordering::Relaxed)
+    }
+
+    /// Ist noch ein Auftrag offen (laufend oder wartend)?
+    pub fn busy(&self) -> bool {
+        !self.controls.lock().expect("Sperre").is_empty()
+    }
+
+    /// Beim Beenden: alles abbrechen und höchstens `wait` darauf warten, dass halb Kopiertes entfernt ist.
+    pub fn cancel_all(&self, wait: std::time::Duration) {
+        for c in self.controls.lock().expect("Sperre").values() {
+            c.cancel.store(true, Ordering::Relaxed);
+        }
+        let until = std::time::Instant::now() + wait;
+        while self.busy() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
 }
@@ -142,22 +249,29 @@ pub fn run_now(job: Job) -> Report {
 
 fn run(id: JobId, job: Job, control: &Control, updates: &async_channel::Sender<Update>) -> Report {
     let mut r = Report { id, ..Report::default() };
+    // Vor dem Start abgebrochen (wartete noch in der Schlange)
+    if control.cancelled() {
+        r.cancelled = true;
+        return r;
+    }
     match job {
         Job::Trash(uris) => trash(id, &uris, control, updates, &mut r),
         Job::Delete(uris) => delete(id, &uris, control, updates, &mut r),
         Job::Rename { uri, name } => rename(&uri, &name, &mut r),
         Job::CreateFolder { parent, name } => create(&parent, &name, true, &mut r),
         Job::CreateFile { parent, name } => create(&parent, &name, false, &mut r),
-        Job::Undo(u) => undo(u, &mut r),
+        Job::Copy { sources, dest } => crate::transfer::run(id, false, &sources, &dest, control, updates, &mut r),
+        Job::Move { sources, dest } => crate::transfer::run(id, true, &sources, &dest, control, updates, &mut r),
+        Job::Undo(u) => undo(id, u, control, updates, &mut r),
     }
     r
 }
 
-fn file(uri: &str) -> gio::File {
+pub(crate) fn file(uri: &str) -> gio::File {
     gio::File::for_uri(uri)
 }
 
-fn label(f: &gio::File) -> String {
+pub(crate) fn label(f: &gio::File) -> String {
     f.basename().map(|b| b.to_string_lossy().into_owned()).unwrap_or_else(|| f.uri().to_string())
 }
 
@@ -175,7 +289,13 @@ fn trash(id: JobId, uris: &[String], control: &Control, updates: &async_channel:
             break;
         }
         let f = file(uri);
-        let _ = updates.send_blocking(Update::Progress { id, done: i as u64, total, current: label(&f) });
+        let _ = updates.send_blocking(Update::Progress(Progress {
+            id,
+            items_done: i as u64,
+            items_total: total,
+            current: label(&f),
+            ..Progress::default()
+        }));
         match f.trash(None::<&gio::Cancellable>) {
             Ok(()) => r.done.push(uri.clone()),
             Err(e) if e.matches(gio::IOErrorEnum::NotSupported) => r.not_trashable.push(uri.clone()),
@@ -191,7 +311,13 @@ fn delete(id: JobId, uris: &[String], control: &Control, updates: &async_channel
     let total = uris.len() as u64;
     for (i, uri) in uris.iter().enumerate() {
         let f = file(uri);
-        let _ = updates.send_blocking(Update::Progress { id, done: i as u64, total, current: label(&f) });
+        let _ = updates.send_blocking(Update::Progress(Progress {
+            id,
+            items_done: i as u64,
+            items_total: total,
+            current: label(&f),
+            ..Progress::default()
+        }));
         match delete_tree(&f, control) {
             Ok(()) => r.done.push(uri.clone()),
             Err(e) if e.matches(gio::IOErrorEnum::Cancelled) => {
@@ -204,7 +330,7 @@ fn delete(id: JobId, uris: &[String], control: &Control, updates: &async_channel
 }
 
 /// Ordner samt Inhalt löschen; Verknüpfungen werden nicht verfolgt (nur die Verknüpfung selbst geht).
-fn delete_tree(f: &gio::File, control: &Control) -> Result<(), glib::Error> {
+pub(crate) fn delete_tree(f: &gio::File, control: &Control) -> Result<(), glib::Error> {
     if control.cancel.load(Ordering::Relaxed) {
         return Err(glib::Error::new(gio::IOErrorEnum::Cancelled, "abgebrochen"));
     }
@@ -290,8 +416,18 @@ fn create(parent: &str, name: &str, folder: bool, r: &mut Report) {
     }
 }
 
-fn undo(u: Undo, r: &mut Report) {
+fn undo(id: JobId, u: Undo, control: &Control, updates: &async_channel::Sender<Update>, r: &mut Report) {
     match u {
+        Undo::Copy { uris } => {
+            for uri in uris {
+                let f = file(&uri);
+                match f.trash(None::<&gio::Cancellable>) {
+                    Ok(()) => r.done.push(uri),
+                    Err(e) => r.errors.push(format!("{}: {}", label(&f), e.message())),
+                }
+            }
+        }
+        Undo::Move { pairs } => crate::transfer::move_back(id, &pairs, control, updates, r),
         Undo::Rename { uri, name } => rename(&uri, &name, r),
         Undo::Create { uri } => {
             let f = file(&uri);

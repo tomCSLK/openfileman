@@ -6,6 +6,7 @@ pub mod entry;
 pub mod listing;
 pub mod ops;
 pub mod sort;
+pub mod transfer;
 pub mod tree;
 
 pub use category::{Category, KindFilter};

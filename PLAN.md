@@ -298,6 +298,36 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Entf wirkt auch, wenn der Fokus im Ordnerbaum steht (auf die Auswahl der Liste).
    - 2.2 **Kopieren und Verschieben:** Zwischenablage (Strg+X/C/V, auch mit anderen Programmen), Fortschritt,
      Pause, Abbruch, Konfliktfrage, Übertragungsfenster und Knopf in der Statuszeile.
+     **Umgesetzt 2026-12-10, Test durch den Nutzer offen.** Kern (`dm-core/src/transfer.rs`): Aufträge „Kopieren“
+     und „Verschieben“ in der Warteschlange; vorher wird gezählt (Einträge, Bytes, Konflikte; in vorhandene Ordner
+     wird zusammengeführt und tiefer verglichen). Konflikt: Frage an die Oberfläche mit Ersetzen, Beide behalten
+     („Name (2).ext“), Überspringen, auf Wunsch für alle Konflikte des Auftrags. Lokale Dateien werden in Stücken
+     von 32 MB kopiert (Kopie im Kernel über `copy_file_range`), damit Fortschritt, Pause und Abbruch sofort
+     greifen; sonst `g_file_copy` (Netz). Zeiten und Rechte werden übernommen, Verknüpfungen als Verknüpfung
+     kopiert. Beim Ersetzen wird erst in eine Teildatei geschrieben und am Ende umbenannt: Bricht die Kopie ab,
+     bleibt die alte Datei. Eine halb kopierte Datei wird bei Abbruch entfernt, auch beim Beenden des Programms.
+     Verschieben auf demselben Laufwerk ist ein Umbenennen, über Laufwerke hinweg Kopieren und danach Löschen
+     (nur, wenn alles angekommen ist). Ein Ordner lässt sich nicht in sich selbst kopieren; Kopieren in denselben
+     Ordner legt „Name (2)“ an. Rückgängig: Kopien in den Papierkorb, Verschobenes zurück. 8 neue Tests (u. a.
+     Konflikte, Zusammenführen, Abbruch während Pause, abgebrochenes Ersetzen, große Datei in Stücken).
+     Oberfläche: Strg+C, Strg+X, Strg+V und die Knöpfe der Befehlsleiste; das Format ist das von Nautilus
+     (`x-special/gnome-copied-files`, dazu `text/uri-list` und Text), Einfügen geht also in beide Richtungen
+     (geprüft mit `wl-paste`/`wl-copy`); nach dem Einfügen von Ausgeschnittenem wird die Zwischenablage geleert.
+     Umschalt+F5/F6 kopieren bzw. verschieben in den anderen Bereich der geteilten Ansicht (Tastenhinweise in der
+     Statuszeile wie im Entwurf). Übertragungen (`transfers.rs`) nach Entwurf: Knopf ganz rechts in der
+     Statuszeile („Übertragungen: 1 aktiv · 42 %“, „· 1 Frage“ orange, danach 10 s „fertig“), darüber die Karte
+     (440 px) mit „Alle pausieren“, je Auftrag Titel, Pause, Abbruch, Balken und „1,8 GB von 3,1 GB · 3,1 GB/s ·
+     noch etwa 1 Sek.“, Wartende mit „wartet, startet nach der Übertragung darüber“, Konfliktkarte mit Neu/Im
+     Ziel, und erledigte Aufträge mit „Rückgängig (Strg+Z)“. Bei einer Frage öffnet sich die Karte von selbst.
+     Kurze Aufträge (unter 0,5 s) erscheinen nicht in der Karte, nur als Hinweis mit „Rückgängig“; danach ist das
+     Eingefügte markiert. Schließt man das letzte Fenster oder beendet (Strg+Q), während noch übertragen wird,
+     kommt eine Rückfrage. Prüfhilfe: `DM_KONFLIKT=ersetzen|beide|ueberspringen[,alle]`.
+     Abweichungen und Ergänzungen: Rückfrage beim Beenden ist nicht im Entwurf; Umschalt+F5/F6 waren für 2.6
+     geplant, sind aber schon da (der Vergleich selbst bleibt in 2.6); das Ziel im Titel ist nur der Ordnername
+     („→ gross“), der Entwurf zeigt einen Pfad („→ NAS/Fotos/Sommerfest 2026“); beim Zusammenführen in einen
+     vorhandenen Ordner gibt es kein Rückgängig (der Ordner war schon da). GTK meldet nach dem Einfügen von
+     Ausgeschnittenem im Terminal eine harmlose Warnung (`gdk_clipboard_write_async`), weil GNOME das geleerte
+     Angebot noch einmal abfragt.
    - 2.3 **Ziehen und Ablegen** (in der Liste, zwischen Bereichen, Seitenleiste, andere Programme).
    - 2.4 **Kontextmenü** mit Schnellleiste, „Öffnen mit“, „In neuem Tab öffnen“, „Im Terminal öffnen“, „Pfad
      kopieren“, „In anderen Bereich kopieren“, Komprimieren.

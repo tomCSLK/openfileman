@@ -15,6 +15,7 @@ mod shortcuts;
 mod sidebar;
 mod split;
 mod tabs;
+mod transfers;
 mod window;
 
 use adw::prelude::*;
@@ -34,12 +35,22 @@ fn main() -> glib::ExitCode {
         // Strg+Q: alle Fenster schließen
         let quit = gio::SimpleAction::new("quit", None);
         let a = app.clone();
-        quit.connect_activate(move |_, _| a.quit());
+        quit.connect_activate(move |_, _| {
+            let a2 = a.clone();
+            match a.active_window() {
+                Some(w) => fileops::confirm_quit(&w, move || a2.quit()),
+                None => a.quit(),
+            }
+        });
         app.add_action(&quit);
     });
     app.connect_activate(|app| window::open(app, &[]));
     // Gesammelte Änderungen an den Einstellungen nicht verlieren
-    app.connect_shutdown(|_| settings::flush());
+    // und keine halb kopierten Dateien liegen lassen
+    app.connect_shutdown(|_| {
+        settings::flush();
+        fileops::shutdown();
+    });
     // Mehrere Angaben: ein Fenster mit je einem Tab
     app.connect_open(|app, files, _| window::open(app, files));
     for (action, keys) in [
@@ -70,6 +81,11 @@ fn main() -> glib::ExitCode {
         ("win.trash", &["Delete", "KP_Delete"]),
         ("win.delete", &["<Shift>Delete", "<Shift>KP_Delete"]),
         ("win.undo", &["<Control>z"]),
+        ("win.copy", &["<Control>c"]),
+        ("win.cut", &["<Control>x"]),
+        ("win.paste", &["<Control>v"]),
+        ("win.copy-to-other", &["<Shift>F5"]),
+        ("win.move-to-other", &["<Shift>F6"]),
     ] {
         app.set_accels_for_action(action, keys);
     }

@@ -417,3 +417,27 @@ gridview.dm-grid > child:selected {
 /* Kürzel-Übersicht (1.10): kompakte Zeilen, alles auf einen Blick */
 .dm-shortcuts .boxed-list > row { min-height: 0; }
 .dm-shortcuts .boxed-list > row > box.header { min-height: 0; padding-top: 1px; padding-bottom: 1px; }
+
+/* Übertragungen (2.2), Entwurf „Kontextmenü, Übertragungen“ */
+.dm-statusbar .dm-transfers-button > button {
+  min-height: 22px; padding: 0 10px; border-radius: 12px;
+  background-color: alpha(@accent_bg_color, 0.14); color: @accent_color; font-weight: 600;
+  box-shadow: inset 0 0 0 1px @accent_bg_color;
+}
+.dm-statusbar .dm-transfers-button.question > button {
+  background-color: alpha(@warning_bg_color, 0.18); color: @warning_color; box-shadow: inset 0 0 0 1px @warning_bg_color;
+}
+popover.dm-transfers > contents { padding: 0; }
+.dm-transfers-head { padding: 12px 14px; border-bottom: 1px solid alpha(currentColor, 0.12); }
+.dm-transfers-empty { padding: 16px; }
+.dm-transfer { padding: 12px 14px; border-bottom: 1px solid alpha(currentColor, 0.12); }
+.dm-transfer:last-child { border-bottom: none; }
+.dm-transfer.done { padding: 10px 14px; }
+.dm-transfer .success { color: @success_color; }
+.dm-transfer .warning { color: @warning_color; }
+button.dm-small { min-height: 26px; min-width: 26px; padding: 0 8px; }
+button.dm-link { color: @accent_color; font-weight: 600; }
+progressbar.dm-transfer-bar > trough { min-height: 6px; border-radius: 3px; }
+progressbar.dm-transfer-bar > trough > progress { min-height: 6px; border-radius: 3px; }
+.dm-conflict { margin: 4px -14px -12px -14px; padding: 12px 14px; background-color: alpha(@warning_bg_color, 0.12); }
+.dm-conflict-title { font-weight: 600; color: @warning_color; }

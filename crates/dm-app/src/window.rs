@@ -52,6 +52,10 @@ struct Win {
     filter_label: gtk::Label,
     /// „Neu ▾“ in der Befehlsleiste (Anker für das Namensfeld beim Anlegen)
     new_btn: gtk::MenuButton,
+    /// Knopf „Übertragungen“ in der Statuszeile samt Karte (2.2)
+    transfers: Rc<crate::transfers::Panel>,
+    /// Liegen Dateien in der Zwischenablage? (für „Einfügen“)
+    clip_files: Cell<bool>,
     /// Fenster und Hinweisfläche für Dateioperationen
     ops: crate::fileops::Ctx,
     /// Was Kopfleiste und Suchfeld zuletzt zeigten: Bereich und Ort
@@ -149,10 +153,15 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     spacer.set_hexpand(true);
     statusbar.append(&spacer);
     statusbar.append(&timing);
-    // Tastenhinweise der geteilten Ansicht wie im Entwurf (Kopieren/Verschieben nach drüben folgt in Phase 2)
+    // Tastenhinweise der geteilten Ansicht wie im Entwurf
     let keys = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     keys.set_visible(false);
-    for (key, text) in [("Tab", "anderer Bereich"), ("F3", "geteilt an/aus")] {
+    for (key, text) in [
+        ("Tab", "anderer Bereich"),
+        ("F3", "geteilt an/aus"),
+        ("Umschalt+F5", "nach drüben kopieren"),
+        ("Umschalt+F6", "nach drüben verschieben"),
+    ] {
         let b = gtk::Box::new(gtk::Orientation::Horizontal, 5);
         let k = gtk::Label::new(Some(key));
         k.add_css_class("dm-kbd");
@@ -221,6 +230,9 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     window.connect_maximized_notify(|w| crate::settings::update(|s| s.maximized = w.is_maximized()));
 
     let ops_toasts = toasts.clone();
+    // Übertragungen ganz rechts in der Statuszeile (Entwurf)
+    let transfers = crate::transfers::Panel::new(&window);
+    statusbar.append(&transfers.button);
     let win = Rc::new(Win {
         window: window.clone(),
         toasts,
@@ -247,6 +259,8 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
         timing,
         filter_label,
         new_btn,
+        transfers,
+        clip_files: Cell::new(crate::fileops::clipboard_has_files(&window.clipboard())),
         ops: crate::fileops::Ctx { window: window.clone(), toasts: ops_toasts },
         shown: RefCell::new(None),
     });
@@ -254,6 +268,27 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     let w = Rc::downgrade(&win);
     window.connect_focus_widget_notify(move |_| {
         if let Some(w) = w.upgrade() {
+            w.update_file_actions();
+        }
+    });
+    // Letztes Fenster schließen, während noch kopiert wird: erst fragen
+    let confirmed = Rc::new(Cell::new(false));
+    window.connect_close_request(move |w| {
+        let last = w.application().is_none_or(|a| a.windows().len() <= 1);
+        if confirmed.get() || !last || !crate::fileops::busy() {
+            return glib::Propagation::Proceed;
+        }
+        let (w2, c2) = (w.clone(), confirmed.clone());
+        crate::fileops::confirm_quit(w, move || {
+            c2.set(true);
+            w2.close();
+        });
+        glib::Propagation::Stop
+    });
+    let w = Rc::downgrade(&win);
+    window.clipboard().connect_changed(move |c| {
+        if let Some(w) = w.upgrade() {
+            w.clip_files.set(crate::fileops::clipboard_has_files(c));
             w.update_file_actions();
         }
     });
@@ -676,6 +711,23 @@ impl Win {
         // Im Papierkorb heißt Löschen „endgültig“; „Zuletzt verwendet“ zeigt nur Verweise
         enable("delete", !typing && n > 0 && (!virt || pane.is_trash()));
         enable("undo", !typing && crate::fileops::can_undo());
+        // Zwischenablage (2.2); im Papierkorb und in „Zuletzt verwendet“ wird nichts eingefügt
+        enable("copy", !typing && n > 0 && !pane.is_trash());
+        enable("cut", !typing && n > 0 && !virt);
+        enable("paste", !typing && !virt && self.clip_files.get());
+        let other = self.other_pane().is_some_and(|o| !o.is_virtual());
+        enable("copy-to-other", !typing && n > 0 && other && !pane.is_trash());
+        enable("move-to-other", !typing && n > 0 && other && !virt);
+    }
+
+    /// Der nicht aktive Bereich, wenn geteilt.
+    fn other_pane(&self) -> Option<Rc<Pane>> {
+        let tab = self.tab();
+        if !tab.is_split() {
+            return None;
+        }
+        let active = tab.active_index();
+        tab.panels().into_iter().enumerate().find(|(i, _)| *i != active).map(|(_, p)| p.pane.clone())
     }
 
     fn all_panes(&self) -> Vec<Rc<Pane>> {
@@ -768,11 +820,10 @@ fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton) {
     bar.append(&new_btn);
     bar.append(&separator());
 
-    // Ohne Aktion: Zwischenablage kommt mit Schritt 2.2
     for (icon, tip, action) in [
-        ("edit-cut-symbolic", "Ausschneiden (Strg+X) – ab Schritt 2.2", None),
-        ("edit-copy-symbolic", "Kopieren (Strg+C) – ab Schritt 2.2", None),
-        ("edit-paste-symbolic", "Einfügen (Strg+V) – ab Schritt 2.2", None),
+        ("edit-cut-symbolic", "Ausschneiden (Strg+X)", Some("win.cut")),
+        ("edit-copy-symbolic", "Kopieren (Strg+C)", Some("win.copy")),
+        ("edit-paste-symbolic", "Einfügen (Strg+V)", Some("win.paste")),
         ("document-edit-symbolic", "Umbenennen (F2)", Some("win.rename")),
         ("user-trash-symbolic", "In den Papierkorb (Entf)", Some("win.trash")),
     ] {
@@ -1008,6 +1059,26 @@ fn add_actions(win: &Rc<Win>) {
     add("trash", |w| crate::fileops::trash(&w.ops, &w.pane()));
     add("delete", |w| crate::fileops::delete(&w.ops, &w.pane()));
     add("undo", |w| crate::fileops::undo(&w.ops, w.all_panes()));
+    // Übertragungskarte öffnen (wenn der Knopf zu sehen ist)
+    add("transfers", |w| {
+        if w.transfers.button.is_visible() {
+            w.transfers.button.popup();
+        }
+    });
+    // Zwischenablage und „nach drüben“ (2.2)
+    add("copy", |w| crate::fileops::to_clipboard(&w.ops, &w.pane(), false));
+    add("cut", |w| crate::fileops::to_clipboard(&w.ops, &w.pane(), true));
+    add("paste", |w| crate::fileops::paste(&w.ops, &w.pane()));
+    add("copy-to-other", |w| {
+        if let Some(o) = w.other_pane() {
+            crate::fileops::to_other(&w.ops, &w.pane(), &o, false);
+        }
+    });
+    add("move-to-other", |w| {
+        if let Some(o) = w.other_pane() {
+            crate::fileops::to_other(&w.ops, &w.pane(), &o, true);
+        }
+    });
 }
 
 fn find_popover(w: &gtk::Widget) -> Option<gtk::Popover> {

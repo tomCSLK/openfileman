@@ -37,6 +37,8 @@ const LEFT: &[Group] = &[
         &[
             ("Strg+Umschalt+N", "Neuer Ordner"),
             ("F2", "Umbenennen"),
+            ("Strg+C / Strg+X", "Kopieren / Ausschneiden"),
+            ("Strg+V", "Einfügen"),
             ("Entf", "In den Papierkorb"),
             ("Umschalt+Entf", "Endgültig löschen"),
             ("Strg+Z", "Rückgängig"),
@@ -56,7 +58,15 @@ const RIGHT: &[Group] = &[
             ("Mittelklick", "Ordner in neuem Tab"),
         ],
     ),
-    ("Geteilte Ansicht", &[("F3", "Geteilt an/aus"), ("Tab", "Anderer Bereich")]),
+    (
+        "Geteilte Ansicht",
+        &[
+            ("F3", "Geteilt an/aus"),
+            ("Tab", "Anderer Bereich"),
+            ("Umschalt+F5", "Nach drüben kopieren"),
+            ("Umschalt+F6", "Nach drüben verschieben"),
+        ],
+    ),
     ("Auswahl", &[("Strg+A", "Alles auswählen"), ("Umschalt+↑ / Umschalt+↓", "Auswahl erweitern")]),
     (
         "Fenster",

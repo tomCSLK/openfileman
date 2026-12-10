@@ -269,6 +269,40 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
    (auch mehrere Dateien), Zwischenablage, Ziehen und Ablegen, Kontextmenü mit Schnellleiste, „Öffnen mit“,
    „Im Terminal öffnen“, „Pfad kopieren“, Komprimieren, Eigenschaften, Rechte; dazu der **Ordnervergleich** aus dem
    Entwurf „Geteilte Ansicht“ (Vergleichsleiste, Abzeichen, Unterschiede kopieren, Umschalt+F5/F6).
+   Schritte (Nutzer: „go für Phase 2“, 2026-12-10; je Schritt Bericht und Abgleich, dann weiter):
+   - 2.1 **Grundlage und einfache Operationen:** Auftrags-Warteschlange im Kern (`dm-core/src/ops.rs`, eigener
+     Thread, GIO, damit später auch SMB/SFTP), mit Tests. Neuer Ordner und leere Datei (Strg+Umschalt+N, Menü
+     „Neu“), Umbenennen einer Datei (F2), Papierkorb (Entf) mit Hinweis „… in den Papierkorb verschoben –
+     Rückgängig“, endgültig löschen (Umschalt+Entf, mit Rückfrage), Rückgängig (Strg+Z).
+     **Umgesetzt 2026-12-10, Test durch den Nutzer offen.** Kern: `ops::Queue` führt Aufträge nacheinander in
+     einem eigenen Thread aus (GIO, URIs), meldet Beginn, Fortschritt und Ergebnis samt Rückgängig-Angabe;
+     Abbruch vorbereitet. Papierkorb über `g_file_trash`; Rückgängig sucht im Papierkorb den jüngsten Eintrag mit
+     dem alten Pfad (seit dem Löschen) und schiebt ihn zurück. Endgültig löschen rekursiv, ohne Verknüpfungen zu
+     verfolgen. Umbenennen prüft selbst, ob es den Namen schon gibt (lokal würde sonst ersetzt). Tests für
+     Anlegen, Umbenennen samt Rückgängig, Löschen mit Verknüpfung, Reihenfolge der Warteschlange; der Test mit
+     dem echten Papierkorb läuft nur von Hand (`--ignored papierkorb`). Oberfläche (`fileops.rs`): Namensfeld
+     als kleines Popover (am Eintrag beim Umbenennen, am Knopf „Neu“ beim Anlegen), bei Dateien ist nur der
+     Name ohne Endung vorgewählt, Meldung sofort bei ungültigem oder vorhandenem Namen; danach ist der neue bzw.
+     umbenannte Eintrag markiert. Papierkorb mit Hinweis „„x“ wurde in den Papierkorb verschoben · Rückgängig“
+     (Entwurf), danach ist der Nachbar markiert, so dass Entf mehrmals hintereinander geht. Gibt es keinen
+     Papierkorb (manche Netzlaufwerke), folgt die Frage nach endgültigem Löschen. Rückgängig gilt im ganzen
+     Programm. Dateibefehle sind aus, solange in ein Textfeld geschrieben wird (Entf, F2, Strg+Z gehören dann
+     dem Feld), in „Zuletzt verwendet“ und im Papierkorb (dort nur endgültig löschen). Befehlsleiste: „Neu“,
+     „Umbenennen“ und „Papierkorb“ arbeiten, Ausschneiden/Kopieren/Einfügen folgen mit 2.2. Kürzel-Übersicht um
+     „Dateien“ ergänzt. Nebenbei behoben: In der Detailansicht blieb ein Ziel weiter unten (Hoch, Zurück,
+     Markieren nach Anlegen) eine Zeile unter dem Rand stehen (GTK 4.14), nun wird nachgeschoben. Prüfhilfen:
+     `DM_EINGABE` (Text ins Namensfeld), `DM_ANTWORT` (Rückfrage beantworten), offenes Popover als
+     `…-popover.png`. Abweichungen: Für Umbenennen und Neu gibt es keinen eigenen Entwurf (Popover wie in
+     Nautilus statt Bearbeiten direkt in der Zeile wie im Windows-Explorer; neuer Ordner fragt erst den Namen);
+     Fortschritt langer Aufträge zeigt erst das Übertragungsfenster in 2.2 (bis dahin nur der Hinweis am Ende);
+     Entf wirkt auch, wenn der Fokus im Ordnerbaum steht (auf die Auswahl der Liste).
+   - 2.2 **Kopieren und Verschieben:** Zwischenablage (Strg+X/C/V, auch mit anderen Programmen), Fortschritt,
+     Pause, Abbruch, Konfliktfrage, Übertragungsfenster und Knopf in der Statuszeile.
+   - 2.3 **Ziehen und Ablegen** (in der Liste, zwischen Bereichen, Seitenleiste, andere Programme).
+   - 2.4 **Kontextmenü** mit Schnellleiste, „Öffnen mit“, „In neuem Tab öffnen“, „Im Terminal öffnen“, „Pfad
+     kopieren“, „In anderen Bereich kopieren“, Komprimieren.
+   - 2.5 **Mehrere umbenennen, Eigenschaften und Rechte** (Alt+Enter).
+   - 2.6 **Ordnervergleich** in der geteilten Ansicht.
 3. **Netz und Server:** SMB und SFTP über gvfs, „Mit Server verbinden …“, gespeicherte Verbindungen, Lesezeichen,
    Laufwerke einbinden und auswerfen, Statuspunkte in der Seitenleiste, schnelles Scheitern bei offline (Zeitlimits,
    nie im Oberflächen-Thread, Hinweis mit „Erneut versuchen“ wie im Entwurf).

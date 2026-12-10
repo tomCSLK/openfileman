@@ -83,6 +83,10 @@ pub struct Pane {
     /// Spalte „Typ“ ausblenden: in der geteilten Ansicht immer, sonst wenn der Bereich zu schmal ist
     compact_split: Cell<bool>,
     compact_narrow: Cell<bool>,
+    /// Nach Anlegen/Umbenennen: diese Namen markieren, sobald sie in der Liste stehen
+    select_pending: RefCell<Vec<OsString>>,
+    /// Nach Papierkorb/Löschen: den Eintrag an dieser Stelle markieren, sobald die Auswahl weg ist
+    removal_pos: Cell<Option<u32>>,
     kind: Cell<KindFilter>,
     /// Meldungen gehen an das Fenster (Toast)
     notify: Box<dyn Fn(&str)>,
@@ -219,6 +223,8 @@ impl Pane {
             show_hidden: Cell::new(crate::settings::get().hidden),
             compact_split: Cell::new(false),
             compact_narrow: Cell::new(false),
+            select_pending: RefCell::new(Vec::new()),
+            removal_pos: Cell::new(None),
             kind: Cell::new(KindFilter::All),
             notify: Box::new(notify),
             listeners: RefCell::new(Vec::new()),
@@ -278,6 +284,14 @@ impl Pane {
             }
             let tip = if e.symlink { Some(format!("{} (Verknüpfung)", e.display)) } else { None };
             row.set_tooltip_text(tip.as_deref());
+            drop(e);
+            item.set_widget(&row);
+        });
+        factory.connect_unbind(|_, obj| {
+            let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
+            if let (Some(item), Some(w)) = (li.item().and_downcast::<Item>(), li.child()) {
+                item.clear_widget(&w);
+            }
         });
         let col = gtk::ColumnViewColumn::new(Some("Name"), Some(factory));
         col.set_expand(true);
@@ -343,9 +357,16 @@ impl Pane {
                 } else {
                     cell.remove_css_class("dim-label");
                 }
+                item.set_widget(&cell);
                 // Voller Name als Hinweis (in den Ansichten oft gekürzt)
                 let tip = if e.symlink { format!("{} (Verknüpfung)", e.display) } else { e.display.clone() };
                 cell.set_tooltip_text(Some(&tip));
+            });
+            factory.connect_unbind(|_, obj| {
+                let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
+                if let (Some(item), Some(w)) = (li.item().and_downcast::<Item>(), li.child()) {
+                    item.clear_widget(&w);
+                }
             });
             grid.set_factory(Some(&factory));
         }
@@ -606,6 +627,7 @@ impl Pane {
             st.location = location.clone();
             st.focus_name = None;
             st.focus_first = Some(());
+            self.removal_pos.set(None);
             st.loading = true;
             st.elapsed = None;
             st.error = None;
@@ -930,6 +952,103 @@ impl Pane {
             self.store.extend_from_slice(&added);
         }
         self.sorted.set_incremental(true);
+        self.apply_pending_select();
+    }
+
+    // ─── Für Dateioperationen (Phase 2) ───────────────────────────────────────
+
+    /// Alle markierten Einträge samt Datei, in Listenreihenfolge.
+    pub fn selected(&self) -> Vec<(gio::File, dm_core::Entry)> {
+        let bits = self.selection.selection();
+        (0..bits.size())
+            .filter_map(|i| self.selection.item(bits.nth(i as u32)))
+            .map(|o| {
+                let e = entry_of(&o).clone();
+                (self.file_of(&e), e)
+            })
+            .collect()
+    }
+
+    pub fn selected_count(&self) -> u64 {
+        self.selection.selection().size()
+    }
+
+    pub fn has_name(&self, name: &str) -> bool {
+        self.index.borrow().contains_key(std::ffi::OsStr::new(name))
+    }
+
+    /// Die Zelle des einzigen markierten Eintrags (zum Anheften des Umbenennen-Felds).
+    pub fn widget_of_selected(&self) -> Option<gtk::Widget> {
+        let bits = self.selection.selection();
+        if bits.size() != 1 {
+            return None;
+        }
+        self.selection.item(bits.nth(0)).and_downcast::<Item>()?.widget().filter(|w| w.is_mapped())
+    }
+
+    /// Orte, an denen nichts angelegt, umbenannt oder in den Papierkorb gelegt wird.
+    pub fn is_virtual(&self) -> bool {
+        let loc = self.location();
+        loc.has_uri_scheme("recent") || loc.has_uri_scheme("trash")
+    }
+
+    pub fn is_trash(&self) -> bool {
+        self.location().has_uri_scheme("trash")
+    }
+
+    /// Diese Namen markieren, sobald sie in der Liste stehen (sofort, wenn schon da).
+    pub fn select_names(&self, names: Vec<OsString>) {
+        *self.select_pending.borrow_mut() = names;
+        self.apply_pending_select();
+    }
+
+    /// Vor dem Entfernen der Auswahl: Stelle merken, damit danach der Nachbar markiert wird.
+    pub fn prepare_removal(&self) {
+        let bits = self.selection.selection();
+        self.removal_pos.set((bits.size() > 0).then(|| bits.nth(0)));
+    }
+
+    /// Nach einer Operation: Orte ohne Überwachung (Netz) neu laden, sonst kommt es über die Live-Aktualisierung.
+    pub fn after_change(self: &Rc<Self>) {
+        let loc = self.location();
+        let watched = ["file", "trash", "recent"].iter().any(|s| loc.has_uri_scheme(s));
+        if !watched {
+            let pending = self.select_pending.borrow().first().cloned();
+            self.reload();
+            if let Some(name) = pending {
+                self.mark_after_load(name);
+            }
+        }
+    }
+
+    fn apply_pending_select(&self) {
+        let n = self.sorted.n_items();
+        let pending = self.select_pending.borrow().clone();
+        if !pending.is_empty() {
+            let mut found = Vec::new();
+            for pos in 0..n {
+                if let Some(obj) = self.sorted.item(pos)
+                    && pending.contains(&entry_of(&obj).name)
+                {
+                    found.push(pos);
+                }
+            }
+            if found.len() == pending.len() {
+                self.select_pending.borrow_mut().clear();
+                for (i, pos) in found.iter().enumerate() {
+                    self.selection.select_item(*pos, i == 0);
+                }
+                self.scroll_to(found[0], gtk::ListScrollFlags::FOCUS);
+            }
+        }
+        if let Some(pos) = self.removal_pos.get()
+            && self.selection.selection().size() == 0
+        {
+            self.removal_pos.set(None);
+            if n > 0 {
+                self.scroll_to(pos.min(n - 1), gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT);
+            }
+        }
     }
 
     /// Positionen im Modell zu den Namen (fehlende Namen fehlen in der Antwort).
@@ -1163,7 +1282,28 @@ impl Pane {
 
     fn scroll_to(&self, pos: u32, flags: gtk::ListScrollFlags) {
         match self.mode.get() {
-            ViewMode::Details => self.view.scroll_to(pos, None, flags, None),
+            ViewMode::Details => {
+                self.view.scroll_to(pos, None, flags, None);
+                // GTK 4.14 lässt ein Ziel weiter unten um eine Zeile unter dem Rand stehen (die Zeile wird gar
+                // nicht erst gezeichnet). Ein Bild später nachrechnen: alle Zeilen sind gleich hoch.
+                let n = self.sorted.n_items();
+                let tries = Cell::new(0);
+                self.root.add_tick_callback(move |root, _| {
+                    tries.set(tries.get() + 1);
+                    if tries.get() < 2 {
+                        return glib::ControlFlow::Continue;
+                    }
+                    let adj = root.vadjustment();
+                    if n > 0 && adj.upper() > adj.page_size() {
+                        let row = adj.upper() / f64::from(n);
+                        let bottom = f64::from(pos + 1) * row;
+                        if bottom > adj.value() + adj.page_size() {
+                            adj.set_value(bottom - adj.page_size());
+                        }
+                    }
+                    glib::ControlFlow::Break
+                });
+            }
             ViewMode::List => self.list_grid.scroll_to(pos, flags, None),
             ViewMode::Icons => self.icon_grid.scroll_to(pos, flags, None),
         }

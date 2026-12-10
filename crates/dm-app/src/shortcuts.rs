@@ -1,7 +1,7 @@
 //! Übersicht der Tastenkürzel (Strg+?, Hauptmenü „Tastenkürzel“), Schritt 1.10. Eigener Dialog statt
 //! `GtkShortcutsWindow`: dieses ist ab GTK 4.18 veraltet, und unter Zorin fehlen ihm die deutschen Tastennamen
 //! (es zeigt „Ctrl“, „Page_Down“). Tasten als Kappen wie die Hinweise in der Statuszeile (`.dm-kbd`).
-//! Nur, was es schon gibt; Dateioperationen kommen mit Phase 2 dazu. Die Belegung selbst steht in `main.rs`.
+//! Nur, was es schon gibt; mit jedem Schritt von Phase 2 kommt hier etwas dazu. Die Belegung selbst steht in `main.rs`.
 
 use adw::prelude::*;
 
@@ -32,7 +32,16 @@ const LEFT: &[Group] = &[
             ("Alt+P", "Vorschau ein/aus"),
         ],
     ),
-    ("Auswahl", &[("Strg+A", "Alles auswählen"), ("Umschalt+↑ / Umschalt+↓", "Auswahl erweitern")]),
+    (
+        "Dateien",
+        &[
+            ("Strg+Umschalt+N", "Neuer Ordner"),
+            ("F2", "Umbenennen"),
+            ("Entf", "In den Papierkorb"),
+            ("Umschalt+Entf", "Endgültig löschen"),
+            ("Strg+Z", "Rückgängig"),
+        ],
+    ),
 ];
 
 const RIGHT: &[Group] = &[
@@ -48,6 +57,7 @@ const RIGHT: &[Group] = &[
         ],
     ),
     ("Geteilte Ansicht", &[("F3", "Geteilt an/aus"), ("Tab", "Anderer Bereich")]),
+    ("Auswahl", &[("Strg+A", "Alles auswählen"), ("Umschalt+↑ / Umschalt+↓", "Auswahl erweitern")]),
     (
         "Fenster",
         &[

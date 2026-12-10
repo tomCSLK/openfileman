@@ -1,0 +1,518 @@
+//! Dateioperationen (Phase 2): eine Warteschlange, die Aufträge nacheinander in einem eigenen Thread ausführt,
+//! damit die Oberfläche nie wartet. Alles über GIO, damit dieselben Wege später für SMB und SFTP gelten.
+//! Dateien werden als URI übergeben (`gio::File` ist an keinen Thread gebunden, aber URIs sind schlicht).
+//!
+//! Schritt 2.1: Papierkorb, endgültig löschen, umbenennen, Ordner und leere Datei anlegen, Rückgängig.
+//! Kopieren und Verschieben folgen in 2.2 in derselben Warteschlange.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+
+use gio::glib;
+use gio::prelude::*;
+
+pub type JobId = u64;
+
+/// Ein Auftrag. Alle Orte als URI.
+#[derive(Clone, Debug)]
+pub enum Job {
+    Trash(Vec<String>),
+    Delete(Vec<String>),
+    Rename { uri: String, name: String },
+    CreateFolder { parent: String, name: String },
+    CreateFile { parent: String, name: String },
+    Undo(Undo),
+}
+
+/// Was nötig ist, um einen Auftrag zurückzunehmen.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Undo {
+    /// Aus dem Papierkorb an den alten Ort zurück. `since`: Unix-Sekunden kurz vor dem Löschen, damit nur die
+    /// eigenen Einträge gefunden werden (der Papierkorb kann ältere mit gleichem Pfad enthalten).
+    Trash { uris: Vec<String>, since: i64 },
+    /// `uri` ist der neue Ort, `name` der alte Name.
+    Rename { uri: String, name: String },
+    /// Angelegtes wieder entfernen (in den Papierkorb, nicht endgültig).
+    Create { uri: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JobKind {
+    Trash,
+    Delete,
+    Rename,
+    CreateFolder,
+    CreateFile,
+    Undo,
+}
+
+impl Job {
+    pub fn kind(&self) -> JobKind {
+        match self {
+            Job::Trash(_) => JobKind::Trash,
+            Job::Delete(_) => JobKind::Delete,
+            Job::Rename { .. } => JobKind::Rename,
+            Job::CreateFolder { .. } => JobKind::CreateFolder,
+            Job::CreateFile { .. } => JobKind::CreateFile,
+            Job::Undo(_) => JobKind::Undo,
+        }
+    }
+}
+
+/// Ergebnis eines Auftrags.
+#[derive(Clone, Debug, Default)]
+pub struct Report {
+    pub id: JobId,
+    /// Erledigte Einträge (oberste Ebene)
+    pub done: Vec<String>,
+    /// Neu entstandene Orte (angelegt, umbenannt, zurückgeholt), zum Markieren
+    pub results: Vec<String>,
+    /// „Name: Meldung“
+    pub errors: Vec<String>,
+    /// Hier gibt es keinen Papierkorb (manche Netzlaufwerke, Wechseldatenträger ohne Rechte)
+    pub not_trashable: Vec<String>,
+    pub undo: Option<Undo>,
+    pub cancelled: bool,
+}
+
+#[derive(Debug)]
+pub enum Update {
+    Started { id: JobId, kind: JobKind },
+    /// Fortschritt in Einträgen (für lange Aufträge; Bytes kommen mit Kopieren in 2.2)
+    Progress { id: JobId, done: u64, total: u64, current: String },
+    Finished { kind: JobKind, report: Report },
+}
+
+/// Abbruch eines laufenden oder wartenden Auftrags.
+#[derive(Clone, Debug, Default)]
+struct Control {
+    cancel: Arc<AtomicBool>,
+}
+
+/// Die Warteschlange. Ein Auftrag nach dem anderen (wie im Entwurf: „wartet, startet nach der Übertragung
+/// darüber“). Rückmeldungen über `updates`.
+pub struct Queue {
+    tx: mpsc::Sender<(JobId, Job, Control)>,
+    next: AtomicU64,
+    controls: Arc<Mutex<HashMap<JobId, Control>>>,
+}
+
+impl Queue {
+    pub fn new(updates: async_channel::Sender<Update>) -> Self {
+        let (tx, rx) = mpsc::channel::<(JobId, Job, Control)>();
+        let controls: Arc<Mutex<HashMap<JobId, Control>>> = Arc::default();
+        let c2 = controls.clone();
+        std::thread::Builder::new()
+            .name("dateiauftraege".into())
+            .spawn(move || {
+                for (id, job, control) in rx {
+                    let kind = job.kind();
+                    let _ = updates.send_blocking(Update::Started { id, kind });
+                    let mut report = run(id, job, &control, &updates);
+                    report.id = id;
+                    c2.lock().expect("Sperre").remove(&id);
+                    let _ = updates.send_blocking(Update::Finished { kind, report });
+                }
+            })
+            .expect("Thread für Dateiaufträge");
+        Self { tx, next: AtomicU64::new(1), controls }
+    }
+
+    pub fn push(&self, job: Job) -> JobId {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let control = Control::default();
+        self.controls.lock().expect("Sperre").insert(id, control.clone());
+        let _ = self.tx.send((id, job, control));
+        id
+    }
+
+    pub fn cancel(&self, id: JobId) {
+        if let Some(c) = self.controls.lock().expect("Sperre").get(&id) {
+            c.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Einen Auftrag sofort im aufrufenden Thread ausführen (Tests, Kommandozeile).
+pub fn run_now(job: Job) -> Report {
+    let (tx, _rx) = async_channel::unbounded();
+    run(0, job, &Control::default(), &tx)
+}
+
+fn run(id: JobId, job: Job, control: &Control, updates: &async_channel::Sender<Update>) -> Report {
+    let mut r = Report { id, ..Report::default() };
+    match job {
+        Job::Trash(uris) => trash(id, &uris, control, updates, &mut r),
+        Job::Delete(uris) => delete(id, &uris, control, updates, &mut r),
+        Job::Rename { uri, name } => rename(&uri, &name, &mut r),
+        Job::CreateFolder { parent, name } => create(&parent, &name, true, &mut r),
+        Job::CreateFile { parent, name } => create(&parent, &name, false, &mut r),
+        Job::Undo(u) => undo(u, &mut r),
+    }
+    r
+}
+
+fn file(uri: &str) -> gio::File {
+    gio::File::for_uri(uri)
+}
+
+fn label(f: &gio::File) -> String {
+    f.basename().map(|b| b.to_string_lossy().into_owned()).unwrap_or_else(|| f.uri().to_string())
+}
+
+fn now_unix() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+fn trash(id: JobId, uris: &[String], control: &Control, updates: &async_channel::Sender<Update>, r: &mut Report) {
+    // Eine Sekunde Spielraum: das Löschdatum im Papierkorb hat nur Sekunden
+    let since = now_unix() - 1;
+    let total = uris.len() as u64;
+    for (i, uri) in uris.iter().enumerate() {
+        if control.cancel.load(Ordering::Relaxed) {
+            r.cancelled = true;
+            break;
+        }
+        let f = file(uri);
+        let _ = updates.send_blocking(Update::Progress { id, done: i as u64, total, current: label(&f) });
+        match f.trash(None::<&gio::Cancellable>) {
+            Ok(()) => r.done.push(uri.clone()),
+            Err(e) if e.matches(gio::IOErrorEnum::NotSupported) => r.not_trashable.push(uri.clone()),
+            Err(e) => r.errors.push(format!("{}: {}", label(&f), e.message())),
+        }
+    }
+    if !r.done.is_empty() {
+        r.undo = Some(Undo::Trash { uris: r.done.clone(), since });
+    }
+}
+
+fn delete(id: JobId, uris: &[String], control: &Control, updates: &async_channel::Sender<Update>, r: &mut Report) {
+    let total = uris.len() as u64;
+    for (i, uri) in uris.iter().enumerate() {
+        let f = file(uri);
+        let _ = updates.send_blocking(Update::Progress { id, done: i as u64, total, current: label(&f) });
+        match delete_tree(&f, control) {
+            Ok(()) => r.done.push(uri.clone()),
+            Err(e) if e.matches(gio::IOErrorEnum::Cancelled) => {
+                r.cancelled = true;
+                break;
+            }
+            Err(e) => r.errors.push(format!("{}: {}", label(&f), e.message())),
+        }
+    }
+}
+
+/// Ordner samt Inhalt löschen; Verknüpfungen werden nicht verfolgt (nur die Verknüpfung selbst geht).
+fn delete_tree(f: &gio::File, control: &Control) -> Result<(), glib::Error> {
+    if control.cancel.load(Ordering::Relaxed) {
+        return Err(glib::Error::new(gio::IOErrorEnum::Cancelled, "abgebrochen"));
+    }
+    let kind = f.query_file_type(gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, None::<&gio::Cancellable>);
+    if kind == gio::FileType::Directory {
+        let children = f.enumerate_children(
+            "standard::name",
+            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+            None::<&gio::Cancellable>,
+        )?;
+        while let Some(info) = children.next_file(None::<&gio::Cancellable>)? {
+            delete_tree(&f.child(info.name()), control)?;
+        }
+    }
+    f.delete(None::<&gio::Cancellable>)
+}
+
+/// Ungültige Namen gleich hier abfangen, mit verständlicher Meldung.
+pub fn check_name(name: &str) -> Result<(), &'static str> {
+    if name.trim().is_empty() {
+        return Err("Der Name darf nicht leer sein.");
+    }
+    if name.contains('/') {
+        return Err("Der Name darf keinen Schrägstrich „/“ enthalten.");
+    }
+    if name == "." || name == ".." {
+        return Err("„.“ und „..“ sind als Name nicht erlaubt.");
+    }
+    if name.len() > 255 {
+        return Err("Der Name ist zu lang.");
+    }
+    Ok(())
+}
+
+fn rename(uri: &str, name: &str, r: &mut Report) {
+    let f = file(uri);
+    let old = label(&f);
+    if let Err(m) = check_name(name) {
+        r.errors.push(format!("{old}: {m}"));
+        return;
+    }
+    if old == name {
+        return;
+    }
+    // Lokal benennt GIO per rename(2) um und würde eine vorhandene Datei ersetzen: daher selbst prüfen
+    if let Some(parent) = f.parent()
+        && parent.child(name).query_exists(None::<&gio::Cancellable>)
+    {
+        r.errors.push(format!("„{name}“ gibt es hier schon."));
+        return;
+    }
+    match f.set_display_name(name, None::<&gio::Cancellable>) {
+        Ok(new) => {
+            r.done.push(uri.to_string());
+            r.results.push(new.uri().to_string());
+            r.undo = Some(Undo::Rename { uri: new.uri().to_string(), name: old });
+        }
+        Err(e) => r.errors.push(format!("{old}: {}", e.message())),
+    }
+}
+
+fn create(parent: &str, name: &str, folder: bool, r: &mut Report) {
+    if let Err(m) = check_name(name) {
+        r.errors.push(m.to_string());
+        return;
+    }
+    let f = file(parent).child(name);
+    let result = if folder {
+        f.make_directory(None::<&gio::Cancellable>)
+    } else {
+        f.create(gio::FileCreateFlags::NONE, None::<&gio::Cancellable>)
+            .and_then(|s| s.close(None::<&gio::Cancellable>))
+    };
+    match result {
+        Ok(()) => {
+            let uri = f.uri().to_string();
+            r.done.push(uri.clone());
+            r.results.push(uri.clone());
+            r.undo = Some(Undo::Create { uri });
+        }
+        Err(e) if e.matches(gio::IOErrorEnum::Exists) => r.errors.push(format!("„{name}“ gibt es hier schon.")),
+        Err(e) => r.errors.push(format!("{name}: {}", e.message())),
+    }
+}
+
+fn undo(u: Undo, r: &mut Report) {
+    match u {
+        Undo::Rename { uri, name } => rename(&uri, &name, r),
+        Undo::Create { uri } => {
+            let f = file(&uri);
+            match f.trash(None::<&gio::Cancellable>) {
+                Ok(()) => r.done.push(uri),
+                Err(e) => r.errors.push(format!("{}: {}", label(&f), e.message())),
+            }
+        }
+        Undo::Trash { uris, since } => restore(&uris, since, r),
+    }
+}
+
+/// Aus dem Papierkorb zurückholen: je ursprünglichem Pfad den jüngsten passenden Eintrag (seit `since`).
+fn restore(uris: &[String], since: i64, r: &mut Report) {
+    let mut wanted: HashMap<String, &String> = HashMap::new();
+    for u in uris {
+        if let Some(p) = file(u).path() {
+            wanted.insert(p.to_string_lossy().into_owned(), u);
+        } else {
+            r.errors.push(format!("{}: nur lokale Dateien lassen sich zurückholen", label(&file(u))));
+        }
+    }
+    let trash = gio::File::for_uri("trash:///");
+    let found = trash.enumerate_children(
+        "standard::name,trash::orig-path,trash::deletion-date",
+        gio::FileQueryInfoFlags::NONE,
+        None::<&gio::Cancellable>,
+    );
+    let children = match found {
+        Ok(c) => c,
+        Err(e) => {
+            r.errors.push(format!("Papierkorb nicht lesbar: {}", e.message()));
+            return;
+        }
+    };
+    // ursprünglicher Pfad → (Löschzeit, Eintrag im Papierkorb)
+    let mut best: HashMap<String, (i64, gio::File)> = HashMap::new();
+    while let Ok(Some(info)) = children.next_file(None::<&gio::Cancellable>) {
+        let Some(orig) = info.attribute_byte_string("trash::orig-path") else { continue };
+        let orig = orig.to_string();
+        if !wanted.contains_key(&orig) {
+            continue;
+        }
+        let when = info.deletion_date().map(|d| d.to_unix()).unwrap_or(0);
+        if when < since {
+            continue;
+        }
+        if best.get(&orig).is_none_or(|(t, _)| when >= *t) {
+            best.insert(orig, (when, trash.child(info.name())));
+        }
+    }
+    for (orig, uri) in wanted {
+        let target = gio::File::for_path(&orig);
+        let Some((_, item)) = best.remove(&orig) else {
+            r.errors.push(format!("{}: nicht mehr im Papierkorb", label(&target)));
+            continue;
+        };
+        if target.query_exists(None::<&gio::Cancellable>) {
+            r.errors.push(format!("{}: am alten Ort gibt es schon etwas mit diesem Namen", label(&target)));
+            continue;
+        }
+        match item.move_(&target, gio::FileCopyFlags::NOFOLLOW_SYMLINKS, None::<&gio::Cancellable>, None) {
+            Ok(()) => {
+                r.done.push(uri.clone());
+                r.results.push(uri.clone());
+            }
+            Err(e) => r.errors.push(format!("{}: {}", label(&target), e.message())),
+        }
+    }
+}
+
+/// Freier Name im Ordner: „Neuer Ordner“, „Neuer Ordner (2)“, … ; bei Dateien vor der Endung.
+pub fn unique_name(dir: &gio::File, wanted: &str) -> String {
+    unique_with(wanted, |n| dir.child(n).query_exists(None::<&gio::Cancellable>))
+}
+
+pub fn unique_with(wanted: &str, exists: impl Fn(&str) -> bool) -> String {
+    if !exists(wanted) {
+        return wanted.to_string();
+    }
+    let (stem, ext) = split_ext(wanted);
+    (2..)
+        .map(|i| format!("{stem} ({i}){ext}"))
+        .find(|n| !exists(n))
+        .expect("irgendwann frei")
+}
+
+/// „bericht.pdf“ → („bericht“, „.pdf“); „archiv.tar.gz“ → („archiv“, „.tar.gz“); „.bashrc“ und Ordnernamen
+/// ohne Punkt bleiben ganz. Für Umbenennen (nur den Stamm markieren) und „Beide behalten“.
+pub fn split_ext(name: &str) -> (&str, &str) {
+    for double in [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst"] {
+        if name.len() > double.len() && name.to_lowercase().ends_with(double) {
+            let at = name.len() - double.len();
+            return (&name[..at], &name[at..]);
+        }
+    }
+    match name.rfind('.') {
+        Some(0) | None => (name, ""),
+        Some(i) if i + 1 == name.len() => (name, ""),
+        Some(i) => (&name[..i], &name[i..]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn uri(p: &std::path::Path) -> String {
+        gio::File::for_path(p).uri().to_string()
+    }
+
+    #[test]
+    fn endungen() {
+        assert_eq!(split_ext("bericht.pdf"), ("bericht", ".pdf"));
+        assert_eq!(split_ext("archiv.tar.gz"), ("archiv", ".tar.gz"));
+        assert_eq!(split_ext(".bashrc"), (".bashrc", ""));
+        assert_eq!(split_ext("Neuer Ordner"), ("Neuer Ordner", ""));
+        assert_eq!(split_ext("punkt."), ("punkt.", ""));
+        assert_eq!(split_ext("a.b.c"), ("a.b", ".c"));
+    }
+
+    #[test]
+    fn freie_namen() {
+        let taken = ["Neuer Ordner", "Neuer Ordner (2)", "bild.png"];
+        let exists = |n: &str| taken.contains(&n);
+        assert_eq!(unique_with("Neuer Ordner", exists), "Neuer Ordner (3)");
+        assert_eq!(unique_with("bild.png", exists), "bild (2).png");
+        assert_eq!(unique_with("frei", exists), "frei");
+    }
+
+    #[test]
+    fn namen_pruefen() {
+        assert!(check_name("ok.txt").is_ok());
+        assert!(check_name("").is_err());
+        assert!(check_name("  ").is_err());
+        assert!(check_name("a/b").is_err());
+        assert!(check_name("..").is_err());
+    }
+
+    #[test]
+    fn anlegen_umbenennen_rueckgaengig() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = uri(dir.path());
+
+        let r = run_now(Job::CreateFolder { parent: parent.clone(), name: "Neuer Ordner".into() });
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert!(dir.path().join("Neuer Ordner").is_dir());
+        // Zweimal derselbe Name: Fehler, nichts überschrieben
+        let r2 = run_now(Job::CreateFolder { parent: parent.clone(), name: "Neuer Ordner".into() });
+        assert_eq!(r2.errors.len(), 1);
+
+        let r = run_now(Job::CreateFile { parent: parent.clone(), name: "leer.txt".into() });
+        assert!(r.errors.is_empty());
+        assert_eq!(std::fs::metadata(dir.path().join("leer.txt")).unwrap().len(), 0);
+
+        // Umbenennen auf einen vorhandenen Namen wird abgelehnt
+        let file = uri(&dir.path().join("leer.txt"));
+        let r = run_now(Job::Rename { uri: file.clone(), name: "Neuer Ordner".into() });
+        assert_eq!(r.errors.len(), 1);
+        assert!(dir.path().join("leer.txt").exists());
+
+        let r = run_now(Job::Rename { uri: file, name: "notiz.md".into() });
+        assert!(r.errors.is_empty());
+        assert!(dir.path().join("notiz.md").exists() && !dir.path().join("leer.txt").exists());
+        assert_eq!(r.results, vec![uri(&dir.path().join("notiz.md"))]);
+
+        let r = run_now(Job::Undo(r.undo.expect("Rückgängig möglich")));
+        assert!(r.errors.is_empty());
+        assert!(dir.path().join("leer.txt").exists() && !dir.path().join("notiz.md").exists());
+    }
+
+    #[test]
+    fn endgueltig_loeschen_mit_unterordnern_und_verknuepfung() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("bleibt.txt"), "x").unwrap();
+        let tree = dir.path().join("baum");
+        std::fs::create_dir_all(tree.join("a/b")).unwrap();
+        std::fs::write(tree.join("a/b/datei"), "inhalt").unwrap();
+        std::os::unix::fs::symlink(outside.path(), tree.join("link")).unwrap();
+
+        let r = run_now(Job::Delete(vec![uri(&tree)]));
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert!(!tree.exists());
+        // Ziel der Verknüpfung unberührt
+        assert!(outside.path().join("bleibt.txt").exists());
+        assert!(r.undo.is_none());
+    }
+
+    #[test]
+    fn warteschlange_meldet_der_reihe_nach() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = uri(dir.path());
+        let (tx, rx) = async_channel::unbounded();
+        let q = Queue::new(tx);
+        let a = q.push(Job::CreateFolder { parent: parent.clone(), name: "eins".into() });
+        let b = q.push(Job::CreateFile { parent, name: "zwei".into() });
+        let mut finished = Vec::new();
+        while finished.len() < 2 {
+            if let Update::Finished { report, .. } = rx.recv_blocking().unwrap() {
+                finished.push(report.id);
+            }
+        }
+        assert_eq!(finished, vec![a, b]);
+        assert!(dir.path().join("eins").is_dir() && dir.path().join("zwei").is_file());
+    }
+
+    /// Benutzt den echten Papierkorb des Nutzers (legt eine Probedatei hinein und holt sie zurück).
+    /// Nur von Hand: `cargo test -p dm-core -- --ignored papierkorb`
+    #[test]
+    #[ignore]
+    fn papierkorb_und_zurueck() {
+        let home = glib::home_dir();
+        let dir = tempfile::tempdir_in(&home).unwrap();
+        let f = dir.path().join("dm-probe-papierkorb.txt");
+        std::fs::write(&f, "probe").unwrap();
+        let r = run_now(Job::Trash(vec![uri(&f)]));
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert!(!f.exists());
+        let r = run_now(Job::Undo(r.undo.unwrap()));
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "probe");
+    }
+}

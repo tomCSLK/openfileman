@@ -4,6 +4,7 @@
 pub mod category;
 pub mod entry;
 pub mod listing;
+pub mod ops;
 pub mod sort;
 pub mod tree;
 

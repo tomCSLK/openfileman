@@ -50,6 +50,10 @@ struct Win {
     free: gtk::Label,
     timing: gtk::Label,
     filter_label: gtk::Label,
+    /// „Neu ▾“ in der Befehlsleiste (Anker für das Namensfeld beim Anlegen)
+    new_btn: gtk::MenuButton,
+    /// Fenster und Hinweisfläche für Dateioperationen
+    ops: crate::fileops::Ctx,
     /// Was Kopfleiste und Suchfeld zuletzt zeigten: Bereich und Ort
     shown: RefCell<Option<(*const Pane, gio::File)>>,
 }
@@ -128,7 +132,7 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     let header = gtk::WindowHandle::builder().child(&bar).build();
 
     // ─── Befehlsleiste ───
-    let (cmdbar, filter_label, preview_toggle) = command_bar();
+    let (cmdbar, filter_label, preview_toggle, new_btn) = command_bar();
 
     // ─── Statuszeile ───
     let status = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
@@ -216,6 +220,7 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     window.connect_default_height_notify(remember_size);
     window.connect_maximized_notify(|w| crate::settings::update(|s| s.maximized = w.is_maximized()));
 
+    let ops_toasts = toasts.clone();
     let win = Rc::new(Win {
         window: window.clone(),
         toasts,
@@ -241,7 +246,22 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
         free,
         timing,
         filter_label,
+        new_btn,
+        ops: crate::fileops::Ctx { window: window.clone(), toasts: ops_toasts },
         shown: RefCell::new(None),
+    });
+    // Dateibefehle nicht, solange in ein Textfeld geschrieben wird (Entf, F2, Strg+Z gehören dann dem Feld)
+    let w = Rc::downgrade(&win);
+    window.connect_focus_widget_notify(move |_| {
+        if let Some(w) = w.upgrade() {
+            w.update_file_actions();
+        }
+    });
+    let w = Rc::downgrade(&win);
+    crate::fileops::connect_undo_changed(move || {
+        if let Some(w) = w.upgrade() {
+            w.update_file_actions();
+        }
     });
 
     let w = Rc::downgrade(&win);
@@ -634,6 +654,32 @@ impl Win {
         set_state(&self.window, "kind", pane.kind_filter().id().to_variant());
         set_state(&self.window, "split", self.tab().is_split().to_variant());
         set_state(&self.window, "view", pane.view_mode().id().to_variant());
+        self.update_file_actions();
+    }
+
+    /// Dateibefehle je nach Auswahl, Ort und Fokus ein- oder ausschalten (Knöpfe und Tasten folgen).
+    fn update_file_actions(&self) {
+        let pane = self.pane();
+        let typing = gtk::prelude::GtkWindowExt::focus(&self.window).is_some_and(|f| f.is::<gtk::Text>());
+        let n = pane.selected_count();
+        let virt = pane.is_virtual();
+        let enable = |name: &str, on: bool| {
+            if let Some(a) = self.window.lookup_action(name).and_downcast::<gio::SimpleAction>() {
+                a.set_enabled(on);
+            }
+        };
+        enable("new-folder", !virt);
+        enable("new-file", !virt);
+        self.new_btn.set_sensitive(!virt);
+        enable("rename", !typing && n == 1 && !virt);
+        enable("trash", !typing && n > 0 && !virt);
+        // Im Papierkorb heißt Löschen „endgültig“; „Zuletzt verwendet“ zeigt nur Verweise
+        enable("delete", !typing && n > 0 && (!virt || pane.is_trash()));
+        enable("undo", !typing && crate::fileops::can_undo());
+    }
+
+    fn all_panes(&self) -> Vec<Rc<Pane>> {
+        self.tabs.borrow().iter().flat_map(|t| t.panels()).map(|p| p.pane.clone()).collect()
     }
 }
 
@@ -704,7 +750,7 @@ fn labeled(icon: Option<&gtk::Image>, text: &str) -> (gtk::Box, gtk::Label) {
 }
 
 /// Befehlsleiste wie im Entwurf. Dateibefehle sind sichtbar, arbeiten aber erst ab Phase 2.
-fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton) {
+fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton) {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     bar.add_css_class("dm-commandbar");
 
@@ -716,23 +762,28 @@ fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton) {
         .child(&child)
         .menu_model(&new_menu)
         .always_show_arrow(true)
-        .tooltip_text("Neu (Strg+Umschalt+N) – ab Phase 2")
+        .tooltip_text("Neu (Ordner: Strg+Umschalt+N)")
         .build();
     new_btn.add_css_class("dm-new");
-    new_btn.set_sensitive(false);
     bar.append(&new_btn);
     bar.append(&separator());
 
-    for (icon, tip) in [
-        ("edit-cut-symbolic", "Ausschneiden (Strg+X)"),
-        ("edit-copy-symbolic", "Kopieren (Strg+C)"),
-        ("edit-paste-symbolic", "Einfügen (Strg+V)"),
-        ("document-edit-symbolic", "Umbenennen (F2)"),
-        ("user-trash-symbolic", "In den Papierkorb (Entf)"),
+    // Ohne Aktion: Zwischenablage kommt mit Schritt 2.2
+    for (icon, tip, action) in [
+        ("edit-cut-symbolic", "Ausschneiden (Strg+X) – ab Schritt 2.2", None),
+        ("edit-copy-symbolic", "Kopieren (Strg+C) – ab Schritt 2.2", None),
+        ("edit-paste-symbolic", "Einfügen (Strg+V) – ab Schritt 2.2", None),
+        ("document-edit-symbolic", "Umbenennen (F2)", Some("win.rename")),
+        ("user-trash-symbolic", "In den Papierkorb (Entf)", Some("win.trash")),
     ] {
-        let b = icon_button(icon, &format!("{tip} – ab Phase 2"));
+        let b = icon_button(icon, tip);
         b.add_css_class("flat");
-        b.set_sensitive(false);
+        // Der Fokus bleibt in der Liste, auf die sich der Befehl bezieht
+        b.set_focus_on_click(false);
+        match action {
+            Some(a) => b.set_action_name(Some(a)),
+            None => b.set_sensitive(false),
+        }
         bar.append(&b);
     }
     bar.append(&separator());
@@ -818,7 +869,7 @@ fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton) {
     split.add_css_class("flat");
     split.add_css_class("dm-toggle");
     bar.append(&split);
-    (bar, filter_label, preview)
+    (bar, filter_label, preview, new_btn)
 }
 
 fn separator() -> gtk::Separator {
@@ -950,12 +1001,29 @@ fn add_actions(win: &Rc<Win>) {
     stateful("kind", KindFilter::All.id().to_variant(), Some(glib::VariantTy::STRING), |w, v| {
         w.pane().set_kind_filter(KindFilter::from_id(v.str().unwrap_or("")).unwrap_or_default());
     });
-    // Ab Phase 2; die Einträge stehen schon im Menü „Neu“
-    for name in ["new-folder", "new-file"] {
-        let a = gio::SimpleAction::new(name, None);
-        a.set_enabled(false);
-        window.add_action(&a);
+    // Dateioperationen (2.1)
+    add("new-folder", |w| crate::fileops::create(&w.ops, &w.pane(), w.new_btn.upcast_ref(), true));
+    add("new-file", |w| crate::fileops::create(&w.ops, &w.pane(), w.new_btn.upcast_ref(), false));
+    add("rename", |w| crate::fileops::rename(&w.ops, &w.pane()));
+    add("trash", |w| crate::fileops::trash(&w.ops, &w.pane()));
+    add("delete", |w| crate::fileops::delete(&w.ops, &w.pane()));
+    add("undo", |w| crate::fileops::undo(&w.ops, w.all_panes()));
+}
+
+fn find_popover(w: &gtk::Widget) -> Option<gtk::Popover> {
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        if let Some(p) = c.downcast_ref::<gtk::Popover>()
+            && p.is_visible()
+        {
+            return Some(p.clone());
+        }
+        if let Some(p) = find_popover(&c) {
+            return Some(p);
+        }
+        child = c.next_sibling();
     }
+    None
 }
 
 /// Nur zum Prüfen gegen den Entwurf: Fenster als PNG speichern und beenden (`DM_SCHNAPPSCHUSS=datei.png`).
@@ -981,6 +1049,19 @@ fn snapshot_and_quit(window: &adw::ApplicationWindow, path: std::path::PathBuf) 
             let tex = renderer.render_texture(&node, None);
             if let Err(e) = tex.save_to_png(&path) {
                 eprintln!("Schnappschuss fehlgeschlagen: {e}");
+            }
+        }
+        // Offene Popover (eigene Oberflächen) zusätzlich als „…-popover.png“
+        if let Some(pop) = find_popover(target.upcast_ref()) {
+            let paintable = gtk::WidgetPaintable::new(Some(&pop));
+            let snap = gtk::Snapshot::new();
+            paintable.snapshot(&snap, pop.width() as f64, pop.height() as f64);
+            if let (Some(node), Some(renderer)) = (snap.to_node(), pop.renderer()) {
+                let p = path.with_file_name(format!(
+                    "{}-popover.png",
+                    path.file_stem().map(|s| s.to_string_lossy()).unwrap_or_default()
+                ));
+                let _ = renderer.render_texture(&node, None).save_to_png(p);
             }
         }
         if let Some(app) = w.application() {

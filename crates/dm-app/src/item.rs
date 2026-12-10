@@ -14,6 +14,8 @@ mod imp {
     #[derive(Default)]
     pub struct Item {
         pub entry: RefCell<Option<dm_core::Entry>>,
+        /// Die Zelle, die den Eintrag gerade zeigt (für das Umbenennen-Feld an Ort und Stelle)
+        pub widget: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
     }
 
     #[glib::object_subclass]
@@ -44,6 +46,22 @@ impl Item {
     /// erhalten bleibt; das Modell muss danach `items_changed` melden.
     pub fn set_entry(&self, entry: dm_core::Entry) {
         self.imp().entry.replace(Some(entry));
+    }
+
+    pub fn set_widget(&self, widget: &impl IsA<gtk::Widget>) {
+        self.imp().widget.replace(Some(widget.upcast_ref::<gtk::Widget>().downgrade()));
+    }
+
+    /// Nur lösen, wenn die Zelle inzwischen nicht schon einen anderen Eintrag zeigt.
+    pub fn clear_widget(&self, widget: &impl IsA<gtk::Widget>) {
+        let mine = self.widget().is_some_and(|w| &w == widget.upcast_ref::<gtk::Widget>());
+        if mine {
+            self.imp().widget.replace(None);
+        }
+    }
+
+    pub fn widget(&self) -> Option<gtk::Widget> {
+        self.imp().widget.borrow().as_ref().and_then(|w| w.upgrade())
     }
 }
 

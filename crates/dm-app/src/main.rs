@@ -3,6 +3,7 @@
 //!
 //! Aufruf: `dateimanager [ORDNER|URI …]` – je Angabe ein Fenster, ohne Angabe der Home-Ordner.
 
+mod fileops;
 mod format;
 mod icons;
 mod item;
@@ -64,6 +65,11 @@ fn main() -> glib::ExitCode {
         ("win.view::icons", &["<Control>3", "<Control>KP_3"]),
         ("win.shortcuts", &["<Control>question"]),
         ("app.quit", &["<Control>q"]),
+        ("win.new-folder", &["<Control><Shift>n"]),
+        ("win.rename", &["F2"]),
+        ("win.trash", &["Delete", "KP_Delete"]),
+        ("win.delete", &["<Shift>Delete", "<Shift>KP_Delete"]),
+        ("win.undo", &["<Control>z"]),
     ] {
         app.set_accels_for_action(action, keys);
     }

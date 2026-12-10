@@ -102,7 +102,11 @@ pub struct Pane {
     on_open_tab: RefCell<Option<OpenFn>>,
     /// Zelle → Listeneintrag (Zeiger als Schlüssel), damit das Ablegen den Eintrag unter dem Mauszeiger findet
     cells: RefCell<HashMap<usize, CellRef>>,
+    /// Rechtsklick (setzt das Fenster): Widget, Stelle darin, auf einem Eintrag?
+    on_context: RefCell<Option<ContextFn>>,
 }
+
+type ContextFn = Rc<dyn Fn(&gtk::Widget, f64, f64, bool)>;
 
 impl Drop for Pane {
     /// Tab geschlossen: Laden abbrechen, Überwachung beenden.
@@ -238,6 +242,7 @@ impl Pane {
             index: RefCell::new(HashMap::new()),
             on_open_tab: RefCell::new(None),
             cells: RefCell::new(HashMap::new()),
+            on_context: RefCell::new(None),
         });
 
         pane.add_columns();
@@ -250,6 +255,7 @@ impl Pane {
         pane.set_sort(settings.sort, settings.sort_desc);
         pane.connect_signals();
         pane.drop_target();
+        pane.background_click();
         pane.set_view_mode(settings.view);
         pane.load(start);
         pane
@@ -501,6 +507,7 @@ impl Pane {
     /// Je Zelle: Mittelklick (im neuen Tab öffnen), Ziehen, Eintrag für das Ablegen merken.
     fn setup_cell(weak: &Weak<Self>, cell: &impl IsA<gtk::Widget>, li: &gtk::ListItem) {
         Self::middle_click(weak, cell, li);
+        Self::right_click(weak, cell, li);
         Self::drag_source(weak, cell, li);
         if let Some(p) = weak.upgrade() {
             let mut cells = p.cells.borrow_mut();
@@ -587,6 +594,62 @@ impl Pane {
             cur = parent;
         }
         None
+    }
+
+    /// Rechtsklick auf einen Eintrag: ihn markieren, wenn er es nicht ist, dann das Kontextmenü (2.4).
+    fn right_click(weak: &Weak<Self>, cell: &impl IsA<gtk::Widget>, li: &gtk::ListItem) {
+        let right = gtk::GestureClick::builder().button(3).build();
+        let (w, l) = (weak.clone(), li.downgrade());
+        right.connect_pressed(move |g, _, x, y| {
+            let (Some(pane), Some(li)) = (w.upgrade(), l.upgrade()) else { return };
+            let pos = li.position();
+            if pos == gtk::INVALID_LIST_POSITION {
+                return;
+            }
+            g.set_state(gtk::EventSequenceState::Claimed);
+            if !pane.selection.is_selected(pos) {
+                pane.selection.select_item(pos, true);
+            }
+            if let Some(widget) = g.widget() {
+                pane.context(&widget, x, y, true);
+            }
+        });
+        cell.add_controller(right);
+    }
+
+    /// Rechtsklick ins Leere: Auswahl aufheben, Menü für den Ordner.
+    fn background_click(self: &Rc<Self>) {
+        let right = gtk::GestureClick::builder().button(3).build();
+        let w = Rc::downgrade(self);
+        right.connect_pressed(move |g, _, x, y| {
+            let Some(pane) = w.upgrade() else { return };
+            g.set_state(gtk::EventSequenceState::Claimed);
+            pane.selection.unselect_all();
+            pane.context(&pane.root.clone().upcast(), x, y, false);
+        });
+        self.root.add_controller(right);
+    }
+
+    pub fn connect_context(&self, f: impl Fn(&gtk::Widget, f64, f64, bool) + 'static) {
+        *self.on_context.borrow_mut() = Some(Rc::new(f));
+    }
+
+    fn context(&self, widget: &gtk::Widget, x: f64, y: f64, on_item: bool) {
+        let cb = self.on_context.borrow().clone();
+        if let Some(cb) = cb {
+            cb(widget, x, y, on_item);
+        }
+    }
+
+    /// Menütaste / Umschalt+F10: Menü am markierten Eintrag bzw. oben links im Bereich.
+    pub fn context_from_keyboard(&self) {
+        match self.widget_of_selected() {
+            Some(w) => {
+                let (wd, ht) = (w.width() as f64, w.height() as f64);
+                self.context(&w, (wd / 2.0).min(60.0), ht, true);
+            }
+            None => self.context(&self.root.clone().upcast(), 24.0, 40.0, self.selected_count() > 0),
+        }
     }
 
     fn middle_click(weak: &Weak<Self>, cell: &impl IsA<gtk::Widget>, li: &gtk::ListItem) {

@@ -3,11 +3,13 @@
 //!
 //! Aufruf: `dateimanager [ORDNER|URI …]` – je Angabe ein Fenster, ohne Angabe der Home-Ordner.
 
+mod contextmenu;
 mod dnd;
 mod fileops;
 mod format;
 mod icons;
 mod item;
+mod launch;
 mod pane;
 mod pathbar;
 mod preview;
@@ -87,6 +89,9 @@ fn main() -> glib::ExitCode {
         ("win.paste", &["<Control>v"]),
         ("win.copy-to-other", &["<Shift>F5"]),
         ("win.move-to-other", &["<Shift>F6"]),
+        ("win.copy-path", &["<Control><Shift>c"]),
+        ("win.context-menu", &["Menu", "<Shift>F10"]),
+        ("win.properties", &["<Alt>Return"]),
     ] {
         app.set_accels_for_action(action, keys);
     }

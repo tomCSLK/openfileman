@@ -27,6 +27,8 @@ pub enum Job {
     Copy { sources: Vec<String>, dest: String },
     /// In den Ordner `dest` verschieben
     Move { sources: Vec<String>, dest: String },
+    /// Quellen in die neue Archivdatei `dest` (URI) packen
+    Compress { sources: Vec<String>, dest: String, format: crate::archive::ArchiveFormat },
     Undo(Undo),
 }
 
@@ -55,6 +57,7 @@ pub enum JobKind {
     CreateFile,
     Copy,
     Move,
+    Compress,
     Undo,
 }
 
@@ -68,6 +71,7 @@ impl Job {
             Job::CreateFile { .. } => JobKind::CreateFile,
             Job::Copy { .. } => JobKind::Copy,
             Job::Move { .. } => JobKind::Move,
+            Job::Compress { .. } => JobKind::Compress,
             Job::Undo(_) => JobKind::Undo,
         }
     }
@@ -262,6 +266,9 @@ fn run(id: JobId, job: Job, control: &Control, updates: &async_channel::Sender<U
         Job::CreateFile { parent, name } => create(&parent, &name, false, &mut r),
         Job::Copy { sources, dest } => crate::transfer::run(id, false, &sources, &dest, control, updates, &mut r),
         Job::Move { sources, dest } => crate::transfer::run(id, true, &sources, &dest, control, updates, &mut r),
+        Job::Compress { sources, dest, format } => {
+            crate::archive::run(id, &sources, &dest, format, control, updates, &mut r)
+        }
         Job::Undo(u) => undo(id, u, control, updates, &mut r),
     }
     r

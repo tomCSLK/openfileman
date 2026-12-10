@@ -39,6 +39,8 @@ const LEFT: &[Group] = &[
             ("F2", "Umbenennen"),
             ("Strg+C / Strg+X", "Kopieren / Ausschneiden"),
             ("Strg+V", "Einfügen"),
+            ("Strg+Umschalt+C", "Pfad kopieren"),
+            ("Menü / Umschalt+F10", "Kontextmenü"),
             ("Entf", "In den Papierkorb"),
             ("Umschalt+Entf", "Endgültig löschen"),
             ("Strg+Z", "Rückgängig"),

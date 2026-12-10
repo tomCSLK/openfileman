@@ -4,7 +4,7 @@
 //! (`dm_core::ops`, eigener Thread); hier nur Fragen, Hinweise und das Markieren danach.
 //! Rückgängig gilt für das ganze Programm (wie in Nautilus), nicht je Fenster.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::rc::Rc;
@@ -25,6 +25,8 @@ thread_local! {
     static UNDO_LISTENERS: RefCell<Vec<Box<dyn Fn()>>> = RefCell::new(Vec::new());
     /// „… zum Kopieren gemerkt“: weicht dem nächsten Hinweis, statt ihn aufzuhalten
     static CLIP_TOAST: RefCell<glib::WeakRef<adw::Toast>> = RefCell::new(glib::WeakRef::new());
+    /// Zuletzt gewähltes Archivformat (für diese Sitzung)
+    static LAST_FORMAT: Cell<u32> = const { Cell::new(0) };
 }
 
 /// Wo Fragen und Hinweise erscheinen.
@@ -35,7 +37,7 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    fn toast(&self, text: &str) {
+    pub fn toast(&self, text: &str) {
         self.add(adw::Toast::new(text));
     }
 
@@ -519,6 +521,115 @@ pub fn drop_files(ctx: &Ctx, target: &Rc<Pane>, panes: Vec<Rc<Pane>>, sources: V
             p.after_change();
         }
     });
+}
+
+// ─── Komprimieren (2.4) ──────────────────────────────────────────────────────
+
+/// „Komprimieren …“: Name und Format abfragen, dann als Auftrag mit Fortschritt.
+pub fn compress(ctx: &Ctx, pane: &Rc<Pane>) {
+    use dm_core::archive::ArchiveFormat;
+    let sel = pane.selected();
+    if sel.is_empty() {
+        return;
+    }
+    let dir = pane.location();
+    let entries: Vec<_> = sel.iter().map(|(_, e)| e.clone()).collect();
+    let base = match entries.as_slice() {
+        [one] if one.is_dir() => one.display.clone(),
+        [one] => ops::split_ext(&one.display).0.to_string(),
+        _ => "Archiv".to_string(),
+    };
+    // Gibt es das Archiv schon, gleich einen freien Namen vorschlagen („Fotos (2)“)
+    let ext = ArchiveFormat::ALL[(LAST_FORMAT.with(Cell::get) as usize).min(ArchiveFormat::ALL.len() - 1)].ext();
+    let free = ops::unique_name(&dir, &format!("{base}{ext}"));
+    let base = free.strip_suffix(ext).map(str::to_string).unwrap_or(base);
+    let d = adw::AlertDialog::new(Some("Komprimieren"), Some(&format!("{} in ein Archiv packen", what(&entries))));
+    let name = gtk::Entry::builder().text(base.as_str()).activates_default(true).build();
+    let labels: Vec<&str> = ArchiveFormat::ALL.iter().map(|f| f.label()).collect();
+    let format = gtk::DropDown::from_strings(&labels);
+    format.set_selected(LAST_FORMAT.with(Cell::get));
+    let hint = gtk::Label::builder().xalign(0.0).wrap(true).visible(false).build();
+    hint.add_css_class("error");
+    hint.add_css_class("caption");
+    let fields = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    fields.append(&name);
+    fields.append(&format);
+    fields.append(&hint);
+    d.set_extra_child(Some(&fields));
+    d.add_response("cancel", "Abbrechen");
+    d.add_response("create", "Erstellen");
+    d.set_response_appearance("create", adw::ResponseAppearance::Suggested);
+    d.set_default_response(Some("create"));
+    d.set_close_response("cancel");
+
+    let chosen = |format: &gtk::DropDown| ArchiveFormat::ALL[(format.selected() as usize).min(ArchiveFormat::ALL.len() - 1)];
+    // Name prüfen: leer, „/“ oder vorhanden → Hinweis, „Erstellen“ aus
+    let validate = {
+        let (d, name, format, hint, dir) = (d.clone(), name.clone(), format.clone(), hint.clone(), dir.clone());
+        move || {
+            let full = format!("{}{}", name.text().trim(), chosen(&format).ext());
+            let problem = match ops::check_name(name.text().trim()) {
+                Err(e) => Some(e.to_string()),
+                Ok(()) if dir.child(&full).query_exists(None::<&gio::Cancellable>) => {
+                    Some(format!("„{full}“ gibt es hier schon."))
+                }
+                Ok(()) => None,
+            };
+            hint.set_visible(problem.is_some());
+            hint.set_text(problem.as_deref().unwrap_or(""));
+            d.set_response_enabled("create", problem.is_none());
+        }
+    };
+    validate();
+    let v = validate.clone();
+    name.connect_changed(move |_| v());
+    let v = validate.clone();
+    format.connect_selected_notify(move |_| v());
+
+    let (ctx2, pane2) = (ctx.clone(), pane.clone());
+    let (name2, format2) = (name.clone(), format.clone());
+    d.connect_response(None, move |_, resp| {
+        if resp != "create" {
+            return;
+        }
+        let fmt = chosen(&format2);
+        LAST_FORMAT.with(|c| c.set(format2.selected()));
+        let file_name = format!("{}{}", name2.text().trim(), fmt.ext());
+        let dest = dir.child(&file_name);
+        let sources = uris(&sel);
+        let title = format!("{} → {file_name}", what_uris(&sources));
+        let (ctx3, pane3, dest2) = (ctx2.clone(), pane2.clone(), dest.clone());
+        let job = Job::Compress { sources, dest: dest.uri().to_string(), format: fmt };
+        let id = run(job, move |r| {
+            let ok = r.errors.is_empty() && !r.cancelled;
+            let text = if r.cancelled { "Komprimieren abgebrochen".to_string() } else { format!("„{file_name}“ erstellt") };
+            let shown = crate::transfers::finish(r.id, ok, text.clone());
+            if !shown && ok {
+                let toast = adw::Toast::new(&text);
+                toast.set_button_label(Some("Rückgängig"));
+                toast.set_action_name(Some("win.undo"));
+                ctx3.add(toast);
+            }
+            show_errors(&ctx3, "Komprimieren ging nicht", &r.errors);
+            if ok
+                && pane3.location().equal(&dir_of(&dest2))
+                && let Some(b) = dest2.basename()
+            {
+                pane3.select_names(vec![b.into_os_string()]);
+            }
+            pane3.after_change();
+        });
+        crate::transfers::register(id, "Komprimieren", title);
+    });
+    test_answer(&d);
+    d.present(Some(&ctx.window));
+    // Namen ganz markieren, damit man gleich überschreiben kann
+    name.grab_focus();
+    name.select_region(0, -1);
+}
+
+fn dir_of(f: &gio::File) -> gio::File {
+    f.parent().unwrap_or_else(|| f.clone())
 }
 
 /// Nur im Prüfmodus (`DM_SCHNAPPSCHUSS`): Eingaben, die sonst Tastatur oder Maus bräuchten.

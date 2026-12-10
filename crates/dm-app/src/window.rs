@@ -437,6 +437,15 @@ impl Win {
                 w.pane_changed(&p);
             }
         });
+        // Rechtsklick: Kontextmenü (2.4)
+        let (w, p) = (Rc::downgrade(self), Rc::downgrade(&pane));
+        pane.connect_context(move |widget, x, y, on_item| {
+            if let (Some(w), Some(p)) = (w.upgrade(), p.upgrade()) {
+                w.activate_pane(&p);
+                w.update_file_actions();
+                crate::contextmenu::popup(&w.ops, &p, widget, x, y, on_item);
+            }
+        });
         let w = Rc::downgrade(self);
         pane.connect_open_tab(move |f| {
             if let Some(w) = w.upgrade() {
@@ -731,6 +740,15 @@ impl Win {
         let other = self.other_pane().is_some_and(|o| !o.is_virtual());
         enable("copy-to-other", !typing && n > 0 && other && !pane.is_trash());
         enable("move-to-other", !typing && n > 0 && other && !virt);
+        // Kontextmenü (2.4)
+        let sel = if n > 0 && n < 10_000 { pane.selected() } else { Vec::new() };
+        enable("open", n > 0);
+        enable("open-tab", sel.iter().any(|(_, e)| e.is_dir()));
+        enable("terminal", !typing && (pane.location().path().is_some() || n > 0));
+        enable("copy-path", !typing && (n > 0 || !virt));
+        enable("compress", !typing && n > 0 && !virt && pane.location().path().is_some());
+        enable("properties", false);
+        enable("context-menu", !typing);
     }
 
     /// Der nicht aktive Bereich, wenn geteilt.
@@ -1072,6 +1090,59 @@ fn add_actions(win: &Rc<Win>) {
     add("trash", |w| crate::fileops::trash(&w.ops, &w.pane()));
     add("delete", |w| crate::fileops::delete(&w.ops, &w.pane()));
     add("undo", |w| crate::fileops::undo(&w.ops, w.all_panes()));
+    // Kontextmenü und seine Einträge (2.4)
+    add("context-menu", |w| w.pane().context_from_keyboard());
+    add("terminal", |w| {
+        let pane = w.pane();
+        let sel = pane.selected();
+        // Ein Ordner markiert: dort; sonst im Ordner der Auswahl bzw. im angezeigten Ordner
+        let dir = match sel.as_slice() {
+            [(f, e)] if e.is_dir() => f.clone(),
+            [(f, _), ..] => f.parent().unwrap_or_else(|| pane.location()),
+            [] => pane.location(),
+        };
+        match dir.path() {
+            Some(p) => {
+                if let Err(e) = crate::launch::open_terminal(&p) {
+                    w.ops.toast(&e);
+                }
+            }
+            None => w.ops.toast("Dieser Ort lässt sich nicht im Terminal öffnen"),
+        }
+    });
+    add("copy-path", |w| {
+        let pane = w.pane();
+        let sel = pane.selected();
+        let paths: Vec<String> = if sel.is_empty() {
+            vec![pane.location().parse_name().to_string()]
+        } else {
+            sel.iter().map(|(f, _)| f.parse_name().to_string()).collect()
+        };
+        w.window.clipboard().set_text(&paths.join("\n"));
+        w.ops.toast(&if paths.len() == 1 { "Pfad kopiert".to_string() } else { format!("{} Pfade kopiert", paths.len()) });
+    });
+    add("compress", |w| crate::fileops::compress(&w.ops, &w.pane()));
+    // Eigenschaften folgen mit Schritt 2.5
+    add("properties", |_| {});
+    // Öffnen aus dem Menü: ein Eintrag wie Doppelklick, mehrere Ordner in neuen Tabs
+    for (name, tabs_only) in [("open", false), ("open-tab", true)] {
+        let action = gio::SimpleAction::new(name, None);
+        let weak = Rc::downgrade(win);
+        action.connect_activate(move |_, _| {
+            let Some(w) = weak.upgrade() else { return };
+            let pane = w.pane();
+            let sel = pane.selected();
+            let single = sel.len() == 1 && !tabs_only;
+            for (f, e) in sel {
+                if e.is_dir() && !single {
+                    w.add_tab(f, w.active.get() + 1, false);
+                } else if !tabs_only {
+                    pane.open(f, e.is_dir());
+                }
+            }
+        });
+        window.add_action(&action);
+    }
     // Übertragungskarte öffnen (wenn der Knopf zu sehen ist)
     add("transfers", |w| {
         if w.transfers.button.is_visible() {

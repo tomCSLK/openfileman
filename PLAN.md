@@ -349,6 +349,25 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Alt beim Ablegen fragt „Kopieren / Verschieben / Verknüpfen“.
    - 2.4 **Kontextmenü** mit Schnellleiste, „Öffnen mit“, „In neuem Tab öffnen“, „Im Terminal öffnen“, „Pfad
      kopieren“, „In anderen Bereich kopieren“, Komprimieren.
+     **Umgesetzt 2026-12-10, Test durch den Nutzer offen** (`contextmenu.rs`, `launch.rs`, Kern `archive.rs`).
+     Rechtsklick auf einen Eintrag (markiert ihn, wenn er es nicht ist), Menütaste oder Umschalt+F10: Menü nach
+     Entwurf (310 px, Schnellleiste Ausschneiden/Kopieren/Umbenennen/Löschen, Zeilen mit Kürzel rechts, erste
+     Zeile vorgewählt). „Öffnen mit „Bildbetrachter““ (Standardanwendung, bei Ordnern „Öffnen“), „Öffnen mit …“
+     blättert zur Liste der Anwendungen für den Typ (Standard zuerst und gekennzeichnet). „Im Terminal öffnen“
+     nimmt das in GNOME eingestellte Terminal (`x-terminal-emulator` → hier gnome-terminal) mit Startordner,
+     sonst das erste bekannte; `DM_TERMINAL` überschreibt. „Pfad kopieren“ (Strg+Umschalt+C) legt die Pfade als
+     Text ab. „Komprimieren …“: Name (frei vorgeschlagen) und Format (.zip, .tar.gz, .tar.xz; das zuletzt
+     gewählte bleibt für die Sitzung), Hinweis, wenn es den Namen schon gibt; läuft als Auftrag mit Fortschritt,
+     Pause, Abbruch und Rückgängig, schreibt in eine Teildatei, Verknüpfungen bleiben Verknüpfungen, Rechte und
+     Zeiten kommen mit (Bibliotheken `zip`, `tar`, `flate2`, `lzma-rust2`, alle MIT bzw. Apache-2.0; 3 Tests,
+     geprüft mit `unzip -t` und `tar -x`). Einträge hängen an Fensteraktionen und sind grau, wenn sie nicht
+     gehen. Prüfhilfe `DM_MENUSEITE=apps`. Abweichungen und Ergänzungen: „In neuem Tab öffnen“ nur, wenn ein
+     Ordner dabei ist (der Entwurf zeigt es bei einem Bild); Rechtsklick ins Leere zeigt ein Menü für den Ordner
+     (Neuer Ordner, Neue leere Datei, Einfügen, Terminal, Pfad kopieren, Versteckte Dateien, Eigenschaften), das
+     nicht im Entwurf steht; „Eigenschaften“ (Alt+Enter) ist bis 2.5 grau; Symbole aus Adwaita statt der
+     Strichzeichnungen des Entwurfs; ohne Gleitübergang zur Seite „Öffnen mit“ (GTK 4.14 verkleinert ein
+     offenes Popover nicht, daher neu an derselben Stelle). Nicht maschinell geprüft: der Rechtsklick mit der
+     Maus und der Start des echten Terminals (geprüft mit einem Probe-Programm, das den Startordner notiert).
    - 2.5 **Mehrere umbenennen, Eigenschaften und Rechte** (Alt+Enter).
    - 2.6 **Ordnervergleich** in der geteilten Ansicht.
 3. **Netz und Server:** SMB und SFTP über gvfs, „Mit Server verbinden …“, gespeicherte Verbindungen, Lesezeichen,

@@ -1,6 +1,7 @@
 //! Kern des Dateimanagers: was die Oberfläche über Dateien weiß und wie sie geladen und sortiert werden.
 //! Kein GTK; GIO nur für MIME-Typen und Orte, die keine lokalen Pfade sind.
 
+pub mod archive;
 pub mod category;
 pub mod entry;
 pub mod listing;

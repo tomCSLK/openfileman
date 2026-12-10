@@ -80,6 +80,9 @@ pub struct Pane {
     columns: RefCell<Vec<(gtk::ColumnViewColumn, SortColumn)>>,
     state: RefCell<State>,
     show_hidden: Cell<bool>,
+    /// Spalte „Typ“ ausblenden: in der geteilten Ansicht immer, sonst wenn der Bereich zu schmal ist
+    compact_split: Cell<bool>,
+    compact_narrow: Cell<bool>,
     kind: Cell<KindFilter>,
     /// Meldungen gehen an das Fenster (Toast)
     notify: Box<dyn Fn(&str)>,
@@ -126,6 +129,8 @@ const LIVE_DELAY: Duration = Duration::from_millis(150);
 /// mit 1000 hing das Umschalten bei 20 000 Einträgen fast 9 s, mit 32 bzw. 16 dauert es 60–140 ms. Reicht für
 /// über 1100 px hohe Listen bzw. rund 2000 px breite Symbolansichten.
 const LIST_MAX_ROWS: u32 = 32;
+/// Platz, den die Namensspalte mindestens behält, bevor „Typ“ weicht.
+const NAME_MIN: i32 = 220;
 const ICONS_MAX_COLUMNS: u32 = 16;
 /// Mehr gesammelte Änderungen auf einmal: Ordner neu laden statt einzeln einpflegen.
 const LIVE_MAX: usize = 5000;
@@ -210,7 +215,10 @@ impl Pane {
                 error: None,
                 free: None,
             }),
-            show_hidden: Cell::new(false),
+            // Versteckte Dateien wie zuletzt gewählt (1.10)
+            show_hidden: Cell::new(crate::settings::get().hidden),
+            compact_split: Cell::new(false),
+            compact_narrow: Cell::new(false),
             kind: Cell::new(KindFilter::All),
             notify: Box::new(notify),
             listeners: RefCell::new(Vec::new()),
@@ -378,6 +386,14 @@ impl Pane {
     }
 
     fn connect_signals(self: &Rc<Self>) {
+        // Schmaler Bereich: „Typ“ weg, damit der Name lesbar bleibt (Breite = sichtbarer Teil der Liste)
+        let w = Rc::downgrade(self);
+        self.root.hadjustment().connect_page_size_notify(move |adj| {
+            let width = adj.page_size();
+            let w = w.clone();
+            // Nicht mitten in der Größenberechnung umbauen
+            glib::idle_add_local_once(move || with(&w, |p| p.update_narrow(width)));
+        });
         let weak = Rc::downgrade(self);
         self.filter.set_filter_func(move |obj| {
             let Some(pane) = weak.upgrade() else { return true };
@@ -1050,6 +1066,7 @@ impl Pane {
     }
 
     pub fn set_show_hidden(self: &Rc<Self>, on: bool) {
+        crate::settings::update(|s| s.hidden = on);
         if self.show_hidden.replace(on) != on {
             self.filter.changed(if on { gtk::FilterChange::LessStrict } else { gtk::FilterChange::MoreStrict });
             self.emit_changed();
@@ -1083,7 +1100,32 @@ impl Pane {
     }
 
     /// Schmale Form für die geteilte Ansicht: ohne Spalte „Typ“ (wie im Entwurf).
+    /// Geteilte Ansicht: „Typ“ ausblenden (Entwurf).
     pub fn set_compact(&self, on: bool) {
+        self.compact_split.set(on);
+        self.apply_compact();
+    }
+
+    /// Zu schmal, wenn neben den festen Spalten weniger als `NAME_MIN` für den Namen bliebe.
+    fn update_narrow(&self, width: f64) {
+        if width <= 0.0 {
+            return;
+        }
+        let fixed: i32 = self
+            .columns
+            .borrow()
+            .iter()
+            .filter(|(_, k)| *k != SortColumn::Name)
+            .map(|(c, _)| c.fixed_width().max(0))
+            .sum();
+        let narrow = width < f64::from(fixed + NAME_MIN);
+        if self.compact_narrow.replace(narrow) != narrow {
+            self.apply_compact();
+        }
+    }
+
+    fn apply_compact(&self) {
+        let on = self.compact_split.get() || self.compact_narrow.get();
         for (col, kind) in self.columns.borrow().iter() {
             if *kind == SortColumn::Type {
                 col.set_visible(!on);

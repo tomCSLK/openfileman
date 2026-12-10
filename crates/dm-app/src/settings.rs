@@ -1,4 +1,5 @@
-//! Gemerkte Einstellungen (Schritt 1.10): Fenstergröße, Seitenleiste, Vorschau, Ansicht und Sortierung.
+//! Gemerkte Einstellungen (Schritt 1.10): Fenstergröße, Seitenleiste, Vorschau, versteckte Dateien, Ansicht
+//! und Sortierung.
 //! Gespeichert als Schlüsseldatei `~/.config/dateimanager/einstellungen.ini` (GLib-KeyFile; GSettings bräuchte
 //! ein installiertes Schema, das kommt erst mit dem Paket in Phase 6). Es gilt, was zuletzt gewählt wurde:
 //! neue Fenster, Tabs und Bereiche starten damit. Geschrieben wird gesammelt kurz nach einer Änderung.
@@ -24,6 +25,7 @@ pub struct Settings {
     pub sidebar: bool,
     pub sidebar_width: i32,
     pub preview: bool,
+    pub hidden: bool,
     pub view: ViewMode,
     pub sort: SortColumn,
     pub sort_desc: bool,
@@ -38,6 +40,7 @@ impl Default for Settings {
             sidebar: true,
             sidebar_width: crate::sidebar::WIDTH,
             preview: true,
+            hidden: false,
             view: ViewMode::Details,
             sort: SortColumn::Name,
             sort_desc: false,
@@ -123,6 +126,9 @@ fn load() -> Settings {
     if let Some(v) = boolean("vorschau") {
         s.preview = v;
     }
+    if let Some(v) = boolean("versteckte") {
+        s.hidden = v;
+    }
     if let Some(v) = text("ansicht") {
         s.view = ViewMode::from_id(&v);
     }
@@ -145,6 +151,7 @@ fn save() {
     kf.set_boolean(GROUP, "seitenleiste", s.sidebar);
     kf.set_integer(GROUP, "seitenleiste_breite", s.sidebar_width);
     kf.set_boolean(GROUP, "vorschau", s.preview);
+    kf.set_boolean(GROUP, "versteckte", s.hidden);
     kf.set_string(GROUP, "ansicht", s.view.id());
     kf.set_string(GROUP, "sortierung", sort_id(s.sort));
     kf.set_boolean(GROUP, "absteigend", s.sort_desc);

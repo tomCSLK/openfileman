@@ -921,7 +921,7 @@ fn add_actions(win: &Rc<Win>) {
         let (col, _) = w.pane().sort_state();
         w.pane().set_sort(col, v.get::<bool>().unwrap_or(false));
     });
-    stateful("hidden", false.to_variant(), None, |w, v| w.pane().set_show_hidden(v.get::<bool>().unwrap_or(false)));
+    stateful("hidden", crate::settings::get().hidden.to_variant(), None, |w, v| w.pane().set_show_hidden(v.get::<bool>().unwrap_or(false)));
     // Vorschau rechts, wie im Entwurf anfangs sichtbar
     stateful("preview", crate::settings::get().preview.to_variant(), None, |w, v| {
         let on = v.get::<bool>().unwrap_or(true);

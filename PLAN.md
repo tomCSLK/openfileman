@@ -260,8 +260,10 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      eigener Dialog mit zwei Spalten (Navigation, Ansicht, Auswahl | Tabs, Geteilte Ansicht, Fenster), Tasten als
      Kappen wie in der Statuszeile, deutsche Tastennamen; nicht `GtkShortcutsWindow`, das ab GTK 4.18 veraltet
      ist und unter Zorin „Ctrl“, „Page_Down“ zeigt. Abweichungen: Für die Übersicht gibt es keinen Entwurf
-     (Aufbau nach GNOME-Art); versteckte Dateien (Strg+H) werden bewusst nicht gemerkt (nicht in der Liste von
-     1.10, Nautilus merkt sie); echte Tastendrücke nicht automatisch geprüft (nur die Aktionen).
+     (Aufbau nach GNOME-Art); echte Tastendrücke nicht automatisch geprüft (nur die Aktionen).
+     Nachgezogen auf Wunsch des Nutzers (2026-12-10): versteckte Dateien (Strg+H) werden ebenfalls gemerkt (Liste
+     und Ordnerbaum); ein zu schmaler Bereich blendet die Spalte „Typ“ aus (wie in der geteilten Ansicht), sobald
+     neben den festen Spalten weniger als 220 px für den Namen blieben, und zeigt sie wieder, wenn Platz ist.
 2. **Dateioperationen** nach Entwurf „Kontextmenü, Übertragungen“: Warteschlange mit Fortschritt, Pause und
    Abbruch, Übertragungsfenster mit Konfliktfrage, Knopf in der Statuszeile, Papierkorb, Rückgängig, Umbenennen
    (auch mehrere Dateien), Zwischenablage, Ziehen und Ablegen, Kontextmenü mit Schnellleiste, „Öffnen mit“,

@@ -327,7 +327,7 @@ impl Sidebar {
                 painter: Painter::default(),
                 location: RefCell::new(None),
                 reveal: RefCell::new(None),
-                show_hidden: Cell::new(false),
+                show_hidden: Cell::new(crate::settings::get().hidden),
                 on_navigate: RefCell::new(None),
                 on_open_tab: RefCell::new(None),
                 volumes: gio::VolumeMonitor::get(),

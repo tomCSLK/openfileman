@@ -16,6 +16,7 @@ pub struct PathBar {
     crumbs: gtk::Box,
     scroller: gtk::ScrolledWindow,
     lead: gtk::Image,
+    hint: gtk::Label,
     entry: gtk::Entry,
     location: RefCell<Option<gio::File>>,
     on_navigate: RefCell<Option<NavigateFn>>,
@@ -35,6 +36,12 @@ impl PathBar {
             .hexpand(true)
             .propagate_natural_height(true)
             .build();
+        // Wird die Leiste schmaler oder breiter (z. B. geteilte Ansicht), bleibt das Ende sichtbar
+        // (erst danach: mitten in der Größenberechnung von GTK ginge die Verschiebung verloren)
+        scroller.hadjustment().connect_changed(|adj| {
+            let adj = adj.clone();
+            glib::idle_add_local_once(move || adj.set_value(adj.upper() - adj.page_size()));
+        });
         let hint = gtk::Label::new(Some("Klick ins Leere: Pfad als Text (Strg+L)"));
         hint.add_css_class("dm-hint");
         hint.add_css_class("dim-label");
@@ -65,6 +72,7 @@ impl PathBar {
             crumbs,
             scroller,
             lead,
+            hint,
             entry,
             location: RefCell::new(None),
             on_navigate: RefCell::new(None),
@@ -138,6 +146,13 @@ impl PathBar {
     /// Esc im Textmodus (z. B. Fokus zurück in die Liste).
     pub fn connect_cancel(&self, f: impl Fn() + 'static) {
         *self.on_cancel.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Schmale Form für die Bereiche der geteilten Ansicht: ohne Hinweistext, mit kleinerer Mindestbreite.
+    pub fn set_compact(&self) {
+        self.hint.set_visible(false);
+        self.root.set_width_request(120);
+        self.root.add_css_class("dm-compact");
     }
 
     /// Textmodus (Strg+L): ganzer Pfad markiert.

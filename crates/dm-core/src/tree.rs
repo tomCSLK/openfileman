@@ -84,7 +84,9 @@ fn remote(uri: &str, show_hidden: bool) -> Result<Vec<DirNode>, String> {
             continue;
         }
         let display = info.display_name().to_string();
-        if !show_hidden && (info.is_hidden() || hidden(&display)) {
+        // Nicht jedes GVfs-Backend liefert „is-hidden“ (sonst meldet GIO bei jedem Eintrag einen Fehler)
+        let flagged = info.has_attribute("standard::is-hidden") && info.is_hidden();
+        if !show_hidden && (flagged || hidden(&display)) {
             continue;
         }
         out.push(DirNode { name: info.name().into_os_string(), display, has_children: None });

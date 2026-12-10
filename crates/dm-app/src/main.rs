@@ -10,6 +10,7 @@ mod pane;
 mod pathbar;
 mod preview;
 mod sidebar;
+mod split;
 mod tabs;
 mod window;
 
@@ -46,6 +47,7 @@ fn main() -> glib::ExitCode {
         ("win.prev-tab", &["<Control><Shift>Tab", "<Control><Shift>ISO_Left_Tab", "<Control>Page_Up"]),
         ("win.sidebar", &["F9"]),
         ("win.preview", &["<Alt>p"]),
+        ("win.split", &["F3"]),
     ] {
         app.set_accels_for_action(action, keys);
     }

@@ -946,6 +946,15 @@ impl Pane {
         (column, s.primary_sort_order() == gtk::SortType::Descending)
     }
 
+    /// Schmale Form für die geteilte Ansicht: ohne Spalte „Typ“ (wie im Entwurf).
+    pub fn set_compact(&self, on: bool) {
+        for (col, kind) in self.columns.borrow().iter() {
+            if *kind == SortColumn::Type {
+                col.set_visible(!on);
+            }
+        }
+    }
+
     pub fn set_sort(&self, column: SortColumn, descending: bool) {
         let col = self.columns.borrow().iter().find(|(_, k)| *k == column).map(|(c, _)| c.clone());
         let order = if descending { gtk::SortType::Descending } else { gtk::SortType::Ascending };

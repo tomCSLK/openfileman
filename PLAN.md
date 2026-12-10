@@ -215,6 +215,23 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Mehrfachauswahl zeigt der Entwurf nichts, hier Ordner bzw. Summe; „Öffnen“ hat die Akzentfarbe des
      Systemthemas (Zorin: leichter Verlauf); der Zustand ein/aus wird noch nicht gespeichert (1.10).
    - 1.8 **Geteilte Ansicht** (F3): zwei Bereiche mit eigener Pfadleiste, aktiver Bereich markiert, Tab wechselt.
+     **Umgesetzt 2026-12-10, Test durch den Nutzer offen.** `split.rs`: Jeder Tab hat einen oder zwei Bereiche
+     (wie in Dolphin); F3 oder der Schalter in der Befehlsleiste teilt den aktiven Tab. Rechts startet der neue
+     Bereich dort, wo zuletzt einer geschlossen wurde, sonst am selben Ort (versteckte Dateien und Sortierung
+     übernommen); F3 aus behält den aktiven Bereich. Beide gleich breit, je mit Kopfzeile aus „Hoch“ und
+     Pfadleiste (Strg+L bearbeitet die des aktiven); der aktive mit Akzentlinie oben, getönter Pfadleiste und
+     „AKTIV“. Tab in der Liste wechselt den Bereich, ebenso Klick oder Fokus hinein (dazu Fensteraktion
+     `win.other-pane`). Kopfleiste zeigt geteilt „links ⇄ rechts“ statt der Pfadleiste, ohne Hoch und Neu laden
+     (F5 geht weiter), Suchfeld „Im aktiven Bereich suchen“; Statuszeile „Links: …“, „Rechts: …“ (der aktive
+     in voller Schrift) und Tastenhinweise Tab/F3. Suchfeld, Befehlsleiste, Seitenleiste (auch Baum und Strg+H)
+     wirken auf den aktiven Bereich; der Reiter zeigt dessen Ordner. Geschlossene Bereiche werden freigegeben.
+     Nebenbei: Pfadleisten halten das Ende (aktueller Ordner) auch nach Größenänderung sichtbar; der
+     Ordnerbaum fragt „versteckt“ nur ab, wenn das GVfs-Backend es liefert (vorher rund 390 GIO-Warnungen beim
+     Start). Abweichungen: Tableiste, Befehlsleiste und Seitenleiste bleiben (der Entwurf zeigt sie hier
+     nicht); Vorschau ist geteilt aus (wie im Entwurf, Schalter dann gesperrt) und kommt beim Zurückschalten
+     wieder; Spalte „Typ“ geteilt aus (Entwurf: Name, Geändert, Größe, Vergleich); freier Platz und Ladezeit
+     geteilt nicht in der Statuszeile (wie im Entwurf). Noch nicht: Vergleichsleiste, Abzeichen, Umschalt+F5/F6
+     (Phase 2), Statuspunkt „smb · 4 ms“ (Phase 3), Symbolansicht rechts (1.9), Bereichsbreite ziehen.
    - 1.9 **Listen- und Symbolansicht** (Strg+1/2/3); Vorschaubilder in Phase 5.
    - 1.10 Tastatur vervollständigen, Tastenkürzel-Übersicht, Einstellungen merken (Fenster, Ansicht, Sortierung,
      Seitenleiste, Vorschau).

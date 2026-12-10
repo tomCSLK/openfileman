@@ -1,8 +1,9 @@
 //! Hauptfenster nach dem Entwurf (`PLAN.md` Abschnitt 5, Leinwand „Hauptfenster“):
 //! Kopfleiste (Seitenleiste, Zurück, Vor, Hoch, Neu laden, Pfadleiste, Suchfeld, Hauptmenü),
-//! Tableiste, Befehlsleiste, Seitenleiste, Liste, Statuszeile. Jeder Tab hat seinen eigenen Bereich
-//! ([`Pane`]) mit Verlauf, Suchtext, Sortierung und Filter; Leisten zeigen immer den aktiven.
-//! Rechts der Vorschaubereich ([`Preview`]) für die Auswahl im aktiven Tab. Geteilte Ansicht folgt in 1.8.
+//! Tableiste, Befehlsleiste, Seitenleiste, Liste, Statuszeile. Jeder Tab hat einen Bereich ([`Pane`]) mit
+//! Verlauf, Suchtext, Sortierung und Filter, geteilt (F3) zwei ([`Tab`]); Leisten zeigen immer den aktiven.
+//! Rechts der Vorschaubereich ([`Preview`]) für die Auswahl im aktiven Bereich (nicht in der geteilten
+//! Ansicht, wie im Entwurf).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -16,6 +17,7 @@ use crate::pane::Pane;
 use crate::pathbar::{PathBar, special_place};
 use crate::preview::{Preview, Selection};
 use crate::sidebar::{Sidebar, place_icon};
+use crate::split::{Panel, Tab};
 use crate::tabs::TabBar;
 
 struct Win {
@@ -23,18 +25,28 @@ struct Win {
     toasts: adw::ToastOverlay,
     stack: gtk::Stack,
     tabbar: Rc<TabBar>,
-    /// Ein Bereich je Tab, in der Reihenfolge der Tableiste
-    panes: RefCell<Vec<Rc<Pane>>>,
+    /// Die Tabs in der Reihenfolge der Tableiste, je mit einem oder zwei Bereichen
+    tabs: RefCell<Vec<Rc<Tab>>>,
     active: Cell<usize>,
     sidebar: Rc<Sidebar>,
     preview: Rc<Preview>,
+    /// Vorschau eingeschaltet (Alt+P); sichtbar nur, wenn der Tab nicht geteilt ist
+    preview_on: Cell<bool>,
+    preview_toggle: gtk::ToggleButton,
     sidebar_toggle: gtk::ToggleButton,
     pathbar: Rc<PathBar>,
+    /// Geteilt statt der Pfadleiste: „links ⇄ rechts“
+    title: gtk::Label,
     search: gtk::SearchEntry,
     back: gtk::Button,
     forward: gtk::Button,
     up: gtk::Button,
+    reload: gtk::Button,
     status: gtk::Label,
+    /// Geteilt: Zustand des rechten Bereichs (links steht in `status`)
+    status2: gtk::Label,
+    /// Geteilt: Tastenhinweise statt freiem Platz und Ladezeit
+    keys: gtk::Box,
     free: gtk::Label,
     timing: gtk::Label,
     filter_label: gtk::Label,
@@ -85,6 +97,9 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     pathbar.root.set_margin_start(4);
     pathbar.root.set_margin_end(4);
     bar.append(&pathbar.root);
+    let title = gtk::Label::builder().hexpand(true).ellipsize(gtk::pango::EllipsizeMode::Middle).visible(false).build();
+    title.add_css_class("dm-split-title");
+    bar.append(&title);
 
     let menu = gio::Menu::new();
     menu.append(Some("Neuer Tab"), Some("win.new-tab"));
@@ -112,21 +127,36 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     let header = gtk::WindowHandle::builder().child(&bar).build();
 
     // ─── Befehlsleiste ───
-    let (cmdbar, filter_label) = command_bar();
+    let (cmdbar, filter_label, preview_toggle) = command_bar();
 
     // ─── Statuszeile ───
     let status = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
     status.add_css_class("dm-status-main");
+    let status2 = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).visible(false).build();
     let free = gtk::Label::new(None);
     let timing = gtk::Label::new(None);
     let statusbar = gtk::Box::new(gtk::Orientation::Horizontal, 16);
     statusbar.add_css_class("dm-statusbar");
     statusbar.append(&status);
+    statusbar.append(&status2);
     statusbar.append(&free);
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     spacer.set_hexpand(true);
     statusbar.append(&spacer);
     statusbar.append(&timing);
+    // Tastenhinweise der geteilten Ansicht wie im Entwurf (Kopieren/Verschieben nach drüben folgt in Phase 2)
+    let keys = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    keys.set_visible(false);
+    for (key, text) in [("Tab", "anderer Bereich"), ("F3", "geteilt an/aus")] {
+        let b = gtk::Box::new(gtk::Orientation::Horizontal, 5);
+        let k = gtk::Label::new(Some(key));
+        k.add_css_class("dm-kbd");
+        k.set_valign(gtk::Align::Center);
+        b.append(&k);
+        b.append(&gtk::Label::new(Some(text)));
+        keys.append(&b);
+    }
+    statusbar.append(&keys);
 
     let tabbar = TabBar::new();
 
@@ -171,17 +201,23 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
         toasts,
         stack,
         tabbar: tabbar.clone(),
-        panes: RefCell::new(Vec::new()),
+        tabs: RefCell::new(Vec::new()),
         active: Cell::new(0),
         sidebar: sidebar.clone(),
         preview: preview.clone(),
+        preview_on: Cell::new(true),
+        preview_toggle,
         sidebar_toggle: sidebar_toggle.clone(),
         pathbar: pathbar.clone(),
+        title,
         search: search.clone(),
         back,
         forward,
         up: up.clone(),
+        reload: reload.clone(),
         status,
+        status2,
+        keys,
         free,
         timing,
         filter_label,
@@ -293,23 +329,19 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
 }
 
 impl Win {
-    /// Der Bereich des aktiven Tabs.
-    fn pane(&self) -> Rc<Pane> {
-        self.panes.borrow()[self.active.get()].clone()
+    fn tab(&self) -> Rc<Tab> {
+        self.tabs.borrow()[self.active.get()].clone()
     }
 
-    /// Neuer Tab an Position `at`; `activate`: gleich dorthin wechseln, sonst im Hintergrund öffnen.
-    fn add_tab(self: &Rc<Self>, location: gio::File, at: usize, activate: bool) {
+    /// Der aktive Bereich des aktiven Tabs; auf ihn wirken Kopf-, Befehls- und Seitenleiste.
+    fn pane(&self) -> Rc<Pane> {
+        self.tab().active_panel().pane.clone()
+    }
+
+    /// Neuer Bereich mit allen Verbindungen zum Fenster.
+    fn new_panel(self: &Rc<Self>, location: gio::File) -> Rc<Panel> {
         let t = self.toasts.clone();
         let pane = Pane::new(location, move |msg| t.add_toast(adw::Toast::new(msg)));
-        self.stack.add_child(&pane.root);
-        let at = at.min(self.panes.borrow().len());
-        let had = !self.panes.borrow().is_empty();
-        self.panes.borrow_mut().insert(at, pane.clone());
-        self.tabbar.insert(at);
-        if had && at <= self.active.get() {
-            self.active.set(self.active.get() + 1);
-        }
         let w = Rc::downgrade(self);
         let p = Rc::downgrade(&pane);
         pane.connect_changed(move || {
@@ -323,7 +355,58 @@ impl Win {
                 w.add_tab(f, w.active.get() + 1, false);
             }
         });
-        self.update_tab(&pane);
+        let panel = Panel::new(pane.clone());
+
+        // Fokus oder Klick in einen Bereich macht ihn zum aktiven
+        let focus = gtk::EventControllerFocus::new();
+        let (w, p) = (Rc::downgrade(self), Rc::downgrade(&pane));
+        focus.connect_enter(move |_| {
+            if let (Some(w), Some(p)) = (w.upgrade(), p.upgrade()) {
+                w.activate_pane(&p);
+            }
+        });
+        panel.root.add_controller(focus);
+        let click = gtk::GestureClick::builder().button(0).propagation_phase(gtk::PropagationPhase::Capture).build();
+        let (w, p) = (Rc::downgrade(self), Rc::downgrade(&pane));
+        click.connect_pressed(move |_, _, _, _| {
+            if let (Some(w), Some(p)) = (w.upgrade(), p.upgrade()) {
+                w.activate_pane(&p);
+            }
+        });
+        panel.root.add_controller(click);
+
+        // Tab in der Liste: zum anderen Bereich (nur geteilt; sonst wie gewohnt weiter im Fokus)
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let w = Rc::downgrade(self);
+        keys.connect_key_pressed(move |_, key, _, mods| {
+            use gtk::gdk::{Key, ModifierType as M};
+            let tab_key = matches!(key, Key::Tab | Key::ISO_Left_Tab | Key::KP_Tab);
+            if tab_key
+                && (mods - M::SHIFT_MASK).is_empty()
+                && let Some(w) = w.upgrade()
+                && w.switch_pane()
+            {
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        pane.root.add_controller(keys);
+        panel
+    }
+
+    /// Neuer Tab an Position `at`; `activate`: gleich dorthin wechseln, sonst im Hintergrund öffnen.
+    fn add_tab(self: &Rc<Self>, location: gio::File, at: usize, activate: bool) {
+        let tab = Tab::new(self.new_panel(location));
+        self.stack.add_child(&tab.root);
+        let at = at.min(self.tabs.borrow().len());
+        let had = !self.tabs.borrow().is_empty();
+        self.tabs.borrow_mut().insert(at, tab.clone());
+        self.tabbar.insert(at);
+        if had && at <= self.active.get() {
+            self.active.set(self.active.get() + 1);
+        }
+        self.update_tab(&tab);
         if activate {
             self.select(at);
         } else {
@@ -332,17 +415,17 @@ impl Win {
     }
 
     fn select(&self, index: usize) {
-        let Some(pane) = self.panes.borrow().get(index).cloned() else { return };
+        let Some(tab) = self.tabs.borrow().get(index).cloned() else { return };
         self.active.set(index);
-        self.stack.set_visible_child(&pane.root);
+        self.stack.set_visible_child(&tab.root);
         self.tabbar.set_active(index);
         self.refresh();
-        pane.focus_list();
+        self.pane().focus_list();
     }
 
     /// Tab schließen; der letzte schließt das Fenster. Danach ist der rechte Nachbar aktiv (wie im Browser).
     fn close_tab(&self, index: usize) {
-        let n = self.panes.borrow().len();
+        let n = self.tabs.borrow().len();
         if index >= n {
             return;
         }
@@ -350,8 +433,8 @@ impl Win {
             self.window.close();
             return;
         }
-        let pane = self.panes.borrow_mut().remove(index);
-        self.stack.remove(&pane.root);
+        let tab = self.tabs.borrow_mut().remove(index);
+        self.stack.remove(&tab.root);
         self.tabbar.remove(index);
         let active = self.active.get();
         let next = if index < active { active - 1 } else { active.min(n - 2) };
@@ -360,44 +443,111 @@ impl Win {
     }
 
     fn cycle_tab(&self, step: isize) {
-        let n = self.panes.borrow().len() as isize;
+        let n = self.tabs.borrow().len() as isize;
         let next = (self.active.get() as isize + step).rem_euclid(n);
         self.select(next as usize);
     }
 
-    fn pane_changed(&self, pane: &Rc<Pane>) {
-        self.update_tab(pane);
-        if Rc::ptr_eq(pane, &self.pane()) {
+    /// Geteilte Ansicht im aktiven Tab an oder aus (F3). An: rechts ein zweiter Bereich (dort, wo zuletzt
+    /// einer geschlossen wurde, sonst am selben Ort, mit denselben Ansichtseinstellungen); der bisherige
+    /// bleibt aktiv. Aus: der aktive Bereich bleibt.
+    fn set_split(self: &Rc<Self>, on: bool) {
+        let tab = self.tab();
+        if tab.is_split() == on {
+            return;
+        }
+        if on {
+            let current = self.pane();
+            let panel = self.new_panel(tab.next_location());
+            panel.pane.set_show_hidden(current.show_hidden());
+            let (col, desc) = current.sort_state();
+            panel.pane.set_sort(col, desc);
+            tab.split(panel);
+        } else {
+            tab.unsplit();
+        }
+        self.update_tab(&tab);
+        self.refresh();
+        self.pane().focus_list();
+    }
+
+    /// Tab: in den anderen Bereich; `false`, wenn nicht geteilt.
+    fn switch_pane(&self) -> bool {
+        let tab = self.tab();
+        if !tab.is_split() {
+            return false;
+        }
+        let other = 1 - tab.active_index();
+        tab.panels()[other].pane.focus_list();
+        // Fokus-Signal macht ihn aktiv; falls die Liste den Fokus schon hatte, hier sicherstellen
+        if tab.activate(other) {
+            self.update_tab(&tab);
+            self.refresh();
+        }
+        true
+    }
+
+    fn activate_pane(&self, pane: &Rc<Pane>) {
+        let tab = self.tab();
+        if let Some(i) = tab.contains(pane)
+            && tab.activate(i)
+        {
+            self.update_tab(&tab);
             self.refresh();
         }
     }
 
-    fn update_tab(&self, pane: &Rc<Pane>) {
-        let Some(i) = self.panes.borrow().iter().position(|p| Rc::ptr_eq(p, pane)) else { return };
-        let loc = pane.location();
+    fn pane_changed(&self, pane: &Rc<Pane>) {
+        let Some(tab) = self.tabs.borrow().iter().find(|t| t.contains(pane).is_some()).cloned() else { return };
+        for p in tab.panels() {
+            p.sync();
+        }
+        self.update_tab(&tab);
+        if Rc::ptr_eq(&tab, &self.tab()) {
+            self.refresh();
+        }
+    }
+
+    /// Reiter beschriften: Ort des aktiven Bereichs.
+    fn update_tab(&self, tab: &Rc<Tab>) {
+        let Some(i) = self.tabs.borrow().iter().position(|t| Rc::ptr_eq(t, tab)) else { return };
+        let loc = tab.active_panel().pane.location();
         self.tabbar.set_tab(i, &folder_name(&loc), &loc.parse_name(), place_icon(&loc));
     }
 
     /// Kopfleiste, Befehlsleiste und Statuszeile an den Zustand des aktiven Bereichs angleichen.
     fn refresh(&self) {
+        let tab = self.tab();
+        let split = tab.is_split();
         let pane = self.pane();
         let loc = pane.location();
-        // Der Baum zeigt versteckte Ordner wie die Liste des aktiven Tabs (vor dem Aufklappen zum Ort)
+        // Der Baum zeigt versteckte Ordner wie die Liste des aktiven Bereichs (vor dem Aufklappen zum Ort)
         self.sidebar.set_show_hidden(pane.show_hidden());
         let moved = !self
             .shown
             .borrow()
             .as_ref()
             .is_some_and(|(p, l)| std::ptr::eq(*p, Rc::as_ptr(&pane)) && l.equal(&loc));
+        let name = folder_name(&loc);
         if moved {
             *self.shown.borrow_mut() = Some((Rc::as_ptr(&pane), loc.clone()));
             self.pathbar.set_location(&loc);
             self.sidebar.set_location(&loc);
-            let name = folder_name(&loc);
-            // Jeder Tab hat seinen Suchtext; nach einem Ordnerwechsel ist er leer
+            // Jeder Bereich hat seinen Suchtext; nach einem Ordnerwechsel ist er leer
             self.search.set_text(&pane.filter_text());
-            self.search.set_placeholder_text(Some(&format!("In „{name}“ suchen (Strg+F)")));
             self.window.set_title(Some(&name));
+        }
+        // Geteilt wie im Entwurf: Titel „links ⇄ rechts“ statt der Pfadleiste, „Hoch“ je Bereich
+        self.pathbar.root.set_visible(!split);
+        self.title.set_visible(split);
+        self.up.set_visible(!split);
+        self.reload.set_visible(!split);
+        let panes: Vec<Rc<Pane>> = tab.panels().iter().map(|p| p.pane.clone()).collect();
+        if split {
+            self.title.set_text(&format!("{} ⇄ {}", folder_name(&panes[0].location()), folder_name(&panes[1].location())));
+            self.search.set_placeholder_text(Some("Im aktiven Bereich suchen (Strg+F)"));
+        } else {
+            self.search.set_placeholder_text(Some(&format!("In „{name}“ suchen (Strg+F)")));
         }
         self.back.set_sensitive(pane.can_go_back());
         self.forward.set_sensitive(pane.can_go_forward());
@@ -405,28 +555,25 @@ impl Win {
         self.sync_action_states();
 
         let s = pane.status();
-        let text = if let Some(err) = &s.error {
-            err.clone()
-        } else if s.loading && s.total == 0 {
-            "lädt …".to_string()
-        } else {
-            let mut t = if s.shown == s.total {
-                format!("{} {}", s.shown, if s.shown == 1 { "Element" } else { "Elemente" })
-            } else {
-                format!("{} von {} Elementen", s.shown, s.total)
-            };
-            if s.selected > 0 {
-                t.push_str(&format!(" · {} ausgewählt", s.selected));
-                if s.selected_bytes > 0 {
-                    t.push_str(&format!(" ({})", glib::format_size(s.selected_bytes)));
+        if split {
+            // Wie im Entwurf: „Links: …“ und „Rechts: …“, der aktive in voller Schrift
+            for (i, label) in [&self.status, &self.status2].into_iter().enumerate() {
+                let side = if i == 0 { "Links" } else { "Rechts" };
+                label.set_text(&format!("{side}: {}", status_text(&panes[i])));
+                if i == tab.active_index() {
+                    label.add_css_class("dm-status-main");
+                } else {
+                    label.remove_css_class("dm-status-main");
                 }
             }
-            if pane.show_hidden() {
-                t.push_str(" · versteckte sichtbar");
-            }
-            t
-        };
-        self.status.set_text(&text);
+        } else {
+            self.status.set_text(&status_text(&pane));
+            self.status.add_css_class("dm-status-main");
+        }
+        self.status2.set_visible(split);
+        self.keys.set_visible(split);
+        self.free.set_visible(!split);
+        self.timing.set_visible(!split);
         self.free.set_text(&s.free.map(|f| format!("{} frei", glib::format_size(f))).unwrap_or_default());
         self.timing.set_text(&match (s.loading, s.elapsed) {
             (true, _) => "lädt …".to_string(),
@@ -436,10 +583,21 @@ impl Win {
         let kind = pane.kind_filter();
         self.filter_label.set_text(if kind == KindFilter::All { "Filter" } else { kind.label() });
 
-        if self.preview.is_active() {
+        // Vorschau: geteilt nicht (der Entwurf zeigt dort keine; die Bereiche brauchen die Breite)
+        let want = self.preview_on.get() && !split;
+        if self.preview.is_active() != want {
+            self.preview.set_active(want);
+        }
+        self.preview_toggle.set_sensitive(!split);
+        self.preview_toggle.set_tooltip_text(Some(if split {
+            "Vorschau (Alt+P) – in der geteilten Ansicht aus"
+        } else {
+            "Vorschau (Alt+P)"
+        }));
+        if want {
             let sel = match (s.selected, pane.single_selected()) {
                 (1, Some((file, entry))) => Selection::One { file, entry },
-                (0, _) => Selection::Folder { name: folder_name(&loc), file: loc, count: s.shown },
+                (0, _) => Selection::Folder { name, file: loc, count: s.shown },
                 (n, _) => Selection::Many { count: n, bytes: s.selected_bytes },
             };
             self.preview.show(sel);
@@ -453,7 +611,34 @@ impl Win {
         set_state(&self.window, "sort-desc", desc.to_variant());
         set_state(&self.window, "hidden", pane.show_hidden().to_variant());
         set_state(&self.window, "kind", pane.kind_filter().id().to_variant());
+        set_state(&self.window, "split", self.tab().is_split().to_variant());
     }
+}
+
+/// Zeile der Statusleiste für einen Bereich: Anzahl, Auswahl mit Größe, ggf. Fehler oder „lädt …“.
+fn status_text(pane: &Pane) -> String {
+    let s = pane.status();
+    if let Some(err) = &s.error {
+        return err.clone();
+    }
+    if s.loading && s.total == 0 {
+        return "lädt …".to_string();
+    }
+    let mut t = if s.shown == s.total {
+        format!("{} {}", s.shown, if s.shown == 1 { "Element" } else { "Elemente" })
+    } else {
+        format!("{} von {} Elementen", s.shown, s.total)
+    };
+    if s.selected > 0 {
+        t.push_str(&format!(" · {} ausgewählt", s.selected));
+        if s.selected_bytes > 0 {
+            t.push_str(&format!(" ({})", glib::format_size(s.selected_bytes)));
+        }
+    }
+    if pane.show_hidden() {
+        t.push_str(" · versteckte sichtbar");
+    }
+    t
 }
 
 fn set_state(window: &adw::ApplicationWindow, name: &str, value: glib::Variant) {
@@ -515,7 +700,7 @@ fn labeled(icon: Option<&gtk::Image>, text: &str) -> (gtk::Box, gtk::Label) {
 }
 
 /// Befehlsleiste wie im Entwurf. Dateibefehle sind sichtbar, arbeiten aber erst ab Phase 2.
-fn command_bar() -> (gtk::Box, gtk::Label) {
+fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton) {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     bar.add_css_class("dm-commandbar");
 
@@ -624,12 +809,13 @@ fn command_bar() -> (gtk::Box, gtk::Label) {
     bar.append(&preview);
     let split = gtk::ToggleButton::builder()
         .icon_name("view-dual-symbolic")
-        .tooltip_text("Geteilte Ansicht (F3) – kommt mit Schritt 1.8")
-        .sensitive(false)
+        .tooltip_text("Geteilte Ansicht (F3)")
+        .action_name("win.split")
         .build();
     split.add_css_class("flat");
+    split.add_css_class("dm-toggle");
     bar.append(&split);
-    (bar, filter_label)
+    (bar, filter_label, preview)
 }
 
 fn separator() -> gtk::Separator {
@@ -654,7 +840,15 @@ fn add_actions(win: &Rc<Win>) {
     add("forward", |w| w.pane().go_forward());
     add("up", |w| w.pane().go_up());
     add("home", |w| w.pane().go_home());
-    add("location", |w| w.pathbar.edit());
+    // Strg+L: geteilt die Pfadleiste des aktiven Bereichs, sonst die in der Kopfleiste
+    add("location", |w| {
+        let tab = w.tab();
+        if tab.is_split() {
+            tab.active_panel().edit_location();
+        } else {
+            w.pathbar.edit();
+        }
+    });
     add("filter", |w| {
         w.search.grab_focus();
     });
@@ -667,6 +861,10 @@ fn add_actions(win: &Rc<Win>) {
         if let Some(app) = w.window.application().and_downcast::<adw::Application>() {
             open(&app, &[w.pane().location()]);
         }
+    });
+    // Anderer Bereich der geteilten Ansicht (in der Liste auch per Tab)
+    add("other-pane", |w| {
+        w.switch_pane();
     });
     add("sidebar", |w| w.sidebar_toggle.set_active(!w.sidebar_toggle.is_active()));
     add("about", |w| {
@@ -694,7 +892,7 @@ fn add_actions(win: &Rc<Win>) {
     let weak = Rc::downgrade(win);
     action.connect_activate(move |_, v| {
         let (Some(w), Some(n)) = (weak.upgrade(), v.and_then(|v| v.get::<i32>())) else { return };
-        let len = w.panes.borrow().len();
+        let len = w.tabs.borrow().len();
         let i = if n >= 8 { len - 1 } else { (n as usize).min(len - 1) };
         w.select(i);
     });
@@ -722,9 +920,18 @@ fn add_actions(win: &Rc<Win>) {
     stateful("hidden", false.to_variant(), None, |w, v| w.pane().set_show_hidden(v.get::<bool>().unwrap_or(false)));
     // Vorschau rechts, wie im Entwurf anfangs sichtbar
     stateful("preview", true.to_variant(), None, |w, v| {
-        w.preview.set_active(v.get::<bool>().unwrap_or(true));
+        w.preview_on.set(v.get::<bool>().unwrap_or(true));
         w.refresh();
     });
+    // F3: geteilte Ansicht im aktiven Tab
+    let action = gio::SimpleAction::new_stateful("split", None, &false.to_variant());
+    let weak = Rc::downgrade(win);
+    action.connect_change_state(move |a, v| {
+        let (Some(w), Some(v)) = (weak.upgrade(), v) else { return };
+        a.set_state(v);
+        w.set_split(v.get::<bool>().unwrap_or(false));
+    });
+    window.add_action(&action);
     stateful("kind", KindFilter::All.id().to_variant(), Some(glib::VariantTy::STRING), |w, v| {
         w.pane().set_kind_filter(KindFilter::from_id(v.str().unwrap_or("")).unwrap_or_default());
     });

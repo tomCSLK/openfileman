@@ -48,6 +48,9 @@ fn main() -> glib::ExitCode {
         ("win.sidebar", &["F9"]),
         ("win.preview", &["<Alt>p"]),
         ("win.split", &["F3"]),
+        ("win.view::details", &["<Control>1", "<Control>KP_1"]),
+        ("win.view::list", &["<Control>2", "<Control>KP_2"]),
+        ("win.view::icons", &["<Control>3", "<Control>KP_3"]),
     ] {
         app.set_accels_for_action(action, keys);
     }

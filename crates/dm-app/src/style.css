@@ -384,3 +384,32 @@ button.dm-pv-btn,
   background-color: @view_bg_color;
   color: @window_fg_color;
 }
+
+/* Liste und Symbole (1.9): Zellen abgerundet, Auswahl wie in der Detailansicht */
+gridview.dm-grid {
+  background-color: @view_bg_color;
+  padding: 6px;
+}
+gridview.dm-grid > child {
+  border-radius: 8px;
+  margin: 2px;
+}
+gridview.dm-listmode > child {
+  padding: 0 10px;
+  min-height: 30px;
+  border-radius: 6px;
+}
+gridview.dm-icons {
+  padding: 14px 16px;
+}
+gridview.dm-icons > child {
+  padding: 8px 6px;
+}
+gridview.dm-icons .dm-icon-name {
+  font-size: 12px;
+}
+gridview.dm-grid > child:selected {
+  background-color: alpha(@accent_bg_color, 0.16);
+  box-shadow: inset 0 0 0 1px @accent_bg_color;
+  color: @view_fg_color;
+}

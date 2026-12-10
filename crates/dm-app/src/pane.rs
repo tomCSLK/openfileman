@@ -21,6 +21,37 @@ use crate::item::{Item, entry_of};
 
 type OpenFn = Rc<dyn Fn(gio::File)>;
 
+/// Ansicht der Liste (Strg+1/2/3). Alle drei zeigen dasselbe Modell: Auswahl und Sortierung bleiben beim
+/// Wechsel erhalten.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ViewMode {
+    /// Spalten Name, Geändert, Größe, Typ
+    #[default]
+    Details,
+    /// Kleine Symbole, Namen in Spalten von oben nach unten (wie „Liste“ im Windows-Explorer)
+    List,
+    /// Große Symbole in Kacheln
+    Icons,
+}
+
+impl ViewMode {
+    pub fn id(self) -> &'static str {
+        match self {
+            ViewMode::Details => "details",
+            ViewMode::List => "list",
+            ViewMode::Icons => "icons",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Self {
+        match id {
+            "list" => ViewMode::List,
+            "icons" => ViewMode::Icons,
+            _ => ViewMode::Details,
+        }
+    }
+}
+
 /// Was Kopf- und Statuszeile anzeigen.
 #[derive(Clone, Debug, Default)]
 pub struct Status {
@@ -38,6 +69,10 @@ pub struct Pane {
     /// Wurzel-Widget, wird in Fenster, Tab oder geteilte Ansicht gesetzt
     pub root: gtk::ScrolledWindow,
     view: gtk::ColumnView,
+    /// „Liste“ und „Symbole“ (Strg+2/3), über demselben Auswahlmodell wie `view`
+    list_grid: gtk::GridView,
+    icon_grid: gtk::GridView,
+    mode: Cell<ViewMode>,
     store: gio::ListStore,
     filter: gtk::CustomFilter,
     sorted: gtk::SortListModel,
@@ -87,6 +122,11 @@ struct Live {
 
 /// Wartezeit, in der Änderungen gesammelt werden (z. B. beim Kopieren vieler Dateien).
 const LIVE_DELAY: Duration = Duration::from_millis(150);
+/// Höchstzahl der Zeilen in „Liste“ bzw. Spalten in „Symbole“. GTK 4.14 legt Arbeit je möglicher Spalte an:
+/// mit 1000 hing das Umschalten bei 20 000 Einträgen fast 9 s, mit 32 bzw. 16 dauert es 60–140 ms. Reicht für
+/// über 1100 px hohe Listen bzw. rund 2000 px breite Symbolansichten.
+const LIST_MAX_ROWS: u32 = 32;
+const ICONS_MAX_COLUMNS: u32 = 16;
 /// Mehr gesammelte Änderungen auf einmal: Ordner neu laden statt einzeln einpflegen.
 const LIVE_MAX: usize = 5000;
 
@@ -128,11 +168,28 @@ impl Pane {
         view.set_enable_rubberband(true);
         view.add_css_class("dm-list");
 
+        // Liste: waagerecht laufend, Spalten von oben nach unten gefüllt. Die Raster bekommen das Modell erst,
+        // wenn sie gezeigt werden: eine unsichtbare Ansicht am Modell arbeitet sonst jede Änderung mit (bei
+        // 20 000 Einträgen dauerte das Laden und Schließen ein Vielfaches)
+        let list_grid = gtk::GridView::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .max_columns(LIST_MAX_ROWS)
+            .enable_rubberband(true)
+            .build();
+        list_grid.add_css_class("dm-grid");
+        list_grid.add_css_class("dm-listmode");
+        let icon_grid = gtk::GridView::builder().max_columns(ICONS_MAX_COLUMNS).enable_rubberband(true).build();
+        icon_grid.add_css_class("dm-grid");
+        icon_grid.add_css_class("dm-icons");
+
         let root = gtk::ScrolledWindow::builder().child(&view).vexpand(true).hexpand(true).build();
 
         let pane = Rc::new(Self {
             root,
             view,
+            list_grid,
+            icon_grid,
+            mode: Cell::new(ViewMode::Details),
             store,
             filter,
             sorted,
@@ -164,6 +221,7 @@ impl Pane {
         });
 
         pane.add_columns();
+        pane.add_grid_factories();
         if let Some(s) = pane.view.sorter() {
             sorter.append(s);
         }
@@ -223,6 +281,65 @@ impl Pane {
         self.text_column("Typ", 180, 0.0, SortColumn::Type, format::kind);
     }
 
+    /// Zellen für „Liste“ (kleines Symbol, Name) und „Symbole“ (großes Symbol, Name darunter).
+    fn add_grid_factories(self: &Rc<Self>) {
+        for (grid, big) in [(&self.list_grid, false), (&self.icon_grid, true)] {
+            let factory = gtk::SignalListItemFactory::new();
+            let weak = Rc::downgrade(self);
+            factory.connect_setup(move |_, obj| {
+                let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
+                let (cell, image, label) = if big {
+                    let cell = gtk::Box::new(gtk::Orientation::Vertical, 6);
+                    // Breit genug für übliche Namen wie „IMG_4801.jpg“; übriger Platz geht gleichmäßig an die Spalten
+                    cell.set_width_request(112);
+                    let image = gtk::Image::new();
+                    image.set_pixel_size(64);
+                    let label = gtk::Label::builder()
+                        .ellipsize(gtk::pango::EllipsizeMode::End)
+                        .max_width_chars(16)
+                        .justify(gtk::Justification::Center)
+                        .build();
+                    label.add_css_class("dm-icon-name");
+                    (cell, image, label)
+                } else {
+                    let cell = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                    cell.set_width_request(240);
+                    let image = gtk::Image::new();
+                    image.set_pixel_size(18);
+                    let label = gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build();
+                    (cell, image, label)
+                };
+                cell.append(&image);
+                cell.append(&label);
+                Self::middle_click(&weak, &cell, li);
+                li.set_child(Some(&cell));
+            });
+            factory.connect_bind(move |_, obj| {
+                let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
+                let item = li.item().and_downcast::<Item>().expect("Item");
+                let e = item.entry();
+                let cell = li.child().and_downcast::<gtk::Box>().expect("Box");
+                let image = cell.first_child().and_downcast::<gtk::Image>().expect("Image");
+                let dark = adw::StyleManager::default().is_dark();
+                let texture = if big { icons::file_sized(Category::of(&e), dark, 128) } else { icons::file(Category::of(&e), dark) };
+                match texture {
+                    Some(t) => image.set_paintable(Some(&t)),
+                    None => image.set_from_gicon(&gio::content_type_get_symbolic_icon(&e.content_type)),
+                }
+                cell.last_child().and_downcast::<gtk::Label>().expect("Label").set_text(&e.display);
+                if e.hidden {
+                    cell.add_css_class("dim-label");
+                } else {
+                    cell.remove_css_class("dim-label");
+                }
+                // Voller Name als Hinweis (in den Ansichten oft gekürzt)
+                let tip = if e.symlink { format!("{} (Verknüpfung)", e.display) } else { e.display.clone() };
+                cell.set_tooltip_text(Some(&tip));
+            });
+            grid.set_factory(Some(&factory));
+        }
+    }
+
     fn text_column(
         self: &Rc<Self>,
         title: &str,
@@ -274,19 +391,25 @@ impl Pane {
 
         let w = Rc::downgrade(self);
         self.view.connect_activate(move |_, pos| with(&w, |p| p.activate(pos)));
+        for grid in [&self.list_grid, &self.icon_grid] {
+            let w = Rc::downgrade(self);
+            grid.connect_activate(move |_, pos| with(&w, |p| p.activate(pos)));
+        }
 
 
         // Rücktaste = hoch, nur wenn die Liste den Fokus hat (in Textfeldern löscht sie)
-        let shortcuts = gtk::ShortcutController::new();
-        let w = Rc::downgrade(self);
-        shortcuts.add_shortcut(gtk::Shortcut::new(
-            gtk::ShortcutTrigger::parse_string("BackSpace"),
-            Some(gtk::CallbackAction::new(move |_, _| {
-                with(&w, |p| p.go_up());
-                glib::Propagation::Stop
-            })),
-        ));
-        self.view.add_controller(shortcuts);
+        for widget in [self.view.upcast_ref::<gtk::Widget>(), self.list_grid.upcast_ref(), self.icon_grid.upcast_ref()] {
+            let shortcuts = gtk::ShortcutController::new();
+            let w = Rc::downgrade(self);
+            shortcuts.add_shortcut(gtk::Shortcut::new(
+                gtk::ShortcutTrigger::parse_string("BackSpace"),
+                Some(gtk::CallbackAction::new(move |_, _| {
+                    with(&w, |p| p.go_up());
+                    glib::Propagation::Stop
+                })),
+            ));
+            widget.add_controller(shortcuts);
+        }
 
         let w = Rc::downgrade(self);
         self.sorted.connect_items_changed(move |_, _, _, _| with(&w, |p| p.emit_changed()));
@@ -815,7 +938,7 @@ impl Pane {
         let first = self.state.borrow_mut().focus_first.take();
         let Some(name) = self.state.borrow_mut().focus_name.take() else {
             if first.is_some() && self.sorted.n_items() > 0 {
-                self.view.scroll_to(0, None, gtk::ListScrollFlags::FOCUS, None);
+                self.scroll_to(0, gtk::ListScrollFlags::FOCUS);
             }
             return;
         };
@@ -824,7 +947,7 @@ impl Pane {
             if let Some(obj) = self.sorted.item(pos)
                 && entry_of(&obj).name == name
             {
-                self.view.scroll_to(pos, None, gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT, None);
+                self.scroll_to(pos, gtk::ListScrollFlags::FOCUS | gtk::ListScrollFlags::SELECT);
                 return;
             }
         }
@@ -962,7 +1085,65 @@ impl Pane {
     }
 
     pub fn focus_list(&self) {
-        self.view.grab_focus();
+        self.current_view().grab_focus();
+    }
+
+    fn current_view(&self) -> gtk::Widget {
+        match self.mode.get() {
+            ViewMode::Details => self.view.clone().upcast(),
+            ViewMode::List => self.list_grid.clone().upcast(),
+            ViewMode::Icons => self.icon_grid.clone().upcast(),
+        }
+    }
+
+    /// Nur die sichtbare Ansicht hängt am Modell.
+    fn attach_model(&self, mode: ViewMode, on: bool) {
+        let model = if on { Some(&self.selection) } else { None };
+        match mode {
+            ViewMode::Details => self.view.set_model(model),
+            ViewMode::List => self.list_grid.set_model(model),
+            ViewMode::Icons => self.icon_grid.set_model(model),
+        }
+    }
+
+    fn scroll_to(&self, pos: u32, flags: gtk::ListScrollFlags) {
+        match self.mode.get() {
+            ViewMode::Details => self.view.scroll_to(pos, None, flags, None),
+            ViewMode::List => self.list_grid.scroll_to(pos, flags, None),
+            ViewMode::Icons => self.icon_grid.scroll_to(pos, flags, None),
+        }
+    }
+
+    pub fn view_mode(&self) -> ViewMode {
+        self.mode.get()
+    }
+
+    /// Ansicht wechseln (Strg+1/2/3). Die Auswahl bleibt; der erste markierte Eintrag bleibt sichtbar und
+    /// hat den Fokus, sonst der erste.
+    pub fn set_view_mode(self: &Rc<Self>, mode: ViewMode) {
+        let old = self.mode.replace(mode);
+        if old == mode {
+            return;
+        }
+        let had_focus = self.root.focus_child().is_some();
+        self.attach_model(old, false);
+        self.attach_model(mode, true);
+        self.root.set_child(Some(&self.current_view()));
+        // Erst wenn die neue Ansicht ihre Größe kennt, sonst scrollt sie zu weit
+        let w = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            with(&w, |p| {
+                let bits = p.selection.selection();
+                if p.sorted.n_items() > 0 {
+                    let pos = if bits.size() > 0 { bits.nth(0) } else { 0 };
+                    p.scroll_to(pos, gtk::ListScrollFlags::FOCUS);
+                }
+                if had_focus {
+                    p.focus_list();
+                }
+            })
+        });
+        self.emit_changed();
     }
 
     pub fn status(&self) -> Status {

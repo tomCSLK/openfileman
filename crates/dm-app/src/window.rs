@@ -13,7 +13,7 @@ use dm_core::{KindFilter, SortColumn};
 use gtk::{gio, glib};
 
 use crate::icons;
-use crate::pane::Pane;
+use crate::pane::{Pane, ViewMode};
 use crate::pathbar::{PathBar, special_place};
 use crate::preview::{Preview, Selection};
 use crate::sidebar::{Sidebar, place_icon};
@@ -462,6 +462,7 @@ impl Win {
             panel.pane.set_show_hidden(current.show_hidden());
             let (col, desc) = current.sort_state();
             panel.pane.set_sort(col, desc);
+            panel.pane.set_view_mode(current.view_mode());
             tab.split(panel);
         } else {
             tab.unsplit();
@@ -612,6 +613,7 @@ impl Win {
         set_state(&self.window, "hidden", pane.show_hidden().to_variant());
         set_state(&self.window, "kind", pane.kind_filter().id().to_variant());
         set_state(&self.window, "split", self.tab().is_split().to_variant());
+        set_state(&self.window, "view", pane.view_mode().id().to_variant());
     }
 }
 
@@ -786,15 +788,14 @@ fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton) {
 
     let views = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     views.add_css_class("dm-viewswitch");
-    let details = gtk::ToggleButton::builder().icon_name("view-list-symbolic").active(true).tooltip_text("Details (Strg+1)").build();
-    views.append(&details);
-    for (icon, tip) in [("view-list-bullet-symbolic", "Liste (Strg+2)"), ("view-grid-symbolic", "Symbole (Strg+3)")] {
-        let b = gtk::ToggleButton::builder()
-            .icon_name(icon)
-            .tooltip_text(format!("{tip} – kommt mit Schritt 1.9"))
-            .group(&details)
-            .sensitive(false)
-            .build();
+    for (icon, tip, id) in [
+        ("view-list-symbolic", "Details (Strg+1)", "details"),
+        ("view-list-bullet-symbolic", "Liste (Strg+2)", "list"),
+        ("view-grid-symbolic", "Symbole (Strg+3)", "icons"),
+    ] {
+        let b = gtk::ToggleButton::builder().icon_name(icon).tooltip_text(tip).build();
+        b.set_action_name(Some("win.view"));
+        b.set_action_target_value(Some(&id.to_variant()));
         views.append(&b);
     }
     bar.append(&views);
@@ -923,6 +924,15 @@ fn add_actions(win: &Rc<Win>) {
         w.preview_on.set(v.get::<bool>().unwrap_or(true));
         w.refresh();
     });
+    // Strg+1/2/3: Details, Liste, Symbole (je Bereich)
+    let action = gio::SimpleAction::new_stateful("view", Some(glib::VariantTy::STRING), &ViewMode::Details.id().to_variant());
+    let weak = Rc::downgrade(win);
+    action.connect_change_state(move |a, v| {
+        let (Some(w), Some(v)) = (weak.upgrade(), v) else { return };
+        a.set_state(v);
+        w.pane().set_view_mode(ViewMode::from_id(v.str().unwrap_or("")));
+    });
+    window.add_action(&action);
     // F3: geteilte Ansicht im aktiven Tab
     let action = gio::SimpleAction::new_stateful("split", None, &false.to_variant());
     let weak = Rc::downgrade(win);

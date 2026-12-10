@@ -233,6 +233,20 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      geteilt nicht in der Statuszeile (wie im Entwurf). Noch nicht: Vergleichsleiste, Abzeichen, Umschalt+F5/F6
      (Phase 2), Statuspunkt „smb · 4 ms“ (Phase 3), Symbolansicht rechts (1.9), Bereichsbreite ziehen.
    - 1.9 **Listen- und Symbolansicht** (Strg+1/2/3); Vorschaubilder in Phase 5.
+     **Umgesetzt 2026-12-10, Test durch den Nutzer offen.** Drei Ansichten über demselben Auswahl- und
+     Sortiermodell (Auswahl und Sortierung bleiben beim Wechsel): Details (Strg+1, wie bisher), Liste (Strg+2:
+     kleine Symbole, Namen in Spalten von oben nach unten, waagerecht scrollend, wie „Liste“ im
+     Windows-Explorer; Spalten 240 px) und Symbole (Strg+3: großes farbiges Symbol der Dateiart, Name darunter
+     in 12 px, Kacheln ab 112 px, übriger Platz gleichmäßig verteilt, abgerundet, Auswahl wie in der
+     Detailansicht). Umschalter in der Befehlsleiste aktiv; die Ansicht gilt je Bereich (geteilt kann links
+     „Symbole“ und rechts „Details“ stehen, ein neuer rechter Bereich übernimmt die des aktiven). Mittelklick,
+     Enter/Doppelklick, Rücktaste, Rahmen ziehen, versteckte gedimmt und Tooltip mit vollem Namen in allen
+     Ansichten. Tempo: Nur die sichtbare Ansicht hängt am Modell (sonst arbeiten die unsichtbaren jede
+     Änderung mit); GTK 4.14 legt Arbeit je möglicher Spalte an, daher höchstens 32 Zeilen (Liste) bzw.
+     16 Spalten (Symbole); damit dauert der Wechsel bei 20 000 Einträgen 60–140 ms statt bis zu 9 s, Laden,
+     Wechseln und Schließen gleich schnell wie in der Detailansicht. Abweichungen: Vorschaubilder erst in
+     Phase 5 (bis dahin das Symbol der Dateiart, der Entwurf zeigt Bilder); für „Liste“ gibt es keinen
+     eigenen Entwurf (Aufbau aus dem Knopfsymbol abgeleitet); die Ansicht wird noch nicht gespeichert (1.10).
    - 1.10 Tastatur vervollständigen, Tastenkürzel-Übersicht, Einstellungen merken (Fenster, Ansicht, Sortierung,
      Seitenleiste, Vorschau).
 2. **Dateioperationen** nach Entwurf „Kontextmenü, Übertragungen“: Warteschlange mit Fortschritt, Pause und

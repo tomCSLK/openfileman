@@ -218,6 +218,11 @@ impl Preview {
         self.root.is_visible()
     }
 
+    /// Beim nächsten `show` neu lesen, auch wenn die Auswahl gleich ist (z. B. nach geänderten Rechten).
+    pub fn invalidate(&self) {
+        self.shown.replace(None);
+    }
+
     fn stop(&self) {
         self.generation.set(self.generation.get() + 1);
         if let Some(c) = self.cancel.take() {
@@ -543,7 +548,7 @@ fn elements(n: u32) -> String {
 }
 
 /// 2516482 → „2 516 482“ (schmale Leerzeichen wie im Entwurf)
-fn grouped(n: u64) -> String {
+pub(crate) fn grouped(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
@@ -556,7 +561,7 @@ fn grouped(n: u64) -> String {
 }
 
 /// `rwxr-xr-x` aus dem Unix-Modus
-fn rights(mode: u32) -> String {
+pub(crate) fn rights(mode: u32) -> String {
     let mut s = String::with_capacity(9);
     for shift in [6, 3, 0] {
         let b = (mode >> shift) & 7;
@@ -568,7 +573,7 @@ fn rights(mode: u32) -> String {
 }
 
 /// Ort für die Anzeige: lokal mit `~` für den Persönlichen Ordner, sonst wie in der Pfadleiste.
-fn place_of(dir: &gio::File) -> String {
+pub(crate) fn place_of(dir: &gio::File) -> String {
     if let Some(p) = dir.path().filter(|_| dir.has_uri_scheme("file")) {
         let home = glib::home_dir();
         if let Ok(rest) = p.strip_prefix(&home) {

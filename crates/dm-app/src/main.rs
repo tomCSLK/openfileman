@@ -13,6 +13,8 @@ mod launch;
 mod pane;
 mod pathbar;
 mod preview;
+mod properties;
+mod renamemany;
 mod settings;
 mod shortcuts;
 mod sidebar;

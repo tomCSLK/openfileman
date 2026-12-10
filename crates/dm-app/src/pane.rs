@@ -1244,6 +1244,12 @@ impl Pane {
         if !ready {
             return;
         }
+        // Vorgemerkte Auswahl (mehrere Namen) hat Vorrang vor dem ersten Eintrag
+        if !self.select_pending.borrow().is_empty() {
+            self.state.borrow_mut().focus_first.take();
+            self.apply_pending_select();
+            return;
+        }
         let first = self.state.borrow_mut().focus_first.take();
         let Some(name) = self.state.borrow_mut().focus_name.take() else {
             if first.is_some() && self.sorted.n_items() > 0 {

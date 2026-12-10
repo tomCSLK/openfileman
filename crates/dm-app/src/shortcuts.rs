@@ -36,7 +36,8 @@ const LEFT: &[Group] = &[
         "Dateien",
         &[
             ("Strg+Umschalt+N", "Neuer Ordner"),
-            ("F2", "Umbenennen"),
+            ("F2", "Umbenennen (mehrere: alle auf einmal)"),
+            ("Alt+Enter", "Eigenschaften"),
             ("Strg+C / Strg+X", "Kopieren / Ausschneiden"),
             ("Strg+V", "Einfügen"),
             ("Strg+Umschalt+C", "Pfad kopieren"),

@@ -21,6 +21,8 @@ pub enum Job {
     Trash(Vec<String>),
     Delete(Vec<String>),
     Rename { uri: String, name: String },
+    /// Mehrere umbenennen: (URI, neuer Name)
+    RenameMany(Vec<(String, String)>),
     CreateFolder { parent: String, name: String },
     CreateFile { parent: String, name: String },
     /// In den Ordner `dest` kopieren
@@ -40,6 +42,8 @@ pub enum Undo {
     Trash { uris: Vec<String>, since: i64 },
     /// `uri` ist der neue Ort, `name` der alte Name.
     Rename { uri: String, name: String },
+    /// Wie `Rename`, für mehrere: (neuer Ort, alter Name)
+    RenameMany(Vec<(String, String)>),
     /// Angelegtes wieder entfernen (in den Papierkorb, nicht endgültig).
     Create { uri: String },
     /// Kopien wieder entfernen (in den Papierkorb). Ersetzte Dateien im Ziel kommen nicht zurück.
@@ -53,6 +57,7 @@ pub enum JobKind {
     Trash,
     Delete,
     Rename,
+    RenameMany,
     CreateFolder,
     CreateFile,
     Copy,
@@ -67,6 +72,7 @@ impl Job {
             Job::Trash(_) => JobKind::Trash,
             Job::Delete(_) => JobKind::Delete,
             Job::Rename { .. } => JobKind::Rename,
+            Job::RenameMany(_) => JobKind::RenameMany,
             Job::CreateFolder { .. } => JobKind::CreateFolder,
             Job::CreateFile { .. } => JobKind::CreateFile,
             Job::Copy { .. } => JobKind::Copy,
@@ -262,6 +268,7 @@ fn run(id: JobId, job: Job, control: &Control, updates: &async_channel::Sender<U
         Job::Trash(uris) => trash(id, &uris, control, updates, &mut r),
         Job::Delete(uris) => delete(id, &uris, control, updates, &mut r),
         Job::Rename { uri, name } => rename(&uri, &name, &mut r),
+        Job::RenameMany(pairs) => crate::rename::run(id, &pairs, updates, &mut r),
         Job::CreateFolder { parent, name } => create(&parent, &name, true, &mut r),
         Job::CreateFile { parent, name } => create(&parent, &name, false, &mut r),
         Job::Copy { sources, dest } => crate::transfer::run(id, false, &sources, &dest, control, updates, &mut r),
@@ -436,6 +443,7 @@ fn undo(id: JobId, u: Undo, control: &Control, updates: &async_channel::Sender<U
         }
         Undo::Move { pairs } => crate::transfer::move_back(id, &pairs, control, updates, r),
         Undo::Rename { uri, name } => rename(&uri, &name, r),
+        Undo::RenameMany(pairs) => crate::rename::run(id, &pairs, updates, r),
         Undo::Create { uri } => {
             let f = file(&uri);
             match f.trash(None::<&gio::Cancellable>) {

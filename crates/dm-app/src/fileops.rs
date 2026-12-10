@@ -41,7 +41,7 @@ impl Ctx {
         self.add(adw::Toast::new(text));
     }
 
-    fn add(&self, toast: adw::Toast) {
+    pub(crate) fn add(&self, toast: adw::Toast) {
         if let Some(t) = CLIP_TOAST.with(|c| c.borrow().upgrade()) {
             t.dismiss();
         }
@@ -71,7 +71,7 @@ pub fn with_queue<R>(f: impl FnOnce(&Queue) -> R) -> R {
 }
 
 /// Auftrag einreihen; `done` läuft im Hauptthread, wenn er fertig ist. Rückgängig wird hier gemerkt.
-fn run(job: Job, done: impl FnOnce(Report) + 'static) -> JobId {
+pub(crate) fn run(job: Job, done: impl FnOnce(Report) + 'static) -> JobId {
     let remember = !matches!(job, Job::Undo(_));
     with_queue(|q| {
         let id = q.push(job);
@@ -162,7 +162,7 @@ fn done_entries(sel: &[(gio::File, dm_core::Entry)], done: &[String]) -> Vec<dm_
     sel.iter().filter(|(f, _)| done.iter().any(|u| *u == f.uri())).map(|(_, e)| e.clone()).collect()
 }
 
-fn show_errors(ctx: &Ctx, heading: &str, errors: &[String]) {
+pub(crate) fn show_errors(ctx: &Ctx, heading: &str, errors: &[String]) {
     match errors {
         [] => {}
         [one] => ctx.toast(one),
@@ -266,6 +266,7 @@ pub fn undo(ctx: &Ctx, panes: Vec<Rc<Pane>>) {
         Undo::Trash { uris, .. } if uris.len() == 1 => "Aus dem Papierkorb zurückgeholt".to_string(),
         Undo::Trash { uris, .. } => format!("{} Elemente aus dem Papierkorb zurückgeholt", uris.len()),
         Undo::Rename { .. } => "Umbenennen rückgängig gemacht".to_string(),
+        Undo::RenameMany(p) => format!("Umbenennen von {} Elementen rückgängig gemacht", p.len()),
         Undo::Create { .. } => "Angelegtes in den Papierkorb verschoben".to_string(),
         Undo::Copy { .. } => "Kopien in den Papierkorb verschoben".to_string(),
         Undo::Move { .. } => "Verschobenes ist wieder am alten Ort".to_string(),
@@ -689,7 +690,7 @@ pub fn rename(ctx: &Ctx, pane: &Rc<Pane>) {
     let sel = pane.selected();
     let [(file, entry)] = sel.as_slice() else {
         if sel.len() > 1 {
-            ctx.toast("Mehrere auf einmal umbenennen kommt mit Schritt 2.5");
+            crate::renamemany::dialog(ctx, pane);
         }
         return;
     };

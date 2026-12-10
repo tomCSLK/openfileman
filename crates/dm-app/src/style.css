@@ -466,3 +466,7 @@ button.dm-menu-item:disabled { opacity: 0.5; }
 .dm-menu-key { font-size: 11px; color: alpha(currentColor, 0.62); }
 .dm-menu-sep { margin: 4px 0; }
 checkbutton.dm-menu-check { min-height: 34px; padding: 0 6px; }
+
+/* Eigenschaften (2.5): Schlüssel klein und gedämpft, Wert in normaler Schrift */
+row.dm-prop > box.header > box.title > label.title { font-size: 0.85em; opacity: 0.65; }
+row.dm-prop > box.header > box.title > label.subtitle { font-size: 1em; opacity: 1; }

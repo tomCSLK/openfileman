@@ -6,6 +6,7 @@
 //! Ansicht, wie im Entwurf).
 
 use std::cell::{Cell, RefCell};
+use std::ffi::OsString;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -393,7 +394,12 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     win.pane().focus_list();
 
     crate::dnd::test_drop(&window);
-    if let Some(name) = std::env::var_os("DM_MARKIEREN") {
+    // Mehrere mit „|“ getrennt
+    if let Ok(names) = std::env::var("DM_MARKIEREN")
+        && names.contains('|')
+    {
+        win.pane().select_names(names.split('|').map(OsString::from).collect());
+    } else if let Some(name) = std::env::var_os("DM_MARKIEREN") {
         win.pane().mark_after_load(name);
     }
     // Nur zum Prüfen: Fensteraktionen der Reihe nach auslösen, z. B. DM_AKTIONEN="new-tab,select-tab(0)"
@@ -728,7 +734,7 @@ impl Win {
         enable("new-folder", !virt);
         enable("new-file", !virt);
         self.new_btn.set_sensitive(!virt);
-        enable("rename", !typing && n == 1 && !virt);
+        enable("rename", !typing && n > 0 && !virt);
         enable("trash", !typing && n > 0 && !virt);
         // Im Papierkorb heißt Löschen „endgültig“; „Zuletzt verwendet“ zeigt nur Verweise
         enable("delete", !typing && n > 0 && (!virt || pane.is_trash()));
@@ -747,7 +753,7 @@ impl Win {
         enable("terminal", !typing && (pane.location().path().is_some() || n > 0));
         enable("copy-path", !typing && (n > 0 || !virt));
         enable("compress", !typing && n > 0 && !virt && pane.location().path().is_some());
-        enable("properties", false);
+        enable("properties", !typing && (n > 0 || !virt));
         enable("context-menu", !typing);
     }
 
@@ -1122,8 +1128,20 @@ fn add_actions(win: &Rc<Win>) {
         w.ops.toast(&if paths.len() == 1 { "Pfad kopiert".to_string() } else { format!("{} Pfade kopiert", paths.len()) });
     });
     add("compress", |w| crate::fileops::compress(&w.ops, &w.pane()));
-    // Eigenschaften folgen mit Schritt 2.5
-    add("properties", |_| {});
+    // Eigenschaften (2.5); nach geänderten Rechten die Vorschau neu lesen
+    let action = gio::SimpleAction::new("properties", None);
+    let weak = Rc::downgrade(win);
+    action.connect_activate(move |_, _| {
+        let Some(w) = weak.upgrade() else { return };
+        let weak = weak.clone();
+        crate::properties::show(&w.ops, &w.pane(), move || {
+            if let Some(w) = weak.upgrade() {
+                w.preview.invalidate();
+                w.refresh();
+            }
+        });
+    });
+    window.add_action(&action);
     // Öffnen aus dem Menü: ein Eintrag wie Doppelklick, mehrere Ordner in neuen Tabs
     for (name, tabs_only) in [("open", false), ("open-tab", true)] {
         let action = gio::SimpleAction::new(name, None);

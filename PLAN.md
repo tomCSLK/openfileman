@@ -369,6 +369,26 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      offenes Popover nicht, daher neu an derselben Stelle). Nicht maschinell geprüft: der Rechtsklick mit der
      Maus und der Start des echten Terminals (geprüft mit einem Probe-Programm, das den Startordner notiert).
    - 2.5 **Mehrere umbenennen, Eigenschaften und Rechte** (Alt+Enter).
+     **Umgesetzt 2026-12-10, Test durch den Nutzer offen** (`renamemany.rs`, `properties.rs`, Kern `rename.rs`,
+     `usage.rs`). F2 bei mehreren markierten öffnet „n Elemente umbenennen“ mit drei Regeln: Ersetzen (Suchen,
+     Ersetzen durch, Groß-/Kleinschreibung beachten; der gemeinsame Anfang wie „IMG_“ ist vorgeschlagen),
+     Nummerieren (Vorlage mit `#`, `##` = zweistellig, Startwert; Vorschlag „Ordnername ##“; Reihenfolge der
+     Ansicht) und Groß/klein (klein, GROSS, Jedes Wort Groß). Die Endung bleibt immer. Darunter die Vorschau
+     jeder Zeile (alt → neu) mit Problemen in Rot (doppelt, gibt es schon, ungültig, Punkt am Anfang);
+     „Umbenennen“ ist erst frei, wenn alles geht. Ein Auftrag für alle, in zwei Durchgängen über vorübergehende
+     Namen (Tausch a ↔ b, reine Groß-/Kleinschreibung auf SMB/exFAT), nie wird eine fremde Datei ersetzt;
+     Rückgängig für alle zusammen; danach sind die neuen Namen markiert. Alt+Enter (auch Kontextmenü):
+     Eigenschaften als Dialog mit Symbol, Name, Typ, Größe, Inhalt (Ordner im Hintergrund gezählt, mit
+     Zwischenständen, ohne Verknüpfungen zu folgen; geprüft gegen `find`: 185 034 Dateien in /usr/share genau),
+     Ort, Verknüpfungsziel, Geändert, Erstellt, Zuletzt geöffnet, Freier Platz; ohne Auswahl für den angezeigten
+     Ordner, bei mehreren die Summe. Rechte je Besitzer, Gruppe, Andere als Stufen (Dateien: Kein Zugriff / Nur
+     lesen / Lesen und schreiben; Ordner: Kein Zugriff / Nur ansehen / Ansehen und ändern), bei Dateien
+     „Als Programm ausführen“, dazu `rwxr-x---` und Oktalwert; gilt sofort (wie Nautilus), bei Fehler zurück
+     mit Meldung; nur der Besitzer kann ändern, sonst gesperrt mit Hinweis. Prüfhilfen: `DM_MARKIEREN` mit
+     mehreren Namen („a|b“), `DM_UMBENENNEN`, `DM_ANTWORT=rename`, `DM_RECHTE`. Nicht im Entwurf (der zeigt
+     keine der beiden Ansichten): Aufbau nach GNOME-Art (libadwaita-Dialoge). Nicht umgesetzt: Rechte für
+     mehrere zugleich und rekursiv für Ordnerinhalte, Besitzer/Gruppe ändern (braucht root), Muster mit
+     Datum/EXIF beim Umbenennen; auf Wunsch später.
    - 2.6 **Ordnervergleich** in der geteilten Ansicht.
 3. **Netz und Server:** SMB und SFTP über gvfs, „Mit Server verbinden …“, gespeicherte Verbindungen, Lesezeichen,
    Laufwerke einbinden und auswerfen, Statuspunkte in der Seitenleiste, schnelles Scheitern bei offline (Zeitlimits,

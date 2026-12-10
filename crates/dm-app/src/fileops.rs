@@ -346,7 +346,7 @@ pub fn paste(ctx: &Ctx, pane: &Rc<Pane>) {
             return;
         };
         let dest = pane.location();
-        start_transfer(&ctx, &pane, sources, &dest, cut);
+        start_transfer(&ctx, &pane, sources, &dest, cut, Vec::new());
         // Nach dem Verschieben gibt es das Ausgeschnittene am alten Ort nicht mehr (wie Nautilus)
         // (GTK meldet danach unter GNOME/Wayland mitunter „gdk_clipboard_write_async: mime_type != NULL“: die
         // Zwischenablage-Verwaltung fragt das zurückgezogene Angebot noch einmal ab; harmlos)
@@ -396,7 +396,7 @@ async fn read_clipboard(clipboard: &gtk::gdk::Clipboard) -> Option<(bool, Vec<St
 pub fn to_other(ctx: &Ctx, from: &Rc<Pane>, to: &Rc<Pane>, moving: bool) {
     let sel = pane_uris(from);
     if !sel.is_empty() {
-        start_transfer(ctx, to, sel, &to.location(), moving);
+        start_transfer(ctx, to, sel, &to.location(), moving, vec![from.clone()]);
     }
 }
 
@@ -426,7 +426,15 @@ fn ops_label(uri: &str) -> String {
 
 /// Kopieren oder Verschieben starten; Fortschritt und Fragen in der Übertragungskarte. `target` ist der
 /// Bereich, in dem das Ergebnis danach markiert wird (wenn er dann noch dort steht).
-fn start_transfer(ctx: &Ctx, target: &Rc<Pane>, sources: Vec<String>, dest: &gio::File, moving: bool) {
+/// `refresh`: weitere Bereiche, die danach nachlesen (wenn ihr Ort nicht überwacht wird, etwa im Netz).
+fn start_transfer(
+    ctx: &Ctx,
+    target: &Rc<Pane>,
+    sources: Vec<String>,
+    dest: &gio::File,
+    moving: bool,
+    refresh: Vec<Rc<Pane>>,
+) {
     let verb = if moving { "Verschieben" } else { "Kopieren" };
     let title = format!("{} → {}", what_uris(&sources), place(dest));
     let what = what_uris(&sources);
@@ -473,8 +481,44 @@ fn start_transfer(ctx: &Ctx, target: &Rc<Pane>, sources: Vec<String>, dest: &gio
             }
         }
         pane.after_change();
+        for p in &refresh {
+            p.after_change();
+        }
     });
     crate::transfers::register(id, verb, title);
+}
+
+/// Ablegen (2.3): nach `dest` kopieren oder verschieben; ist `dest` der Papierkorb, hineinwerfen.
+/// `target` markiert danach das Abgelegte (wenn er `dest` zeigt), `panes` lesen nach.
+pub fn drop_files(ctx: &Ctx, target: &Rc<Pane>, panes: Vec<Rc<Pane>>, sources: Vec<String>, dest: &gio::File, moving: bool) {
+    if !dest.has_uri_scheme("trash") {
+        start_transfer(ctx, target, sources, dest, moving, panes);
+        return;
+    }
+    let what = what_uris(&sources);
+    let many = sources.len() > 1;
+    let ctx2 = ctx.clone();
+    run(Job::Trash(sources), move |r| {
+        if !r.done.is_empty() {
+            let verb = if many { "wurden" } else { "wurde" };
+            let toast = adw::Toast::builder()
+                .title(format!("{what} {verb} in den Papierkorb verschoben"))
+                .button_label("Rückgängig")
+                .action_name("win.undo")
+                .build();
+            ctx2.add(toast);
+        }
+        show_errors(&ctx2, "Nicht alles kam in den Papierkorb", &r.errors);
+        if !r.not_trashable.is_empty() {
+            ctx2.toast(&format!(
+                "{} lässt sich hier nicht in den Papierkorb verschieben (Entf bzw. Umschalt+Entf im Ordner)",
+                what_uris(&r.not_trashable)
+            ));
+        }
+        for p in &panes {
+            p.after_change();
+        }
+    });
 }
 
 /// Nur im Prüfmodus (`DM_SCHNAPPSCHUSS`): Eingaben, die sonst Tastatur oder Maus bräuchten.

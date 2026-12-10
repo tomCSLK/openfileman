@@ -16,3 +16,6 @@ gtk.workspace = true
 adw.workspace = true
 gio.workspace = true
 async-channel.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

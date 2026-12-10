@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use adw::prelude::*;
 use dm_core::{Category, Cancel, Event, KindFilter, SortColumn, Source, sort};
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
 
 use crate::format;
 use crate::icons;
@@ -65,6 +65,9 @@ pub struct Status {
     pub free: Option<u64>,
 }
 
+/// Zelle und ihr Listeneintrag (beide schwach)
+type CellRef = (glib::WeakRef<gtk::Widget>, glib::WeakRef<gtk::ListItem>);
+
 pub struct Pane {
     /// Wurzel-Widget, wird in Fenster, Tab oder geteilte Ansicht gesetzt
     pub root: gtk::ScrolledWindow,
@@ -97,6 +100,8 @@ pub struct Pane {
     index: RefCell<HashMap<OsString, Item>>,
     /// Mittelklick auf einen Ordner: im neuen Tab öffnen (setzt das Fenster)
     on_open_tab: RefCell<Option<OpenFn>>,
+    /// Zelle → Listeneintrag (Zeiger als Schlüssel), damit das Ablegen den Eintrag unter dem Mauszeiger findet
+    cells: RefCell<HashMap<usize, CellRef>>,
 }
 
 impl Drop for Pane {
@@ -232,6 +237,7 @@ impl Pane {
             live: RefCell::new(Live::default()),
             index: RefCell::new(HashMap::new()),
             on_open_tab: RefCell::new(None),
+            cells: RefCell::new(HashMap::new()),
         });
 
         pane.add_columns();
@@ -243,6 +249,7 @@ impl Pane {
         let settings = crate::settings::get();
         pane.set_sort(settings.sort, settings.sort_desc);
         pane.connect_signals();
+        pane.drop_target();
         pane.set_view_mode(settings.view);
         pane.load(start);
         pane
@@ -260,7 +267,7 @@ impl Pane {
             image.set_pixel_size(18);
             row.append(&image);
             row.append(&gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::Middle).build());
-            Self::middle_click(&weak, &row, li);
+            Self::setup_cell(&weak, &row, li);
             li.set_child(Some(&row));
         });
         factory.connect_bind(|_, obj| {
@@ -336,7 +343,7 @@ impl Pane {
                 };
                 cell.append(&image);
                 cell.append(&label);
-                Self::middle_click(&weak, &cell, li);
+                Self::setup_cell(&weak, &cell, li);
                 li.set_child(Some(&cell));
             });
             factory.connect_bind(move |_, obj| {
@@ -390,7 +397,7 @@ impl Pane {
                 label.add_css_class("numeric");
                 label.set_margin_end(8);
             }
-            Self::middle_click(&weak, &label, li);
+            Self::setup_cell(&weak, &label, li);
             li.set_child(Some(&label));
         });
         factory.connect_bind(move |_, obj| {
@@ -491,6 +498,97 @@ impl Pane {
     }
 
     /// Mittelklick auf eine Zelle öffnet einen Ordner in einem neuen Tab (im Hintergrund, wie im Browser).
+    /// Je Zelle: Mittelklick (im neuen Tab öffnen), Ziehen, Eintrag für das Ablegen merken.
+    fn setup_cell(weak: &Weak<Self>, cell: &impl IsA<gtk::Widget>, li: &gtk::ListItem) {
+        Self::middle_click(weak, cell, li);
+        Self::drag_source(weak, cell, li);
+        if let Some(p) = weak.upgrade() {
+            let mut cells = p.cells.borrow_mut();
+            if cells.len() > 4000 {
+                cells.retain(|_, (w, l)| w.upgrade().is_some() && l.upgrade().is_some());
+            }
+            let w = cell.upcast_ref::<gtk::Widget>();
+            cells.insert(w.as_ptr() as usize, (w.downgrade(), li.downgrade()));
+        }
+    }
+
+    /// Ziehen aus der Liste: die Auswahl (bzw. der Eintrag unter dem Mauszeiger, wenn er nicht markiert ist).
+    fn drag_source(weak: &Weak<Self>, cell: &impl IsA<gtk::Widget>, li: &gtk::ListItem) {
+        let source = gtk::DragSource::new();
+        source.set_actions(gdk::DragAction::COPY | gdk::DragAction::MOVE);
+        let (w, l) = (weak.clone(), li.downgrade());
+        source.connect_prepare(move |_, _, _| {
+            let (pane, li) = (w.upgrade()?, l.upgrade()?);
+            let pos = li.position();
+            if pos == gtk::INVALID_LIST_POSITION {
+                return None;
+            }
+            if !pane.selection.is_selected(pos) {
+                pane.selection.select_item(pos, true);
+            }
+            let files: Vec<gio::File> = pane.selected().into_iter().map(|(f, _)| f).collect();
+            if files.is_empty() {
+                return None;
+            }
+            crate::dnd::start_drag(files.iter().map(|f| f.uri().to_string()).collect());
+            Some(gdk::ContentProvider::for_value(&gdk::FileList::from_array(&files).to_value()))
+        });
+        let (w, l) = (weak.clone(), li.downgrade());
+        source.connect_drag_begin(move |_, drag| {
+            let Some(pane) = w.upgrade() else { return };
+            let n = pane.selected_count() as usize;
+            let entry = l.upgrade().and_then(|li| li.item()).and_downcast::<Item>().map(|i| i.entry().clone());
+            let dark = adw::StyleManager::default().is_dark();
+            let paintable = entry.and_then(|e| icons::file_sized(Category::of(&e), dark, 96)).map(|t| t.upcast());
+            crate::dnd::drag_icon(drag, paintable, n);
+        });
+        source.connect_drag_end(|_, _, _| crate::dnd::end_drag());
+        cell.add_controller(source);
+    }
+
+    /// Ablegen auf den Bereich: auf eine Ordnerzeile in diesen Ordner, sonst in den angezeigten Ordner.
+    fn drop_target(self: &Rc<Self>) {
+        let w = Rc::downgrade(self);
+        crate::dnd::dynamic_target(&self.root, move |x, y| {
+            let pane = w.upgrade()?;
+            let location = pane.location();
+            if let Some((item, row)) = pane.item_at(x, y)
+                && item.entry().is_dir()
+            {
+                let file = pane.file_of(&item.entry());
+                return Some((file, row));
+            }
+            Some((location, pane.root.clone().upcast()))
+        });
+    }
+
+    /// Eintrag und Zeilen-Widget unter einem Punkt (in Koordinaten von `root`).
+    fn item_at(&self, x: f64, y: f64) -> Option<(Item, gtk::Widget)> {
+        let view = self.current_view();
+        let p = self.root.compute_point(&view, &gtk::graphene::Point::new(x as f32, y as f32))?;
+        let mut cur = view.pick(p.x() as f64, p.y() as f64, gtk::PickFlags::DEFAULT);
+        let mut item: Option<Item> = None;
+        let cells = self.cells.borrow();
+        while let Some(w) = cur {
+            if w == view {
+                return None;
+            }
+            if item.is_none()
+                && let Some((ww, li)) = cells.get(&(w.as_ptr() as usize))
+                && ww.upgrade().as_ref() == Some(&w)
+            {
+                item = li.upgrade().and_then(|li| li.item()).and_downcast::<Item>();
+            }
+            let parent = w.parent();
+            // Zeile: Kind der Liste (Details) bzw. des Rasters
+            if parent.as_ref().is_some_and(|p| p.is::<gtk::ListView>() || p.is::<gtk::GridView>()) {
+                return item.map(|i| (i, w));
+            }
+            cur = parent;
+        }
+        None
+    }
+
     fn middle_click(weak: &Weak<Self>, cell: &impl IsA<gtk::Widget>, li: &gtk::ListItem) {
         let middle = gtk::GestureClick::builder().button(2).build();
         let w = weak.clone();

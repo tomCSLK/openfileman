@@ -1,6 +1,6 @@
 # CLAUDE.md – Dateimanager (Arbeitstitel)
 
-Sprache: Deutsch. Stand: 2026-12-10 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); Phase 1 umgesetzt, Test durch den Nutzer offen; **Phase 2 läuft** (Dateioperationen, Schritte in `PLAN.md`), 2.1 (Neu, Umbenennen, Papierkorb, Löschen, Rückgängig) und 2.2 (Zwischenablage, Kopieren, Verschieben, Übertragungen mit Konfliktfrage) umgesetzt, als Nächstes 2.3 Ziehen und Ablegen; Repo privat).
+Sprache: Deutsch. Stand: 2026-12-10 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); Phase 1 umgesetzt, Test durch den Nutzer offen; **Phase 2 läuft** (Dateioperationen, Schritte in `PLAN.md`), 2.1 (Neu, Umbenennen, Papierkorb, Löschen, Rückgängig) 2.2 (Zwischenablage, Kopieren, Verschieben, Übertragungen mit Konfliktfrage) und 2.3 (Ziehen und Ablegen) umgesetzt, als Nächstes 2.4 Kontextmenü; Repo privat).
 
 ## Ziel
 
@@ -34,11 +34,12 @@ DM_SCHNAPPSCHUSS=/pfad/bild.png [DM_SCHNAPPSCHUSS_MS=3000] [DM_MARKIEREN=name] \
   # DM_EINGABE="Name": Text ins nächste Namensfeld und bestätigen; DM_ANTWORT=delete: nächste Rückfrage
   # beantworten; ein offenes Popover kommt zusätzlich als bild-popover.png
   # DM_KONFLIKT=ersetzen|beide|ueberspringen[,alle]: Konfliktfragen beim Kopieren beantworten
+  # DM_ABLEGEN_AN="x,y": Ablegeziel an der Stelle zeigen; DM_ABLEGEN="QUELLE|…>ZIEL[,verschieben]": ablegen
   # Aktionen u. a.: copy, cut, paste, copy-to-other, move-to-other, transfers (Karte öffnen), split, undo
 ```
 Aufbau: `crates/dm-core` (Einträge, Ordner lesen im Hintergrund, Sortieren, Unterordner für den Baum in `tree.rs`, Dateiaufträge in `ops.rs`, Kopieren/Verschieben in `transfer.rs`; kein GTK), `crates/dm-app`
 (GTK4/libadwaita; `window.rs` Fenster mit Kopf-, Befehls- und Statusleiste, `pathbar.rs` Brotkrumen-Pfadleiste,
-`pane.rs` Ansichtsbereich (Details, Liste, Symbole), `sidebar.rs` Seitenleiste mit Ordnerbaum, `tabs.rs` Tableiste, `preview.rs` Vorschaubereich, `split.rs` geteilte Ansicht (Bereiche je Tab), `settings.rs` gemerkte Einstellungen, `fileops.rs` Dateioperationen und Zwischenablage, `transfers.rs` Übertragungen (Knopf und Karte), `shortcuts.rs` Kürzel-Übersicht, `icons.rs` farbige Dateisymbole, `style.css`). `prototyp/` und
+`pane.rs` Ansichtsbereich (Details, Liste, Symbole), `sidebar.rs` Seitenleiste mit Ordnerbaum, `tabs.rs` Tableiste, `preview.rs` Vorschaubereich, `split.rs` geteilte Ansicht (Bereiche je Tab), `settings.rs` gemerkte Einstellungen, `fileops.rs` Dateioperationen und Zwischenablage, `transfers.rs` Übertragungen (Knopf und Karte), `dnd.rs` Ziehen und Ablegen, `shortcuts.rs` Kürzel-Übersicht, `icons.rs` farbige Dateisymbole, `style.css`). `prototyp/` und
 `prototyp-cosmic/` sind Wegwerfcode aus Phase 0 und nicht Teil des Workspace. Gebraucht: `libgtk-4-dev`,
 `libadwaita-1-dev` (Zorin 18: GTK 4.14, libadwaita 1.5).
 

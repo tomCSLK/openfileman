@@ -3,6 +3,7 @@
 //!
 //! Aufruf: `dateimanager [ORDNER|URI …]` – je Angabe ein Fenster, ohne Angabe der Home-Ordner.
 
+mod dnd;
 mod fileops;
 mod format;
 mod icons;

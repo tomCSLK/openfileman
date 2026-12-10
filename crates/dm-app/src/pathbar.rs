@@ -194,6 +194,10 @@ impl PathBar {
             if i == last {
                 b.add_css_class("current");
             }
+            // Ablegen auf einen Teil des Pfads: in diesen Ordner (2.3)
+            if i != last {
+                crate::dnd::folder_target(&b, target.clone());
+            }
             let w = Rc::downgrade(self);
             b.connect_clicked(move |_| {
                 let Some(p) = w.upgrade() else { return };

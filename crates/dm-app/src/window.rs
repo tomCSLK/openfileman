@@ -292,6 +292,18 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
             w.update_file_actions();
         }
     });
+    // Ablegen in diesem Fenster (2.3): das Ergebnis markiert der Bereich, der das Ziel zeigt
+    let w = Rc::downgrade(&win);
+    crate::dnd::register_window(&window, move |uris, dest, moving| {
+        let Some(w) = w.upgrade() else { return };
+        let active = w.pane();
+        let panes = w.all_panes();
+        let target = std::iter::once(active.clone())
+            .chain(panes.iter().cloned())
+            .find(|p| p.location().equal(&dest))
+            .unwrap_or(active);
+        crate::fileops::drop_files(&w.ops, &target, panes, uris, &dest, moving);
+    });
     let w = Rc::downgrade(&win);
     crate::fileops::connect_undo_changed(move || {
         if let Some(w) = w.upgrade() {
@@ -380,6 +392,7 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     window.present();
     win.pane().focus_list();
 
+    crate::dnd::test_drop(&window);
     if let Some(name) = std::env::var_os("DM_MARKIEREN") {
         win.pane().mark_after_load(name);
     }

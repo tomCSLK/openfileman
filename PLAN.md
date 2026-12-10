@@ -329,6 +329,24 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Ausgeschnittenem im Terminal eine harmlose Warnung (`gdk_clipboard_write_async`), weil GNOME das geleerte
      Angebot noch einmal abfragt.
    - 2.3 **Ziehen und Ablegen** (in der Liste, zwischen Bereichen, Seitenleiste, andere Programme).
+     **Umgesetzt 2026-12-10, Test durch den Nutzer offen** (`dnd.rs`). Für Ziehen und Ablegen gibt es keinen
+     Entwurf; Verhalten wie Nautilus. Ziehen aus jeder Zelle der drei Ansichten: die Auswahl, bzw. nur der
+     Eintrag unter dem Mauszeiger, wenn er nicht markiert ist; gezogen wird eine Dateiliste, GTK macht daraus
+     `text/uri-list` und die Portal-Formate (Browser, Mail, abgeschottete Programme). Bild beim Ziehen: Symbol
+     des Eintrags, bei mehreren mit Anzahl. Ablegen: auf eine Ordnerzeile (Details, Liste, Symbole) in diesen
+     Ordner, sonst in den angezeigten Ordner (auch im anderen Bereich der geteilten Ansicht), auf Kacheln, Orte
+     und Ordner der Seitenleiste, auf den Papierkorb (hineinwerfen, mit Rückgängig) und auf die Teile der
+     Pfadleiste. Ziel wird hervorgehoben (Zeile kräftiger als die Markierung, Bereich mit Rahmen). Auf demselben
+     Laufwerk wird verschoben, sonst kopiert; Strg kopiert, Umschalt verschiebt (unter Wayland entscheidet der
+     Compositor nach den Tasten, das Programm liest die Aktion aus dem Ablegen). Nicht erlaubt: Ordner auf sich
+     selbst oder in einen eigenen Unterordner, Ablegen dort, wo schon alles liegt, „Zuletzt verwendet“.
+     Abgelegt wird über dieselbe Übertragung wie in 2.2 (Fortschritt, Konflikte, Rückgängig), danach ist das
+     Abgelegte markiert. Prüfhilfen: `DM_ABLEGEN_AN="x,y"` (Ziel an der Stelle zeigen und hervorheben),
+     `DM_ABLEGEN="QUELLE|QUELLE>ZIEL[,verschieben]"` (Ablegen ohne Maus); 2 Unit-Tests für die Regeln.
+     Nicht maschinell geprüft: das echte Ziehen mit der Maus (keine abgeschottete Sitzung, Eingaben in fremde
+     Fenster vermieden), das Bild beim Ziehen und das Zusammenspiel mit dem Rahmen zum Markieren.
+     Noch nicht (Vorschläge): Ordner oder Tab öffnet sich beim Verweilen während des Ziehens; Ablegen auf Tabs;
+     Alt beim Ablegen fragt „Kopieren / Verschieben / Verknüpfen“.
    - 2.4 **Kontextmenü** mit Schnellleiste, „Öffnen mit“, „In neuem Tab öffnen“, „Im Terminal öffnen“, „Pfad
      kopieren“, „In anderen Bereich kopieren“, Komprimieren.
    - 2.5 **Mehrere umbenennen, Eigenschaften und Rechte** (Alt+Enter).

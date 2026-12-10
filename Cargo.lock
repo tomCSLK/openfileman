@@ -89,6 +89,7 @@ dependencies = [
  "gio",
  "gtk4",
  "libadwaita",
+ "tempfile",
 ]
 
 [[package]]

@@ -590,6 +590,7 @@ impl Sidebar {
                 }
             });
             self.middle_click(&button, file.clone());
+            crate::dnd::folder_target(&button, file.clone());
             self.tiles.attach(&button, n % 3, n / 3, 1, 1);
             self.tile_buttons.borrow_mut().push((file, button));
             n += 1;
@@ -670,6 +671,10 @@ impl Sidebar {
                     }
                 });
                 child.add_controller(click);
+                // Ablegen: in diesen Ort bzw. Ordner, auf den Papierkorb hineinwerfen (2.3)
+                if !file.has_uri_scheme("recent") {
+                    crate::dnd::folder_target(&child, file.clone());
+                }
                 s.middle_click(&child, file);
             }
             expander.set_child(Some(&child));

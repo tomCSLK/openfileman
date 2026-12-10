@@ -9,6 +9,8 @@ mod item;
 mod pane;
 mod pathbar;
 mod preview;
+mod settings;
+mod shortcuts;
 mod sidebar;
 mod split;
 mod tabs;
@@ -26,8 +28,17 @@ fn main() -> glib::ExitCode {
         flags |= gio::ApplicationFlags::NON_UNIQUE;
     }
     let app = adw::Application::builder().application_id(APP_ID).flags(flags).build();
-    app.connect_startup(|_| load_css());
+    app.connect_startup(|app| {
+        load_css();
+        // Strg+Q: alle Fenster schließen
+        let quit = gio::SimpleAction::new("quit", None);
+        let a = app.clone();
+        quit.connect_activate(move |_, _| a.quit());
+        app.add_action(&quit);
+    });
     app.connect_activate(|app| window::open(app, &[]));
+    // Gesammelte Änderungen an den Einstellungen nicht verlieren
+    app.connect_shutdown(|_| settings::flush());
     // Mehrere Angaben: ein Fenster mit je einem Tab
     app.connect_open(|app, files, _| window::open(app, files));
     for (action, keys) in [
@@ -35,7 +46,7 @@ fn main() -> glib::ExitCode {
         ("win.forward", &["<Alt>Right", "<Alt>KP_Right", "Forward"]),
         ("win.up", &["<Alt>Up"]),
         ("win.home", &["<Alt>Home"]),
-        ("win.location", &["<Control>l", "F6"]),
+        ("win.location", &["<Control>l", "<Alt>d", "F6"]),
         ("win.filter", &["<Control>f"]),
         ("win.hidden", &["<Control>h"]),
         ("win.reload", &["F5", "<Control>r"]),
@@ -51,6 +62,8 @@ fn main() -> glib::ExitCode {
         ("win.view::details", &["<Control>1", "<Control>KP_1"]),
         ("win.view::list", &["<Control>2", "<Control>KP_2"]),
         ("win.view::icons", &["<Control>3", "<Control>KP_3"]),
+        ("win.shortcuts", &["<Control>question"]),
+        ("app.quit", &["<Control>q"]),
     ] {
         app.set_accels_for_action(action, keys);
     }

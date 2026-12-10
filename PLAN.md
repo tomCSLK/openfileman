@@ -249,6 +249,19 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      eigenen Entwurf (Aufbau aus dem Knopfsymbol abgeleitet); die Ansicht wird noch nicht gespeichert (1.10).
    - 1.10 Tastatur vervollständigen, Tastenkürzel-Übersicht, Einstellungen merken (Fenster, Ansicht, Sortierung,
      Seitenleiste, Vorschau).
+     **Umgesetzt 2026-12-10, Test durch den Nutzer offen.** Einstellungen: Fenstergröße (nur im freien Zustand)
+     und maximiert, Seitenleiste an/aus und Breite, Vorschau an/aus, Ansicht und Sortierung (Spalte, Richtung).
+     Es gilt das zuletzt Gewählte: neue Fenster, Tabs und Bereiche starten damit (kein Zustand je Ordner).
+     Gespeichert gesammelt 0,5 s nach einer Änderung und beim Beenden in `~/.config/dateimanager/einstellungen.ini`
+     (GLib-Schlüsseldatei; GSettings bräuchte ein installiertes Schema, Wechsel mit dem Paket in Phase 6 möglich);
+     unbekannte oder kaputte Werte fallen auf die Vorgabe zurück. Im Prüfmodus (`DM_SCHNAPPSCHUSS`) wird nichts
+     gelesen oder geschrieben, außer mit `DM_EINSTELLUNGEN=datei`. Tastatur neu: Strg+Q (Beenden), Alt+D (Pfad
+     eingeben, wie im Windows-Explorer), Strg+? (Übersicht). Übersicht „Tastenkürzel“ (auch im Hauptmenü):
+     eigener Dialog mit zwei Spalten (Navigation, Ansicht, Auswahl | Tabs, Geteilte Ansicht, Fenster), Tasten als
+     Kappen wie in der Statuszeile, deutsche Tastennamen; nicht `GtkShortcutsWindow`, das ab GTK 4.18 veraltet
+     ist und unter Zorin „Ctrl“, „Page_Down“ zeigt. Abweichungen: Für die Übersicht gibt es keinen Entwurf
+     (Aufbau nach GNOME-Art); versteckte Dateien (Strg+H) werden bewusst nicht gemerkt (nicht in der Liste von
+     1.10, Nautilus merkt sie); echte Tastendrücke nicht automatisch geprüft (nur die Aktionen).
 2. **Dateioperationen** nach Entwurf „Kontextmenü, Übertragungen“: Warteschlange mit Fortschritt, Pause und
    Abbruch, Übertragungsfenster mit Konfliktfrage, Knopf in der Statuszeile, Papierkorb, Rückgängig, Umbenennen
    (auch mehrere Dateien), Zwischenablage, Ziehen und Ablegen, Kontextmenü mit Schnellleiste, „Öffnen mit“,

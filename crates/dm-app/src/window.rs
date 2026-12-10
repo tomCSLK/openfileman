@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
-use dm_core::{KindFilter, SortColumn};
+use dm_core::KindFilter;
 use gtk::{gio, glib};
 
 use crate::icons;
@@ -77,7 +77,7 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     let sidebar_toggle = gtk::ToggleButton::builder()
         .icon_name("sidebar-show-symbolic")
         .tooltip_text("Seitenleiste (F9)")
-        .active(true)
+        .active(crate::settings::get().sidebar)
         .build();
     sidebar_toggle.add_css_class("flat");
     bar.append(&sidebar_toggle);
@@ -106,6 +106,7 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     menu.append(Some("Neues Fenster"), Some("win.new-window"));
     menu.append(Some("Versteckte Dateien anzeigen"), Some("win.hidden"));
     let about = gio::Menu::new();
+    about.append(Some("Tastenkürzel"), Some("win.shortcuts"));
     about.append(Some("Über Dateimanager"), Some("win.about"));
     menu.append_section(None, &about);
     let menu_btn = gtk::MenuButton::builder()
@@ -174,15 +175,18 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
         .resize_start_child(false)
         .shrink_start_child(false)
         .shrink_end_child(false)
-        .position(crate::sidebar::WIDTH)
+        .position(crate::settings::get().sidebar_width)
         .build();
     split.add_css_class("dm-split");
     split.connect_position_notify(|p| {
         let clamped = p.position().clamp(crate::sidebar::WIDTH_MIN, crate::sidebar::WIDTH_MAX);
         if clamped != p.position() {
             p.set_position(clamped);
+        } else if p.start_child().is_some_and(|c| c.is_visible()) {
+            crate::settings::update(|s| s.sidebar_width = clamped);
         }
     });
+    sidebar_toggle.connect_active_notify(|b| crate::settings::update(|s| s.sidebar = b.is_active()));
     sidebar_toggle.bind_property("active", &sidebar.root, "visible").bidirectional().sync_create().build();
     toolbar.set_content(Some(&split));
     toolbar.add_bottom_bar(&statusbar);
@@ -191,10 +195,26 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     let window = adw::ApplicationWindow::builder()
         .application(app)
         .title("Dateimanager")
-        .default_width(1280)
-        .default_height(820)
+        .default_width(crate::settings::get().width)
+        .default_height(crate::settings::get().height)
+        .maximized(crate::settings::get().maximized)
         .content(&toolbar)
         .build();
+    // Größe nur merken, solange das Fenster frei ist (maximiert behält die vorige)
+    let remember_size = |w: &adw::ApplicationWindow| {
+        if !w.is_maximized() && !w.is_fullscreen() {
+            let (width, height) = w.default_size();
+            if width > 0 && height > 0 {
+                crate::settings::update(|s| {
+                    s.width = width;
+                    s.height = height;
+                });
+            }
+        }
+    };
+    window.connect_default_width_notify(remember_size);
+    window.connect_default_height_notify(remember_size);
+    window.connect_maximized_notify(|w| crate::settings::update(|s| s.maximized = w.is_maximized()));
 
     let win = Rc::new(Win {
         window: window.clone(),
@@ -205,7 +225,7 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
         active: Cell::new(0),
         sidebar: sidebar.clone(),
         preview: preview.clone(),
-        preview_on: Cell::new(true),
+        preview_on: Cell::new(crate::settings::get().preview),
         preview_toggle,
         sidebar_toggle: sidebar_toggle.clone(),
         pathbar: pathbar.clone(),
@@ -608,7 +628,7 @@ impl Win {
     fn sync_action_states(&self) {
         let pane = self.pane();
         let (col, desc) = pane.sort_state();
-        set_state(&self.window, "sort-by", sort_id(col).to_variant());
+        set_state(&self.window, "sort-by", crate::settings::sort_id(col).to_variant());
         set_state(&self.window, "sort-desc", desc.to_variant());
         set_state(&self.window, "hidden", pane.show_hidden().to_variant());
         set_state(&self.window, "kind", pane.kind_filter().id().to_variant());
@@ -664,24 +684,6 @@ fn folder_name(f: &gio::File) -> String {
         .map(|b| b.to_string_lossy().into_owned())
         .filter(|b| b != "/")
         .unwrap_or_else(|| if f.has_uri_scheme("file") { "Rechner".into() } else { f.uri().to_string() })
-}
-
-fn sort_id(c: SortColumn) -> &'static str {
-    match c {
-        SortColumn::Name => "name",
-        SortColumn::Modified => "modified",
-        SortColumn::Size => "size",
-        SortColumn::Type => "type",
-    }
-}
-
-fn sort_from_id(id: &str) -> SortColumn {
-    match id {
-        "modified" => SortColumn::Modified,
-        "size" => SortColumn::Size,
-        "type" => SortColumn::Type,
-        _ => SortColumn::Name,
-    }
 }
 
 fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
@@ -868,6 +870,7 @@ fn add_actions(win: &Rc<Win>) {
         w.switch_pane();
     });
     add("sidebar", |w| w.sidebar_toggle.set_active(!w.sidebar_toggle.is_active()));
+    add("shortcuts", |w| crate::shortcuts::show(&w.window));
     add("about", |w| {
         adw::AboutDialog::builder()
             .application_name("Dateimanager")
@@ -910,9 +913,9 @@ fn add_actions(win: &Rc<Win>) {
         });
         window.add_action(&action);
     };
-    stateful("sort-by", sort_id(col).to_variant(), Some(glib::VariantTy::STRING), |w, v| {
+    stateful("sort-by", crate::settings::sort_id(col).to_variant(), Some(glib::VariantTy::STRING), |w, v| {
         let (_, desc) = w.pane().sort_state();
-        w.pane().set_sort(sort_from_id(v.str().unwrap_or("name")), desc);
+        w.pane().set_sort(crate::settings::sort_from_id(v.str().unwrap_or("name")), desc);
     });
     stateful("sort-desc", desc.to_variant(), None, |w, v| {
         let (col, _) = w.pane().sort_state();
@@ -920,8 +923,10 @@ fn add_actions(win: &Rc<Win>) {
     });
     stateful("hidden", false.to_variant(), None, |w, v| w.pane().set_show_hidden(v.get::<bool>().unwrap_or(false)));
     // Vorschau rechts, wie im Entwurf anfangs sichtbar
-    stateful("preview", true.to_variant(), None, |w, v| {
-        w.preview_on.set(v.get::<bool>().unwrap_or(true));
+    stateful("preview", crate::settings::get().preview.to_variant(), None, |w, v| {
+        let on = v.get::<bool>().unwrap_or(true);
+        crate::settings::update(|s| s.preview = on);
+        w.preview_on.set(on);
         w.refresh();
     });
     // Strg+1/2/3: Details, Liste, Symbole (je Bereich)
@@ -958,10 +963,21 @@ fn snapshot_and_quit(window: &adw::ApplicationWindow, path: std::path::PathBuf) 
     let w = window.clone();
     let ms = std::env::var("DM_SCHNAPPSCHUSS_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(1500);
     glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
-        let paintable = gtk::WidgetPaintable::new(Some(&w));
+        // DM_SCHNAPPSCHUSS_DIALOG=1: statt des Hauptfensters ein eigenes Fenster wie die Kürzel-Übersicht
+        let target: gtk::Window = if std::env::var_os("DM_SCHNAPPSCHUSS_DIALOG").is_some() {
+            gtk::Window::toplevels()
+                .iter::<glib::Object>()
+                .flatten()
+                .filter_map(|o| o.downcast::<gtk::Window>().ok())
+                .find(|t| t.is_visible() && t != w.upcast_ref::<gtk::Window>())
+                .unwrap_or_else(|| w.clone().upcast())
+        } else {
+            w.clone().upcast()
+        };
+        let paintable = gtk::WidgetPaintable::new(Some(&target));
         let snap = gtk::Snapshot::new();
-        paintable.snapshot(&snap, w.width() as f64, w.height() as f64);
-        if let (Some(node), Some(renderer)) = (snap.to_node(), w.renderer()) {
+        paintable.snapshot(&snap, target.width() as f64, target.height() as f64);
+        if let (Some(node), Some(renderer)) = (snap.to_node(), target.renderer()) {
             let tex = renderer.render_texture(&node, None);
             if let Err(e) = tex.save_to_png(&path) {
                 eprintln!("Schnappschuss fehlgeschlagen: {e}");

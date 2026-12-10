@@ -225,8 +225,11 @@ impl Pane {
         if let Some(s) = pane.view.sorter() {
             sorter.append(s);
         }
-        pane.set_sort(SortColumn::Name, false);
+        // Ansicht und Sortierung wie zuletzt gewählt (1.10)
+        let settings = crate::settings::get();
+        pane.set_sort(settings.sort, settings.sort_desc);
         pane.connect_signals();
+        pane.set_view_mode(settings.view);
         pane.load(start);
         pane
     }
@@ -417,7 +420,17 @@ impl Pane {
         self.selection.connect_selection_changed(move |_, _, _| with(&w, |p| p.emit_changed()));
         if let Some(s) = self.view.sorter() {
             let w = Rc::downgrade(self);
-            s.connect_changed(move |_, _| with(&w, |p| p.emit_changed()));
+            s.connect_changed(move |_, _| {
+                with(&w, |p| {
+                    // Zuletzt gewählte Sortierung merken (Kopfzeile oder Menü)
+                    let (col, desc) = p.sort_state();
+                    crate::settings::update(|s| {
+                        s.sort = col;
+                        s.sort_desc = desc;
+                    });
+                    p.emit_changed();
+                })
+            });
         }
         // Sobald fertig sortiert: gemerkten Eintrag markieren
         let w = Rc::downgrade(self);
@@ -1121,6 +1134,7 @@ impl Pane {
     /// Ansicht wechseln (Strg+1/2/3). Die Auswahl bleibt; der erste markierte Eintrag bleibt sichtbar und
     /// hat den Fokus, sonst der erste.
     pub fn set_view_mode(self: &Rc<Self>, mode: ViewMode) {
+        crate::settings::update(|s| s.view = mode);
         let old = self.mode.replace(mode);
         if old == mode {
             return;

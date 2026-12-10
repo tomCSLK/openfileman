@@ -1,6 +1,6 @@
 # CLAUDE.md – Dateimanager (Arbeitstitel)
 
-Sprache: Deutsch. Stand: 2026-12-10 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); **Phase 1 läuft**, 1.1–1.9 und 1.4b (Ordnerbaum) umgesetzt, Test durch den Nutzer offen; als Nächstes 1.10 Tastatur, Kürzel-Übersicht, Einstellungen merken; Repo privat).
+Sprache: Deutsch. Stand: 2026-12-10 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); **Phase 1 umgesetzt** (1.1–1.10 und 1.4b Ordnerbaum), Test durch den Nutzer offen; danach Phase 2 Dateioperationen nach „go“; Repo privat).
 
 ## Ziel
 
@@ -29,10 +29,12 @@ DM_ZEIT=1 target/release/dateimanager …  # Lade- und Live-Zeiten zusätzlich i
 DM_SCHNAPPSCHUSS=/pfad/bild.png [DM_SCHNAPPSCHUSS_MS=3000] [DM_MARKIEREN=name] \
   [ADW_DEBUG_COLOR_SCHEME=prefer-dark] target/release/dateimanager ORDNER   # Fenster als PNG, zum Abgleich mit dem Entwurf
   # dazu optional DM_AKTIONEN="new-tab,next-tab,select-tab(0)": Fensteraktionen vor dem Schnappschuss
+  # DM_SCHNAPPSCHUSS_DIALOG=1: eigenes Fenster statt Hauptfenster; DM_EINSTELLUNGEN=datei.ini: Einstellungen
+  # aus/in diese Datei (sonst im Prüfmodus weder gelesen noch geschrieben; echte: ~/.config/dateimanager/)
 ```
 Aufbau: `crates/dm-core` (Einträge, Ordner lesen im Hintergrund, Sortieren, Unterordner für den Baum in `tree.rs`; kein GTK), `crates/dm-app`
 (GTK4/libadwaita; `window.rs` Fenster mit Kopf-, Befehls- und Statusleiste, `pathbar.rs` Brotkrumen-Pfadleiste,
-`pane.rs` Ansichtsbereich (Details, Liste, Symbole), `sidebar.rs` Seitenleiste mit Ordnerbaum, `tabs.rs` Tableiste, `preview.rs` Vorschaubereich, `split.rs` geteilte Ansicht (Bereiche je Tab), `icons.rs` farbige Dateisymbole, `style.css`). `prototyp/` und
+`pane.rs` Ansichtsbereich (Details, Liste, Symbole), `sidebar.rs` Seitenleiste mit Ordnerbaum, `tabs.rs` Tableiste, `preview.rs` Vorschaubereich, `split.rs` geteilte Ansicht (Bereiche je Tab), `settings.rs` gemerkte Einstellungen, `shortcuts.rs` Kürzel-Übersicht, `icons.rs` farbige Dateisymbole, `style.css`). `prototyp/` und
 `prototyp-cosmic/` sind Wegwerfcode aus Phase 0 und nicht Teil des Workspace. Gebraucht: `libgtk-4-dev`,
 `libadwaita-1-dev` (Zorin 18: GTK 4.14, libadwaita 1.5).
 

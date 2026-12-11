@@ -6,6 +6,7 @@
 //! (`~/.cache/dateimanager/index.bin`), ist er älter als 15 Minuten, wird im Hintergrund neu eingelesen.
 
 use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -25,13 +26,47 @@ const STALE: i64 = 15 * 60;
 const LIMIT: usize = 1000;
 
 // ─── Index-Dienst ──────────────────────────────────────────────────────────────────────────────────
+//
+// Ein Auftrag zur Zeit im Hintergrund: laden (Zwischenspeicher), ganz einlesen (beim Start, wenn veraltet,
+// sonst alle 15 Minuten, wenn der Rechner wenig zu tun hat), nachziehen (überwachte und offene Ordner, die
+// sich geändert haben; etwa 0,1 s) oder Netzlaufwerke einlesen („+ Netzlaufwerke“). Wünsche, die währenddessen
+// kommen, werden gemerkt und danach erledigt.
+
+/// So viele Ordner werden höchstens überwacht (inotify; die Grenze des Systems liegt hier bei 65 536 für alle
+/// Programme zusammen), flache Ebenen des persönlichen Ordners zuerst.
+const WATCH_BUDGET: usize = 8000;
+/// Nach einer Änderung so lange warten, ob noch mehr kommt …
+const PATCH_DELAY: Duration = Duration::from_secs(2);
+/// … und zwischen zwei Nachzieh-Läufen mindestens so lange Pause (z. B. während eines Kopierauftrags).
+const PATCH_GAP: i64 = 10;
+/// Netzlaufwerke einlesen höchstens so lange, dann abbrechen.
+const NET_LIMIT: Duration = Duration::from_secs(120);
 
 #[derive(Default)]
 struct Service {
     started: bool,
     index: Option<Arc<Index>>,
-    /// Läuft gerade ein Einlesen? Dann die Zahl der bisher gelesenen Einträge.
+    /// Wann der Index zuletzt ersetzt wurde (Einlesen oder Nachziehen)
+    updated: i64,
+    /// Läuft gerade ein Auftrag?
+    busy: bool,
+    /// Ganzes Einlesen läuft: Zahl der Einträge bisher
     scanning: Option<usize>,
+    full_wanted: bool,
+    /// Geänderte Ordner, noch nicht nachgezogen
+    dirty: HashSet<PathBuf>,
+    patch_timer: bool,
+    patch_ready: bool,
+    last_patch: i64,
+    net_on: bool,
+    net_wanted: bool,
+    net_scanning: bool,
+    net_built: i64,
+    net_note: Option<String>,
+    monitors: HashMap<PathBuf, gio::FileMonitor>,
+    /// Noch anzulegende Überwachungen (in Häppchen, damit die Oberfläche nicht stockt)
+    watch_queue: Vec<PathBuf>,
+    volumes: Option<gio::VolumeMonitor>,
     listeners: Vec<Weak<dyn Fn()>>,
 }
 
@@ -39,11 +74,16 @@ thread_local! {
     static SERVICE: RefCell<Service> = RefCell::new(Service::default());
 }
 
+enum Job {
+    Load,
+    Full { threads: usize },
+    Patch(Vec<PathBuf>),
+    Net,
+}
+
 enum Msg {
-    Loaded(Arc<Index>),
     Progress(usize),
-    Built(Arc<Index>),
-    Done,
+    Done { index: Option<Arc<Index>>, watch: Option<Vec<PathBuf>>, net: bool, patched: bool, note: Option<String> },
 }
 
 fn cache_path() -> Option<PathBuf> {
@@ -61,6 +101,13 @@ fn roots() -> Vec<PathBuf> {
     }
 }
 
+fn net_roots() -> Vec<PathBuf> {
+    match test_env("DM_INDEX_NETZ") {
+        Some(r) => r.split(':').map(PathBuf::from).collect(),
+        None => dm_core::index::net_roots(),
+    }
+}
+
 fn notify_listeners() {
     let listeners: Vec<Rc<dyn Fn()>> =
         SERVICE.with(|s| s.borrow().listeners.iter().filter_map(|w| w.upgrade()).collect());
@@ -70,72 +117,292 @@ fn notify_listeners() {
     SERVICE.with(|s| s.borrow_mut().listeners.retain(|w| w.strong_count() > 0));
 }
 
+fn with_service<R>(f: impl FnOnce(&mut Service) -> R) -> R {
+    SERVICE.with(|s| f(&mut s.borrow_mut()))
+}
+
 /// Index laden bzw. aufbauen (einmal je Programm); `refresh`: auch neu einlesen, wenn er veraltet ist.
 pub fn start(refresh: bool) {
-    let (started, scanning, stale) = SERVICE.with(|s| {
-        let s = s.borrow();
-        let stale = s.index.as_ref().is_none_or(|i| now() - i.built > STALE);
-        (s.started, s.scanning.is_some(), stale)
-    });
-    if started && (scanning || !refresh || !stale) {
-        return;
-    }
-    let first = !started;
-    SERVICE.with(|s| {
-        let mut s = s.borrow_mut();
+    let first = with_service(|s| {
+        let first = !s.started;
         s.started = true;
-        s.scanning = Some(0);
+        if refresh && !first && s.index.as_ref().is_some_and(|i| now() - i.built > STALE) {
+            s.full_wanted = true;
+        }
+        first
     });
+    if first {
+        with_service(|s| s.net_on = crate::settings::get().search_net);
+        run_job(Job::Load);
+        // regelmäßig ganz neu einlesen, wenn der Index veraltet ist und der Rechner wenig zu tun hat
+        glib::timeout_add_seconds_local(60, || {
+            let due = with_service(|s| s.index.as_ref().is_some_and(|i| now() - i.built > STALE));
+            if due && quiet() {
+                with_service(|s| s.full_wanted = true);
+                pump();
+            }
+            glib::ControlFlow::Continue
+        });
+        // Netzlaufwerk ein- oder ausgehängt: Netzteil des Index anpassen
+        let vm = gio::VolumeMonitor::get();
+        let changed = |_: &gio::VolumeMonitor, _: &gio::Mount| {
+            if with_service(|s| s.net_on || s.index.as_ref().is_some_and(|i| i.has_net())) {
+                with_service(|s| s.net_wanted = true);
+                pump();
+            }
+        };
+        vm.connect_mount_added(changed);
+        vm.connect_mount_removed(changed);
+        with_service(|s| s.volumes = Some(vm));
+    } else {
+        pump();
+    }
+}
+
+/// Rechner hat wenig zu tun: Last der letzten Minute unter der halben Kernzahl.
+fn quiet() -> bool {
+    let cpus = std::thread::available_parallelism().map_or(2, |n| n.get()) as f64;
+    let load = std::fs::read_to_string("/proc/loadavg")
+        .ok()
+        .and_then(|t| t.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()))
+        .unwrap_or(0.0);
+    load < cpus / 2.0
+}
+
+/// Ein Ordner hat sich geändert (Überwachung oder offener Ordner): bald nachziehen.
+pub fn touched(dir: &Path) {
+    let schedule = with_service(|s| {
+        if !s.started || s.index.is_none() {
+            return None;
+        }
+        s.dirty.insert(dir.to_path_buf());
+        if s.patch_timer {
+            return None;
+        }
+        s.patch_timer = true;
+        let gap = (s.last_patch + PATCH_GAP - now()).max(0) as u64;
+        Some(PATCH_DELAY.max(Duration::from_secs(gap)))
+    });
+    if let Some(delay) = schedule {
+        glib::timeout_add_local_once(delay, || {
+            with_service(|s| {
+                s.patch_timer = false;
+                s.patch_ready = true;
+            });
+            pump();
+        });
+    }
+}
+
+/// „+ Netzlaufwerke“ ein- oder ausschalten.
+pub fn set_net(on: bool) {
+    let changed = with_service(|s| {
+        let changed = s.net_on != on;
+        s.net_on = on;
+        if on && (s.net_built == 0 || now() - s.net_built > STALE) {
+            s.net_wanted = true;
+        }
+        changed
+    });
+    if changed {
+        crate::settings::update(|st| st.search_net = on);
+    }
+    pump();
+    notify_listeners();
+}
+
+/// Nächsten gemerkten Auftrag starten, wenn keiner läuft.
+fn pump() {
+    let job = with_service(|s| {
+        if s.busy || !s.started {
+            return None;
+        }
+        if s.full_wanted {
+            s.full_wanted = false;
+            let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
+            // erstes Einlesen zügig (halbe Kernzahl), später sparsam
+            let threads = if s.index.is_none() { (threads / 2).max(2) } else { 2 };
+            return Some(Job::Full { threads });
+        }
+        if s.patch_ready && !s.dirty.is_empty() {
+            s.patch_ready = false;
+            return Some(Job::Patch(s.dirty.drain().collect()));
+        }
+        if s.net_wanted {
+            s.net_wanted = false;
+            return Some(Job::Net);
+        }
+        None
+    });
+    if let Some(j) = job {
+        run_job(j);
+    }
+}
+
+fn run_job(job: Job) {
+    let current = with_service(|s| {
+        s.busy = true;
+        match job {
+            Job::Full { .. } => s.scanning = Some(0),
+            Job::Net => s.net_scanning = true,
+            _ => {}
+        }
+        s.index.clone()
+    });
+    notify_listeners();
+    let home = home();
     let (tx, rx) = async_channel::unbounded::<Msg>();
     std::thread::Builder::new()
         .name("dm-index".into())
         .spawn(move || {
-            let cache = cache_path();
-            if first
-                && let Some(c) = &cache
-                && let Some(i) = Index::load(c)
-            {
-                let fresh = now() - i.built <= STALE;
-                let _ = tx.send_blocking(Msg::Loaded(Arc::new(i)));
-                if fresh {
-                    let _ = tx.send_blocking(Msg::Done);
-                    return;
-                }
-            }
-            // halbe Kernzahl: der Rechner bleibt bedienbar
-            let threads = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).max(2));
-            let last = AtomicUsize::new(0);
-            let t2 = tx.clone();
-            let progress = move |n: usize| {
-                if n / 50_000 != last.swap(n / 50_000, Ordering::Relaxed) {
-                    let _ = t2.send_blocking(Msg::Progress(n));
-                }
+            let watch = |i: &Index| Some(i.watch_dirs(&home, WATCH_BUDGET));
+            let patched = matches!(job, Job::Patch(_));
+            let done = |index: Option<Index>, net: bool, note: Option<String>| {
+                let watch = index.as_ref().and_then(watch);
+                let _ = tx.send_blocking(Msg::Done { index: index.map(Arc::new), watch, net, patched, note });
             };
-            if let Some(i) = dm_core::index::build(&roots(), threads, &AtomicBool::new(false), &progress) {
-                let i = Arc::new(i);
-                let _ = tx.send_blocking(Msg::Built(i.clone()));
-                if let Some(c) = cache
-                    && let Err(e) = i.save(&c)
-                {
-                    eprintln!("Suchindex nicht gespeichert: {e}");
+            match job {
+                Job::Load => done(cache_path().and_then(|c| Index::load(&c)), false, None),
+                Job::Full { threads } => {
+                    let last = AtomicUsize::new(0);
+                    let t2 = tx.clone();
+                    let progress = move |n: usize| {
+                        if n / 50_000 != last.swap(n / 50_000, Ordering::Relaxed) {
+                            let _ = t2.send_blocking(Msg::Progress(n));
+                        }
+                    };
+                    let built = dm_core::index::build(&roots(), threads, &AtomicBool::new(false), &progress);
+                    let built = built.map(|local| {
+                        // Zwischenspeicher nur mit dem lokalen Teil (Netzlaufwerke sind beim nächsten Start
+                        // vielleicht nicht eingebunden)
+                        if let Some(c) = cache_path()
+                            && let Err(e) = local.save(&c)
+                        {
+                            eprintln!("Suchindex nicht gespeichert: {e}");
+                        }
+                        match &current {
+                            Some(cur) if cur.has_net() => local.merge(&cur.patch(&[], |_, net| net)),
+                            _ => local,
+                        }
+                    });
+                    done(built, false, None);
+                }
+                Job::Patch(dirs) => done(current.map(|cur| cur.patch(&dirs, |_, _| true)), false, None),
+                Job::Net => {
+                    let Some(cur) = current else { return done(None, true, None) };
+                    let local = if cur.has_net() { cur.patch(&[], |_, net| !net) } else { cur.patch(&[], |_, _| true) };
+                    let roots: Vec<PathBuf> = net_roots().into_iter().filter(|r| r.is_dir()).collect();
+                    if roots.is_empty() {
+                        return done(Some(local), true, Some("keine Netzlaufwerke eingebunden".into()));
+                    }
+                    let cancel = Arc::new(AtomicBool::new(false));
+                    let c2 = cancel.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(NET_LIMIT);
+                        c2.store(true, Ordering::Relaxed);
+                    });
+                    match dm_core::index::build_with(&roots, true, 4, &cancel, &|_| {}) {
+                        Some(net) => done(Some(local.merge(&net)), true, None),
+                        // abgebrochen: den bisherigen Stand behalten
+                        None => done(None, true, Some("Netzlaufwerke: Einlesen nach 2 Min. abgebrochen".into())),
+                    }
                 }
             }
-            let _ = tx.send_blocking(Msg::Done);
         })
         .expect("Faden für den Suchindex");
     glib::spawn_future_local(async move {
         while let Ok(m) = rx.recv().await {
-            SERVICE.with(|s| {
-                let mut s = s.borrow_mut();
-                match m {
-                    Msg::Loaded(i) | Msg::Built(i) => s.index = Some(i),
-                    Msg::Progress(n) => s.scanning = Some(n),
-                    Msg::Done => s.scanning = None,
+            match m {
+                Msg::Progress(n) => {
+                    with_service(|s| s.scanning = Some(n));
+                    notify_listeners();
                 }
-            });
-            notify_listeners();
+                Msg::Done { index, watch, net, patched, note } => {
+                    with_service(|s| {
+                        let had = s.index.is_some();
+                        if let Some(i) = index {
+                            s.index = Some(i);
+                            s.updated = now();
+                        }
+                        s.scanning = None;
+                        if patched {
+                            s.last_patch = now();
+                        }
+                        if net {
+                            s.net_scanning = false;
+                            s.net_built = now();
+                            s.net_note = note;
+                        }
+                        s.busy = false;
+                        // nach dem Laden: fehlt der Index oder ist er veraltet → einlesen
+                        if !had && s.index.as_ref().is_none_or(|i| now() - i.built > STALE) {
+                            s.full_wanted = true;
+                        }
+                        if s.net_on && s.net_built == 0 && !s.net_scanning {
+                            s.net_wanted = true;
+                        }
+                    });
+                    if let Some(w) = watch {
+                        apply_watches(w);
+                    }
+                    notify_listeners();
+                    pump();
+                    return;
+                }
+            }
         }
+        // Faden ohne Antwort beendet (sollte nicht vorkommen): nicht hängen bleiben
+        with_service(|s| {
+            s.busy = false;
+            s.scanning = None;
+            s.net_scanning = false;
+        });
+        pump();
     });
+}
+
+/// Überwachte Ordner auf diese Liste bringen: weggefallene beenden, neue in Häppchen anlegen.
+fn apply_watches(list: Vec<PathBuf>) {
+    let want: HashSet<PathBuf> = list.iter().cloned().collect();
+    let start_queue = with_service(|s| {
+        s.monitors.retain(|p, m| {
+            let keep = want.contains(p);
+            if !keep {
+                m.cancel();
+            }
+            keep
+        });
+        let was_empty = s.watch_queue.is_empty();
+        s.watch_queue = list.into_iter().filter(|p| !s.monitors.contains_key(p)).collect();
+        was_empty && !s.watch_queue.is_empty()
+    });
+    if start_queue {
+        glib::idle_add_local(|| {
+            let batch: Vec<PathBuf> = with_service(|s| {
+                let n = s.watch_queue.len().min(250);
+                s.watch_queue.drain(..n).collect()
+            });
+            for dir in batch {
+                let file = gio::File::for_path(&dir);
+                let Ok(m) = file.monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, None::<&gio::Cancellable>) else {
+                    continue;
+                };
+                let d = dir.clone();
+                m.connect_changed(move |_, _, _, event| {
+                    use gio::FileMonitorEvent as E;
+                    if !matches!(event, E::AttributeChanged | E::ChangesDoneHint | E::PreUnmount | E::Unmounted) {
+                        touched(&d);
+                    }
+                });
+                with_service(|s| s.monitors.insert(dir, m));
+            }
+            if with_service(|s| s.watch_queue.is_empty()) {
+                glib::ControlFlow::Break
+            } else {
+                glib::ControlFlow::Continue
+            }
+        });
+    }
 }
 
 fn now() -> i64 {
@@ -146,11 +413,31 @@ fn subscribe(f: &Rc<dyn Fn()>) {
     SERVICE.with(|s| s.borrow_mut().listeners.push(Rc::downgrade(f)));
 }
 
-fn current() -> (Option<Arc<Index>>, Option<usize>) {
-    SERVICE.with(|s| {
-        let s = s.borrow();
-        (s.index.clone(), s.scanning)
+/// Stand des Dienstes für die Anzeige.
+#[derive(Clone)]
+struct State {
+    index: Option<Arc<Index>>,
+    scanning: Option<usize>,
+    updated: i64,
+    net_on: bool,
+    net_scanning: bool,
+    net_note: Option<String>,
+}
+
+fn current() -> State {
+    with_service(|s| State {
+        index: s.index.clone(),
+        scanning: s.scanning,
+        updated: s.updated,
+        net_on: s.net_on,
+        net_scanning: s.net_scanning,
+        net_note: s.net_note.clone(),
     })
+}
+
+/// Anzahl der überwachten Ordner (für die Prüfung).
+fn watched() -> usize {
+    with_service(|s| s.monitors.len())
 }
 
 // ─── Anzeige-Helfer ────────────────────────────────────────────────────────────────────────────────
@@ -186,8 +473,50 @@ fn age_text(secs: i64) -> String {
     }
 }
 
-/// Pfad mit „~“ für den persönlichen Ordner.
+/// Liegt unter dem gvfs-Ordner (eingebundener Netzort)?
+fn is_gvfs(p: &Path) -> bool {
+    p.starts_with(dm_core::index::gvfs_dir())
+}
+
+/// Netzort aus einem gvfs-Pfad: Anzeige („daten auf nas“), Kennzeichen („NAS“) und Pfad unterhalb.
+fn net_label(p: &Path) -> Option<(String, &'static str)> {
+    let rest = p.strip_prefix(dm_core::index::gvfs_dir()).ok()?;
+    let mount = rest.components().next()?.as_os_str().to_string_lossy().into_owned();
+    Some(gvfs_label(&mount))
+}
+
+/// „smb-share:server=nas,share=daten“ → („daten auf nas“, „NAS“)
+fn gvfs_label(mount: &str) -> (String, &'static str) {
+    let (kind, args) = mount.split_once(':').unwrap_or((mount, ""));
+    let get = |key: &str| {
+        args.split(',').find_map(|kv| kv.split_once('=').filter(|(k, _)| *k == key)).map(|(_, v)| {
+            glib::Uri::unescape_string(v, None::<&str>).map_or_else(|| v.to_string(), |s| s.to_string())
+        })
+    };
+    let host = get("server").or_else(|| get("host")).unwrap_or_else(|| mount.to_string());
+    let tag = match kind {
+        "smb-share" | "nfs" | "afp-volume" => "NAS",
+        "sftp" => "SFTP",
+        "dav" | "davs" => "WebDAV",
+        "ftp" | "ftps" => "FTP",
+        _ => "Netz",
+    };
+    let label = match get("share").or_else(|| get("volume")) {
+        Some(share) => format!("{share} auf {host}"),
+        None => host,
+    };
+    (label, tag)
+}
+
+/// Pfad mit „~“ für den persönlichen Ordner bzw. dem Namen des Netzorts.
 fn display_path(p: &Path, home: &Path) -> String {
+    if let Ok(rest) = p.strip_prefix(dm_core::index::gvfs_dir())
+        && let Some(first) = rest.components().next()
+    {
+        let (label, _) = gvfs_label(&first.as_os_str().to_string_lossy());
+        let below = rest.strip_prefix(first).unwrap_or(Path::new(""));
+        return if below.as_os_str().is_empty() { label } else { format!("{label}/{}", below.display()) };
+    }
     match p.strip_prefix(home) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
         Ok(rest) => format!("~/{}", rest.display()),
@@ -281,6 +610,8 @@ pub struct SearchView {
     context: RefCell<Context>,
     generation: Cell<u64>,
     pending: Cell<bool>,
+    /// Nur der Index hat sich geändert (nicht der Suchtext): Auswahl und Bildlauf behalten
+    keep: Cell<bool>,
     /// Bereichs-Ordner im Index (je Index einmal gesucht): (Index, Pfad) → Eintrag
     scope_cache: RefCell<Option<(usize, PathBuf, Option<u32>)>>,
     home_cache: RefCell<Option<(usize, Option<u32>)>>,
@@ -329,8 +660,8 @@ impl SearchView {
             b.set_group(Some(&scopes[0]));
         }
         scopes[2].set_active(true);
-        scopes[3].set_sensitive(false);
-        scopes[3].set_tooltip_text(Some("Netzlaufwerke in den Index aufnehmen: kommt mit Schritt 4.3"));
+        scopes[3].set_active(crate::settings::get().search_net);
+        scopes[3].set_tooltip_text(Some("Eingebundene Netzlaufwerke mitdurchsuchen (werden dazu eingelesen)"));
         header.append(&scope_box);
         header.append(&gtk::WindowControls::new(gtk::PackType::End));
 
@@ -418,6 +749,7 @@ impl SearchView {
             context: RefCell::new(Context::default()),
             generation: Cell::new(0),
             pending: Cell::new(false),
+            keep: Cell::new(false),
             scope_cache: RefCell::new(None),
             home_cache: RefCell::new(None),
             last: RefCell::new(None),
@@ -431,7 +763,12 @@ impl SearchView {
         let w = Rc::downgrade(&this);
         back.connect_clicked(move |_| with(&w, |s| s.close()));
         let w = Rc::downgrade(&this);
-        this.text.connect_changed(move |_| with(&w, |s| s.schedule()));
+        this.text.connect_changed(move |_| {
+            with(&w, |s| {
+                s.keep.set(false);
+                s.schedule();
+            })
+        });
         for (i, b) in this.scopes.iter().enumerate() {
             let w = Rc::downgrade(&this);
             b.connect_toggled(move |b| {
@@ -443,6 +780,7 @@ impl SearchView {
                 }
             });
         }
+        this.scopes[3].connect_toggled(|b| set_net(b.is_active()));
         let w = Rc::downgrade(&this);
         this.list.connect_activate(move |_, pos| with(&w, |s| s.open_at(pos, false)));
         let w = Rc::downgrade(&this);
@@ -451,7 +789,17 @@ impl SearchView {
 
         // Index fertig oder neu: Zählzeile und Treffer auffrischen
         let w = Rc::downgrade(&this);
-        let listener: Rc<dyn Fn()> = Rc::new(move || with(&w, |s| s.schedule()));
+        let listener: Rc<dyn Fn()> = Rc::new(move || {
+            with(&w, |s| {
+                // nur, solange die Suche zu sehen ist
+                if s.root.is_mapped() {
+                    if !s.pending.get() {
+                        s.keep.set(true);
+                    }
+                    s.schedule();
+                }
+            })
+        });
         subscribe(&listener);
         this._listener.replace(Some(listener));
         this
@@ -473,7 +821,7 @@ impl SearchView {
         self.scopes[0].set_sensitive(here_ok);
         self.scopes[0].set_tooltip_text(Some(match &ctx.here {
             Some(p) => p.to_str().unwrap_or(""),
-            None => "Nur für lokale Ordner",
+            None => "Nur für Ordner auf diesem Rechner oder einem eingebundenen Netzlaufwerk",
         }));
         if !here_ok && self.area.get() == Area::Here {
             self.scopes[2].set_active(true);
@@ -513,7 +861,9 @@ impl SearchView {
     }
 
     fn run(self: &Rc<Self>) {
-        let (index, scanning) = current();
+        let state = current();
+        let keep = self.keep.replace(false);
+        let index = state.index.clone();
         let gen_now = self.generation.get() + 1;
         self.generation.set(gen_now);
         let text = self.text.text().to_string();
@@ -525,7 +875,7 @@ impl SearchView {
         let Some(index) = index else {
             self.store.remove_all();
             self.facets_clear();
-            self.status.set_markup(&match scanning {
+            self.status.set_markup(&match state.scanning {
                 Some(n) => format!("Index wird aufgebaut … {}", count_text(n)),
                 None => "Kein Index".into(),
             });
@@ -546,6 +896,8 @@ impl SearchView {
             .as_ref()
             .filter(|(k, p, _)| *k == key && Some(p) == scope_path.as_ref())
             .map(|(_, _, id)| *id);
+        // Bereich auf einem Netzlaufwerk: dort auch ohne „+ Netzlaufwerke“ suchen
+        let net = state.net_on || scope_path.as_ref().is_some_and(|p| is_gvfs(p));
         let cached_home = self.home_cache.borrow().filter(|(k, _)| *k == key).map(|(_, id)| id);
         let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
         let idx = index.clone();
@@ -574,6 +926,7 @@ impl SearchView {
                             periods,
                             home: home_id,
                             threads,
+                            net,
                         },
                     ),
                     _ => Results::default(),
@@ -590,12 +943,15 @@ impl SearchView {
             if let Some(p) = scope_path {
                 s.scope_cache.replace(Some((key, p, scope_id)));
             }
-            s.show(index, results, q, scanning, scope_ok);
+            s.show(index, results, q, &state, scope_ok, keep);
         });
     }
 
-    fn show(self: &Rc<Self>, index: Arc<Index>, r: Results, q: Query, scanning: Option<usize>, scope_ok: bool) {
+    fn show(self: &Rc<Self>, index: Arc<Index>, r: Results, q: Query, st: &State, scope_ok: bool, keep: bool) {
         let home_path = home();
+        let before = keep
+            .then(|| self.selection.selected_item().map(|o| row_of(&o).path.clone()))
+            .flatten();
         let rows: Vec<glib::BoxedAnyObject> = r
             .hits
             .iter()
@@ -605,7 +961,7 @@ impl SearchView {
                 glib::BoxedAnyObject::new(Row {
                     name: index.name(h.id).to_string(),
                     mark: h.mark,
-                    tag: tag_of(&path),
+                    tag: if index.is_net(h.id) { net_label(&path).map_or("NAS", |(_, t)| t) } else { tag_of(&path) },
                     path,
                     dir,
                     size: index.size(h.id),
@@ -614,20 +970,35 @@ impl SearchView {
                 })
             })
             .collect();
+        // Auswahl nach einer Index-Änderung beim selben Treffer lassen, sonst den besten wählen
+        let again = before.and_then(|p| rows.iter().position(|o| o.borrow::<Row>().path == p));
         self.store.splice(0, self.store.n_items(), &rows);
-        if !rows.is_empty() {
-            self.selection.set_selected(0);
-            self.list.scroll_to(0, None, gtk::ListScrollFlags::NONE, None);
+        match again {
+            Some(pos) => self.selection.set_selected(pos as u32),
+            None if !rows.is_empty() => {
+                self.selection.set_selected(0);
+                self.list.scroll_to(0, None, gtk::ListScrollFlags::NONE, None);
+            }
+            None => {}
         }
         // Zählzeile: „238 Treffer in 9 ms · Index aktuell (vor 2 Min.) · 1,2 Mio. Dateien“
-        let state = match scanning {
+        let mut state = match st.scanning {
             Some(n) if n > 0 => format!("Index wird aufgefrischt … {}", count_text(n)),
             Some(_) => "Index wird aufgefrischt …".into(),
-            None => format!("Index aktuell ({})", age_text(now() - index.built)),
+            None => format!("Index aktuell ({})", age_text(now() - st.updated.max(index.built))),
         };
+        if st.net_on && st.net_scanning {
+            state.push_str(" · Netzlaufwerke werden eingelesen …");
+        } else if st.net_on
+            && let Some(n) = &st.net_note
+        {
+            state.push_str(&format!(" · {n}"));
+        }
         let files = count_text(index.len());
         let head = if q.is_empty() {
             "Suchbegriff eingeben".to_string()
+        } else if !scope_ok && self.area.get() == Area::Here && self.context.borrow().here.as_ref().is_some_and(|p| is_gvfs(p)) {
+            "Dieses Netzlaufwerk ist noch nicht im Index: „+ Netzlaufwerke“ einschalten".to_string()
         } else if !scope_ok {
             "Dieser Ort ist nicht im Index".to_string()
         } else {
@@ -638,6 +1009,11 @@ impl SearchView {
             )
         };
         self.status.set_markup(&format!("{head} · {state} · {files}"));
+        self.status.set_tooltip_text(Some(&format!(
+            "Änderungen in {} Ordnern (persönlicher Ordner, flache Ebenen zuerst) und in offenen Ordnern kommen \
+             nach wenigen Sekunden an, alles andere beim regelmäßigen Einlesen (alle 15 Minuten)",
+            thousands(watched())
+        )));
         self.show_facets(&index, &r, &q);
         self.last.replace(Some((index, r, q)));
         self.update_footer();
@@ -769,7 +1145,7 @@ impl SearchView {
 
     fn show_facets(self: &Rc<Self>, index: &Index, r: &Results, q: &Query) {
         self.facets_clear();
-        if q.is_empty() {
+        if q.is_empty() || r.total == 0 && r.facets.types.is_empty() {
             return;
         }
         let text = self.text.text().to_string();
@@ -886,6 +1262,11 @@ impl SearchView {
             if let Some(t) = b.last_child().and_downcast::<gtk::Label>() {
                 t.set_text(r.tag);
                 t.set_visible(!r.tag.is_empty());
+                if r.tag == "USB" {
+                    t.remove_css_class("net");
+                } else {
+                    t.add_css_class("net");
+                }
             }
         });
         let c = gtk::ColumnViewColumn::new(Some("Ordner"), Some(f));
@@ -996,6 +1377,9 @@ impl SearchView {
         if let Some(t) = test_env("DM_SUCHE") {
             self.text.set_text(&t);
         }
+        if test_env("DM_SUCHNETZ").is_some() {
+            self.scopes[3].set_active(true);
+        }
         match test_env("DM_SUCHBEREICH").as_deref() {
             Some("ordner") => self.scopes[0].set_active(true),
             Some("persoenlich") => self.scopes[1].set_active(true),
@@ -1046,6 +1430,11 @@ mod tests {
         assert_eq!(display_path(Path::new("/home/ich/Bilder/x"), home), "~/Bilder/x");
         assert_eq!(display_path(Path::new("/usr/lib"), home), "/usr/lib");
         assert_eq!(tag_of(Path::new("/media/ich/STICK/a.png")), "USB");
+        assert_eq!(gvfs_label("smb-share:server=nas,share=Meine%20Daten"), ("Meine Daten auf nas".into(), "NAS"));
+        assert_eq!(gvfs_label("sftp:host=server,user=ich"), ("server".into(), "SFTP"));
+        assert_eq!(gvfs_label("dav:host=127.0.0.1,port=8766,ssl=false"), ("127.0.0.1".into(), "WebDAV"));
+        let g = dm_core::index::gvfs_dir();
+        assert_eq!(display_path(&g.join("smb-share:server=nas,share=daten/Fotos/2026"), home), "daten auf nas/Fotos/2026");
         let r = Row {
             name: "Plakat <Sommerfest>.png".into(),
             mark: Some((8, 18)),

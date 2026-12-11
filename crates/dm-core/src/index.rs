@@ -5,7 +5,7 @@
 //! Änderungszeit, Art), dazu die Namen einmal wie geschrieben und einmal kleingeschrieben mit denselben
 //! Byte-Positionen (für die Suche ohne Groß-/Kleinschreibung und die markierte Fundstelle).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -22,6 +22,8 @@ const HIDDEN: u8 = 2;
 const SYMLINK: u8 = 4;
 /// Wurzel eines Dateisystems (Name = voller Pfad), selbst kein Treffer
 const ROOT: u8 = 8;
+/// Liegt auf einem Netzlaufwerk (nur mit „+ Netzlaufwerke“ gesucht)
+const NET: u8 = 16;
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Node {
@@ -52,6 +54,69 @@ pub struct Index {
     pub scan_time: Duration,
 }
 
+struct Children {
+    start: Vec<u32>,
+    list: Vec<u32>,
+}
+
+impl Children {
+    fn of(&self, id: u32) -> &[u32] {
+        &self.list[self.start[id as usize] as usize..self.start[id as usize + 1] as usize]
+    }
+}
+
+/// Neuer Index beim Nachziehen ([`Index::patch`]).
+struct Out {
+    nodes: Vec<Node>,
+    names: String,
+    lower: String,
+}
+
+impl Out {
+    /// Eintrag aus dem alten Index übernehmen.
+    fn copy(&mut self, src: &Index, id: u32, parent: u32) -> u32 {
+        let n = src.nodes[id as usize];
+        let (a, b) = (n.off as usize, n.off as usize + n.len as usize);
+        let new = self.nodes.len() as u32;
+        self.nodes.push(Node { parent, off: self.names.len() as u32, ..n });
+        self.names.push_str(&src.names[a..b]);
+        self.lower.push_str(&src.lower[a..b]);
+        new
+    }
+
+    fn push(&mut self, parent: u32, name: &str, flags: u8, group: u8, mtime: i64, size: u64) -> u32 {
+        let id = self.nodes.len() as u32;
+        self.nodes.push(Node {
+            parent,
+            off: self.names.len() as u32,
+            len: name.len().min(u16::MAX as usize) as u16,
+            flags,
+            group,
+            mtime: mtime.clamp(0, u32::MAX as i64) as u32,
+            size,
+        });
+        self.names.push_str(name);
+        self.lower.push_str(&fold(name));
+        id
+    }
+
+    /// Neuen Ordner samt allem darunter einlesen (nur dieses Dateisystem).
+    fn scan(&mut self, path: &Path, id: u32, flags: u8, dev: u64) {
+        let mut stack = vec![(path.to_path_buf(), id, flags)];
+        let mut items = Vec::new();
+        while let Some((p, id, flags)) = stack.pop() {
+            items.clear();
+            list_dir(&p, flags & HIDDEN != 0, flags & NET, &mut items);
+            for it in items.drain(..) {
+                let c = self.push(id, &it.name, it.flags, it.group, it.mtime, it.size);
+                if it.flags & DIR != 0 && it.dev == dev {
+                    stack.push((p.join(&it.name), c, it.flags));
+                }
+            }
+        }
+    }
+}
+
 /// Kleinschreibung, die jede Zeichen-Länge in Bytes erhält (sonst passen die Positionen nicht mehr):
 /// Zeichen, deren Kleinbuchstabe anders lang ist (selten, z. B. „İ“), bleiben, wie sie sind.
 pub fn fold(s: &str) -> String {
@@ -75,6 +140,43 @@ pub fn fold(s: &str) -> String {
 pub fn local_roots() -> Vec<PathBuf> {
     const KINDS: [&str; 12] =
         ["ext4", "ext3", "ext2", "btrfs", "xfs", "f2fs", "vfat", "exfat", "ntfs3", "ntfs", "fuseblk", "zfs"];
+    let mut roots = mounts(&KINDS);
+    roots.retain(|p| !p.starts_with("/snap") && !p.starts_with("/var/snap"));
+    if roots.is_empty() {
+        roots.push(PathBuf::from("/"));
+    }
+    roots
+}
+
+/// Eingebundene Netzorte für „+ Netzlaufwerke“: die gvfs-Einhängepunkte von Servern (`/run/user/UID/gvfs/
+/// smb-share:…`, so bindet der Dateimanager selbst ein) und Netz-Dateisysteme des Kernels (cifs, nfs, sshfs …).
+/// Nicht dabei: Cloud-Konten (Google Drive, OneDrive) und Geräte (Handy, Kamera); deren Auflisten ist langsam,
+/// und es sind keine Server im Netz.
+pub fn net_roots() -> Vec<PathBuf> {
+    const KINDS: [&str; 8] = ["cifs", "smb3", "nfs", "nfs4", "fuse.sshfs", "fuse.rclone", "davfs", "fuse.davfs"];
+    let mut roots = mounts(&KINDS);
+    if let Ok(rd) = std::fs::read_dir(gvfs_dir()) {
+        roots.extend(rd.flatten().filter(|e| is_server_mount(&e.file_name().to_string_lossy())).map(|e| e.path()));
+    }
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
+/// gvfs-Einhängepunkt eines Servers („smb-share:server=…“), nicht Cloud oder Gerät.
+pub fn is_server_mount(name: &str) -> bool {
+    const SERVER: [&str; 8] = ["smb-share", "sftp", "dav", "davs", "ftp", "ftps", "nfs", "afp-volume"];
+    name.split_once(':').is_some_and(|(kind, _)| SERVER.contains(&kind))
+}
+
+/// Ordner, unter dem gvfs die Netzorte als Dateien zeigt.
+pub fn gvfs_dir() -> PathBuf {
+    let uid = std::fs::metadata("/proc/self").map_or(0, |m| m.uid());
+    PathBuf::from(format!("/run/user/{uid}/gvfs"))
+}
+
+/// Einhängepunkte dieser Dateisystem-Arten aus `/proc/self/mounts`.
+fn mounts(kinds: &[&str]) -> Vec<PathBuf> {
     let text = std::fs::read_to_string("/proc/self/mounts").unwrap_or_default();
     let mut roots: Vec<PathBuf> = text
         .lines()
@@ -83,15 +185,11 @@ pub fn local_roots() -> Vec<PathBuf> {
             let (_dev, target, kind) = (f.next()?, f.next()?, f.next()?);
             // Leerzeichen sind in /proc/self/mounts als \040 geschrieben
             let target = target.replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\");
-            KINDS.contains(&kind).then(|| PathBuf::from(target))
+            kinds.contains(&kind).then(|| PathBuf::from(target))
         })
-        .filter(|p| !p.starts_with("/snap") && !p.starts_with("/var/snap"))
         .collect();
     roots.sort();
     roots.dedup();
-    if roots.is_empty() {
-        roots.push(PathBuf::from("/"));
-    }
     roots
 }
 
@@ -121,6 +219,41 @@ impl Builder {
     }
 }
 
+/// Ein Eintrag beim Lesen eines Ordners.
+struct Item {
+    name: String,
+    flags: u8,
+    group: u8,
+    mtime: i64,
+    size: u64,
+    dev: u64,
+}
+
+/// Liest einen Ordner (ohne Unterordner); `hidden`: der Ordner ist selbst versteckt, `net`: Netz-Kennzeichen.
+fn list_dir(path: &Path, hidden: bool, net: u8, out: &mut Vec<Item>) {
+    let Ok(rd) = std::fs::read_dir(path) else { return };
+    for e in rd.flatten() {
+        // Verknüpfungen werden nicht verfolgt (lstat)
+        let Ok(meta) = e.metadata() else { continue };
+        let name = e.file_name().to_string_lossy().into_owned();
+        let ft = meta.file_type();
+        let is_dir = ft.is_dir();
+        let mut flags = net;
+        if is_dir {
+            flags |= DIR;
+        }
+        if hidden || name.starts_with('.') {
+            flags |= HIDDEN;
+        }
+        if ft.is_symlink() {
+            flags |= SYMLINK;
+        }
+        let group = if is_dir { TypeGroup::Folder } else { TypeGroup::of_name(&name) } as u8;
+        let size = if is_dir { 0 } else { meta.len() };
+        out.push(Item { name, flags, group, mtime: meta.mtime(), size, dev: meta.dev() });
+    }
+}
+
 struct Job {
     path: PathBuf,
     id: u32,
@@ -136,6 +269,18 @@ struct Queue {
 /// Liest die Dateisysteme parallel ein (je Dateisystem nur dieses, wie `find -xdev`). `progress` bekommt
 /// laufend die Zahl der Einträge; `cancel` bricht ab (dann `None`).
 pub fn build(roots: &[PathBuf], threads: usize, cancel: &AtomicBool, progress: &(dyn Fn(usize) + Sync)) -> Option<Index> {
+    build_with(roots, false, threads, cancel, progress)
+}
+
+/// Wie [`build`]; `net`: alle Einträge als Netz kennzeichnen (Netzlaufwerke, nur auf Wunsch gesucht).
+pub fn build_with(
+    roots: &[PathBuf],
+    net: bool,
+    threads: usize,
+    cancel: &AtomicBool,
+    progress: &(dyn Fn(usize) + Sync),
+) -> Option<Index> {
+    let net = if net { NET } else { 0 };
     let start = Instant::now();
     let builder = Mutex::new(Builder { nodes: Vec::with_capacity(1 << 20), names: String::with_capacity(24 << 20) });
     let queue = Mutex::new(Queue { jobs: Vec::new(), busy: 0 });
@@ -147,7 +292,7 @@ pub fn build(roots: &[PathBuf], threads: usize, cancel: &AtomicBool, progress: &
         let mut q = queue.lock().unwrap();
         for r in roots {
             let Ok(meta) = std::fs::metadata(r) else { continue };
-            let id = b.push(NONE, &r.to_string_lossy(), DIR | ROOT, TypeGroup::Folder as u8, meta.mtime(), 0);
+            let id = b.push(NONE, &r.to_string_lossy(), DIR | ROOT | net, TypeGroup::Folder as u8, meta.mtime(), 0);
             index_roots.push(Root { path: r.clone(), id });
             q.jobs.push(Job { path: r.clone(), id, dev: meta.dev(), hidden: false });
         }
@@ -156,7 +301,7 @@ pub fn build(roots: &[PathBuf], threads: usize, cancel: &AtomicBool, progress: &
     std::thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| {
-                let mut entries: Vec<(String, u8, u8, i64, u64, bool, u64)> = Vec::new();
+                let mut entries: Vec<Item> = Vec::new();
                 loop {
                     let job = {
                         let mut q = queue.lock().unwrap();
@@ -179,37 +324,16 @@ pub fn build(roots: &[PathBuf], threads: usize, cancel: &AtomicBool, progress: &
                         return;
                     };
                     entries.clear();
-                    if let Ok(rd) = std::fs::read_dir(&job.path) {
-                        for e in rd.flatten() {
-                            let Ok(meta) = e.metadata() else { continue };
-                            let name = e.file_name().to_string_lossy().into_owned();
-                            let ft = meta.file_type();
-                            let is_dir = ft.is_dir();
-                            let hidden = job.hidden || name.starts_with('.');
-                            let mut flags = 0;
-                            if is_dir {
-                                flags |= DIR;
-                            }
-                            if hidden {
-                                flags |= HIDDEN;
-                            }
-                            if ft.is_symlink() {
-                                flags |= SYMLINK;
-                            }
-                            let group = if is_dir { TypeGroup::Folder } else { TypeGroup::of_name(&name) } as u8;
-                            let size = if is_dir { 0 } else { meta.len() };
-                            // nur in Ordner desselben Dateisystems hinabsteigen
-                            let descend = is_dir && meta.dev() == job.dev;
-                            entries.push((name, flags, group, meta.mtime(), size, descend, meta.dev()));
-                        }
-                    }
+                    list_dir(&job.path, job.hidden, net, &mut entries);
                     let mut children = Vec::new();
                     {
                         let mut b = builder.lock().unwrap();
-                        for (name, flags, group, mtime, size, descend, _) in entries.drain(..) {
-                            let id = b.push(job.id, &name, flags, group, mtime, size);
-                            if descend {
-                                children.push(Job { path: job.path.join(&name), id, dev: job.dev, hidden: flags & HIDDEN != 0 });
+                        for it in entries.drain(..) {
+                            let id = b.push(job.id, &it.name, it.flags, it.group, it.mtime, it.size);
+                            // nur in Ordner desselben Dateisystems hinabsteigen
+                            if it.flags & DIR != 0 && it.dev == job.dev {
+                                let hidden = it.flags & HIDDEN != 0;
+                                children.push(Job { path: job.path.join(&it.name), id, dev: job.dev, hidden });
                             }
                         }
                         count.store(b.nodes.len(), Ordering::Relaxed);
@@ -308,11 +432,13 @@ pub struct Options {
     /// persönlicher Ordner (für die Orte `~/…` der Spalte „Eingrenzen“)
     pub home: Option<u32>,
     pub threads: usize,
+    /// auch Netzlaufwerke („+ Netzlaufwerke“)
+    pub net: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { scope: Scope::Everywhere, hidden: false, limit: 1000, periods: Periods::default(), home: None, threads: 1 }
+        Self { scope: Scope::Everywhere, hidden: false, limit: 1000, periods: Periods::default(), home: None, threads: 1, net: false }
     }
 }
 
@@ -401,6 +527,151 @@ impl Index {
         Some(cur)
     }
 
+    /// Liegt auf einem Netzlaufwerk?
+    pub fn is_net(&self, id: u32) -> bool {
+        self.nodes[id as usize].flags & NET != 0
+    }
+
+    /// Enthält Netzlaufwerke?
+    pub fn has_net(&self) -> bool {
+        self.roots.iter().any(|r| self.is_net(r.id))
+    }
+
+    /// Kinder je Ordner (einmal durchgezählt, für Nachziehen und Überwachen).
+    fn children(&self) -> Children {
+        let n = self.nodes.len();
+        let mut start = vec![0u32; n + 1];
+        for node in &self.nodes {
+            if node.parent != NONE {
+                start[node.parent as usize + 1] += 1;
+            }
+        }
+        for i in 0..n {
+            start[i + 1] += start[i];
+        }
+        let mut fill = start.clone();
+        let mut list = vec![0u32; start[n] as usize];
+        for (i, node) in self.nodes.iter().enumerate() {
+            if node.parent != NONE {
+                let p = node.parent as usize;
+                list[fill[p] as usize] = i as u32;
+                fill[p] += 1;
+            }
+        }
+        Children { start, list }
+    }
+
+    fn find_in(&self, path: &Path, ch: &Children) -> Option<u32> {
+        let root = self.roots.iter().filter(|r| path.starts_with(&r.path)).max_by_key(|r| r.path.as_os_str().len())?;
+        let mut cur = root.id;
+        for part in path.strip_prefix(&root.path).ok()?.components() {
+            let want = part.as_os_str().to_string_lossy();
+            cur = *ch.of(cur).iter().find(|&&c| self.name(c) == want)?;
+        }
+        Some(cur)
+    }
+
+    /// Neuer Index aus diesem: Wurzeln, für die `keep(wurzel, netz)` falsch ist, fallen weg; die Ordner in
+    /// `dirty` werden neu gelesen (ihr Inhalt; neue Unterordner samt allem darunter), alles andere wird
+    /// übernommen, ohne die Platte zu fragen. So bleiben Änderungen in überwachten Ordnern in Sekunden
+    /// sichtbar, ohne alles neu einzulesen (1,25 Mio. Einträge: etwa 0,3 s statt 1–2 s und keine Plattenlast).
+    pub fn patch(&self, dirty: &[PathBuf], keep: impl Fn(&Root, bool) -> bool) -> Index {
+        let ch = self.children();
+        let dirty: HashSet<u32> =
+            dirty.iter().filter_map(|p| self.find_in(p, &ch)).filter(|&id| self.is_dir(id)).collect();
+        let mut out = Out {
+            nodes: Vec::with_capacity(self.nodes.len() + 1024),
+            names: String::with_capacity(self.names.len() + 4096),
+            lower: String::with_capacity(self.names.len() + 4096),
+        };
+        let mut roots = Vec::new();
+        let mut items = Vec::new();
+        for r in &self.roots {
+            if !keep(r, self.is_net(r.id)) {
+                continue;
+            }
+            let new_root = out.copy(self, r.id, NONE);
+            roots.push(Root { path: r.path.clone(), id: new_root });
+            let dev = if dirty.is_empty() { 0 } else { std::fs::metadata(&r.path).map_or(0, |m| m.dev()) };
+            let mut stack = vec![(r.id, new_root)];
+            while let Some((old, new)) = stack.pop() {
+                if !dirty.contains(&old) {
+                    for &c in ch.of(old) {
+                        let id = out.copy(self, c, new);
+                        if self.is_dir(c) {
+                            stack.push((c, id));
+                        }
+                    }
+                    continue;
+                }
+                let path = self.path(old);
+                let flags = self.nodes[old as usize].flags;
+                let kids: HashMap<&str, u32> = ch.of(old).iter().map(|&c| (self.name(c), c)).collect();
+                items.clear();
+                list_dir(&path, flags & HIDDEN != 0, flags & NET, &mut items);
+                for it in items.drain(..) {
+                    let id = out.push(new, &it.name, it.flags, it.group, it.mtime, it.size);
+                    if it.flags & DIR == 0 || it.dev != dev {
+                        continue;
+                    }
+                    match kids.get(it.name.as_str()) {
+                        Some(&c) if self.is_dir(c) => stack.push((c, id)),
+                        _ => out.scan(&path.join(&it.name), id, it.flags, dev),
+                    }
+                }
+            }
+        }
+        Index { nodes: out.nodes, names: out.names, lower: out.lower, roots, built: self.built, scan_time: self.scan_time }
+    }
+
+    /// Beide Indexe in einem (die Einträge von `other` hinten an).
+    pub fn merge(&self, other: &Index) -> Index {
+        let base = self.nodes.len() as u32;
+        let noff = self.names.len() as u32;
+        let mut nodes = Vec::with_capacity(self.nodes.len() + other.nodes.len());
+        nodes.extend_from_slice(&self.nodes);
+        nodes.extend(other.nodes.iter().map(|n| Node {
+            parent: if n.parent == NONE { NONE } else { n.parent + base },
+            off: n.off + noff,
+            ..*n
+        }));
+        let mut roots = self.roots.clone();
+        roots.extend(other.roots.iter().map(|r| Root { path: r.path.clone(), id: r.id + base }));
+        Index {
+            nodes,
+            names: format!("{}{}", self.names, other.names),
+            lower: format!("{}{}", self.lower, other.lower),
+            roots,
+            built: self.built,
+            scan_time: self.scan_time,
+        }
+    }
+
+    /// Ordner zum Überwachen: `top` und darunter in die Breite (flache Ebenen zuerst), ohne versteckte,
+    /// Verknüpfungen, Netz und Bau- bzw. Paketordner (`target`, `node_modules` …), höchstens `budget`.
+    pub fn watch_dirs(&self, top: &Path, budget: usize) -> Vec<PathBuf> {
+        const SKIP: [&str; 5] = ["target", "node_modules", "__pycache__", "venv", "build"];
+        let ch = self.children();
+        let Some(t) = self.find_in(top, &ch) else { return Vec::new() };
+        let mut list = vec![t];
+        let mut i = 0;
+        while i < list.len() && list.len() < budget {
+            let d = list[i];
+            i += 1;
+            for &c in ch.of(d) {
+                let f = self.nodes[c as usize].flags;
+                if f & DIR == 0 || f & (HIDDEN | SYMLINK | NET) != 0 || SKIP.contains(&self.name(c)) {
+                    continue;
+                }
+                if list.len() >= budget {
+                    break;
+                }
+                list.push(c);
+            }
+        }
+        list.into_iter().map(|id| self.path(id)).collect()
+    }
+
     fn under(&self, mut id: u32, dir: u32) -> bool {
         loop {
             let p = self.nodes[id as usize].parent;
@@ -439,7 +710,7 @@ impl Index {
 
     /// Sucht nach `q` im Bereich. Gibt höchstens `limit` Treffer (die besten zuerst), zählt aber alle.
     pub fn search(&self, q: &Query, o: Options) -> Results {
-        let Options { scope, hidden, limit, periods, home, threads } = o;
+        let Options { scope, hidden, limit, periods, home, threads, net } = o;
         let start = Instant::now();
         let n = self.nodes.len();
         let threads = threads.clamp(1, 32);
@@ -471,7 +742,10 @@ impl Index {
                         let hi = ((t + 1) * chunk).min(n);
                         for i in lo..hi {
                             let node = &self.nodes[i];
-                            if node.flags & ROOT != 0 || (!show_hidden && node.flags & HIDDEN != 0) {
+                            if node.flags & ROOT != 0
+                                || (!show_hidden && node.flags & HIDDEN != 0)
+                                || (!net && node.flags & NET != 0)
+                            {
                                 continue;
                             }
                             let name = &self.lower[node.off as usize..node.off as usize + node.len as usize];
@@ -695,7 +969,7 @@ mod tests {
         assert_eq!(idx.len(), 1 + 3 + 3 + 5); // Wurzel, 3 Ordner oben, 3 Unterordner (inkl. x), 5 Dateien
         let p = Periods::default();
         let q = Query::parse("sommerfest", p);
-        let r = idx.search(&q, Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home: None, threads: 3 });
+        let r = idx.search(&q, Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home: None, threads: 3, net: false });
         // versteckt (.cache) nicht, „Sommerfest 2026“ (Ordner) ja
         assert_eq!(r.total, 4, "{:?}", names(&idx, &r));
         // Name beginnt mit dem Begriff → vor „IMG_4801 sommerfest.jpg“
@@ -705,24 +979,24 @@ mod tests {
         assert!(idx.path(h.id).ends_with("Dokumente/Verein/Plakat Sommerfest.png"));
         assert!(idx.path(h.id).starts_with(d.path()));
         // mit versteckten
-        let r = idx.search(&q, Options { scope: Scope::Everywhere, hidden: true, limit: 100, periods: p, home: None, threads: 3 });
+        let r = idx.search(&q, Options { scope: Scope::Everywhere, hidden: true, limit: 100, periods: p, home: None, threads: 3, net: false });
         assert_eq!(r.total, 5);
         // Bereich
         let verein = idx.find(&d.path().join("Dokumente/Verein")).unwrap();
-        let r = idx.search(&q, Options { scope: Scope::Under(verein), hidden: false, limit: 100, periods: p, home: None, threads: 2 });
+        let r = idx.search(&q, Options { scope: Scope::Under(verein), hidden: false, limit: 100, periods: p, home: None, threads: 2, net: false });
         assert_eq!(r.total, 2);
         // Kurzsyntax
-        let r = idx.search(&Query::parse("*.jpg", p), Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home: None, threads: 2 });
+        let r = idx.search(&Query::parse("*.jpg", p), Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home: None, threads: 2, net: false });
         assert_eq!(r.total, 2, "Groß/klein egal: {:?}", names(&idx, &r));
-        let r = idx.search(&Query::parse("sommerfest größer:1M", p), Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home: None, threads: 2 });
+        let r = idx.search(&Query::parse("sommerfest größer:1M", p), Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home: None, threads: 2, net: false });
         assert_eq!(names(&idx, &r), ["Plakat Sommerfest.png"]);
-        let r = idx.search(&Query::parse("typ:bilder", p), Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home: None, threads: 2 });
+        let r = idx.search(&Query::parse("typ:bilder", p), Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home: None, threads: 2, net: false });
         assert_eq!(r.total, 3);
         // Umlaut ohne Groß-/Kleinschreibung
-        let r = idx.search(&Query::parse("BÜHNE", p), Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home: None, threads: 2 });
+        let r = idx.search(&Query::parse("BÜHNE", p), Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home: None, threads: 2, net: false });
         assert_eq!(names(&idx, &r), ["Bühne.JPG"]);
         // Grenze: zählt alle, liefert die besten
-        let r = idx.search(&Query::parse("e", p), Options { scope: Scope::Everywhere, hidden: false, limit: 2, periods: p, home: None, threads: 2 });
+        let r = idx.search(&Query::parse("e", p), Options { scope: Scope::Everywhere, hidden: false, limit: 2, periods: p, home: None, threads: 2, net: false });
         assert_eq!(r.hits.len(), 2);
         assert!(r.total > 2);
     }
@@ -732,7 +1006,7 @@ mod tests {
         let (d, idx) = sample();
         let p = Periods::default();
         let home = idx.find(d.path());
-        let r = idx.search(&Query::parse("sommerfest", p), Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home, threads: 2 });
+        let r = idx.search(&Query::parse("sommerfest", p), Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home, threads: 2, net: false });
         let places: Vec<(String, usize)> = r.facets.places.iter().map(|(id, n)| (idx.name(*id).to_string(), *n)).collect();
         assert_eq!(places, [("Bilder".to_string(), 2), ("Dokumente".to_string(), 2)]);
         assert!(r.facets.types.contains(&(TypeGroup::Image, 2)));
@@ -741,7 +1015,7 @@ mod tests {
         // Mit Typ-Filter: Treffer nur Bilder, die Typ-Zählung zeigt weiter alle Typen (zum Umschalten),
         // Ort und Geändert zählen nur die Bilder
         let q = Query::parse("sommerfest typ:bilder", p);
-        let r = idx.search(&q, Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home, threads: 2 });
+        let r = idx.search(&q, Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home, threads: 2, net: false });
         assert_eq!(r.total, 2);
         assert!(r.facets.types.contains(&(TypeGroup::Folder, 1)));
         assert!(r.facets.types.contains(&(TypeGroup::Image, 2)));
@@ -751,9 +1025,101 @@ mod tests {
         // Mit Ort: Treffer nur dort, die Orte zählen weiter alle
         let mut q = Query::parse("sommerfest", p);
         q.within = idx.find(&d.path().join("Bilder"));
-        let r = idx.search(&q, Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home, threads: 2 });
+        let r = idx.search(&q, Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home, threads: 2, net: false });
         assert_eq!(r.total, 2);
         assert_eq!(r.facets.places.len(), 2);
+    }
+
+    #[test]
+    fn nachziehen() {
+        let (d, idx) = sample();
+        let r = d.path();
+        let p = Periods::default();
+        let o = Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home: None, threads: 2, net: false };
+        // Datei neu, Datei weg, neuer Ordner mit Inhalt, in einem nicht gemeldeten Ordner auch etwas neu
+        std::fs::write(r.join("Dokumente/Verein/Sommerfest-Programm.pdf"), b"x").unwrap();
+        std::fs::remove_file(r.join("Dokumente/Verein/Sommerfest-Einladung.pdf")).unwrap();
+        std::fs::create_dir_all(r.join("Dokumente/Verein/Sommerfest 2027/Fotos")).unwrap();
+        std::fs::write(r.join("Dokumente/Verein/Sommerfest 2027/Fotos/sommerfest_1.jpg"), b"x").unwrap();
+        std::fs::write(r.join("Bilder/sommerfest-neu.png"), b"x").unwrap();
+        let new = idx.patch(&[r.join("Dokumente/Verein"), r.join("gibt/es/nicht")], |_, _| true);
+        let found = |i: &Index| {
+            let mut v = names(i, &i.search(&Query::parse("sommerfest", p), o));
+            v.sort();
+            v
+        };
+        assert_eq!(
+            found(&new),
+            [
+                "IMG_4801 sommerfest.jpg",
+                "Plakat Sommerfest.png",
+                "Sommerfest 2026",
+                "Sommerfest 2027",
+                "Sommerfest-Programm.pdf",
+                "sommerfest_1.jpg"
+            ]
+        );
+        let h = new.search(&Query::parse("sommerfest_1", p), o).hits[0].id;
+        assert_eq!(new.path(h), r.join("Dokumente/Verein/Sommerfest 2027/Fotos/sommerfest_1.jpg"));
+        // versteckte bleiben versteckt, Ungemeldetes kommt erst beim nächsten Melden bzw. Einlesen
+        assert_eq!(new.search(&Query::parse("sommerfest", p), Options { hidden: true, ..o }).total, 7);
+        let new2 = new.patch(&[r.join("Bilder")], |_, _| true);
+        assert!(found(&new2).contains(&"sommerfest-neu.png".to_string()));
+        // ohne Meldung: gleicher Inhalt
+        assert_eq!(idx.patch(&[], |_, _| true).len(), idx.len());
+        assert!(idx.patch(&[], |_, _| false).is_empty());
+    }
+
+    #[test]
+    fn netzlaufwerke() {
+        let (_d, idx) = sample();
+        let n = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(n.path().join("Verein")).unwrap();
+        std::fs::write(n.path().join("Verein/Sommerfest Kasse.ods"), b"x").unwrap();
+        let net = build_with(&[n.path().to_path_buf()], true, 2, &AtomicBool::new(false), &|_| {}).unwrap();
+        let all = idx.merge(&net);
+        assert!(all.has_net() && !idx.has_net());
+        let p = Periods::default();
+        let o = Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home: None, threads: 2, net: false };
+        let q = Query::parse("kasse", p);
+        assert_eq!(all.search(&q, o).total, 0, "ohne „+ Netzlaufwerke“ nicht");
+        let r = all.search(&q, Options { net: true, ..o });
+        assert_eq!(r.total, 1);
+        assert!(all.is_net(r.hits[0].id));
+        assert_eq!(all.path(r.hits[0].id), n.path().join("Verein/Sommerfest Kasse.ods"));
+        // lokaler Teil wieder heraus, Netz gemeldet nachziehen
+        let local = all.patch(&[], |_, net| !net);
+        assert_eq!(local.len(), idx.len());
+        std::fs::write(n.path().join("Verein/Kasse 2.ods"), b"x").unwrap();
+        let all2 = all.patch(&[n.path().join("Verein")], |_, _| true);
+        assert_eq!(all2.search(&q, Options { net: true, ..o }).total, 2);
+    }
+
+    #[test]
+    fn netzorte() {
+        assert!(is_server_mount("smb-share:server=nas,share=daten"));
+        assert!(is_server_mount("sftp:host=server,user=ich"));
+        assert!(is_server_mount("dav:host=127.0.0.1,port=8766,ssl=false"));
+        assert!(!is_server_mount("google-drive:host=example.org,user=ich"));
+        assert!(!is_server_mount("onedrive:host=example.org,user=ich"));
+        assert!(!is_server_mount("mtp:host=Handy"));
+        assert!(!is_server_mount("smb-share"));
+    }
+
+    #[test]
+    fn ueberwachen() {
+        let (d, idx) = sample();
+        std::fs::create_dir_all(d.path().join("Code/target/debug")).unwrap();
+        let idx2 = idx.patch(&[d.path().to_path_buf()], |_, _| true);
+        let w = idx2.watch_dirs(d.path(), 100);
+        let rel: Vec<String> =
+            w.iter().map(|p| p.strip_prefix(d.path()).unwrap().to_string_lossy().into_owned()).collect();
+        // flach zuerst, ohne versteckte und Bauordner
+        assert_eq!(rel[0], "");
+        assert!(rel.contains(&"Bilder/Sommerfest 2026".to_string()));
+        assert!(rel.contains(&"Code".to_string()));
+        assert!(!rel.iter().any(|r| r.starts_with(".cache") || r.contains("target")));
+        assert_eq!(idx2.watch_dirs(d.path(), 3).len(), 3);
     }
 
     #[test]
@@ -765,8 +1131,8 @@ mod tests {
         assert_eq!(back.len(), idx.len());
         let p = Periods::default();
         let q = Query::parse("plakat", p);
-        let a = idx.search(&q, Options { scope: Scope::Everywhere, hidden: false, limit: 10, periods: p, home: None, threads: 1 });
-        let b = back.search(&q, Options { scope: Scope::Everywhere, hidden: false, limit: 10, periods: p, home: None, threads: 1 });
+        let a = idx.search(&q, Options { scope: Scope::Everywhere, hidden: false, limit: 10, periods: p, home: None, threads: 1, net: false });
+        let b = back.search(&q, Options { scope: Scope::Everywhere, hidden: false, limit: 10, periods: p, home: None, threads: 1, net: false });
         assert_eq!(a.hits, b.hits);
         assert_eq!(back.path(b.hits[0].id), idx.path(a.hits[0].id));
         // kaputte Datei: kein Absturz, kein Index
@@ -798,11 +1164,19 @@ mod tests {
         let t = Instant::now();
         let back = Index::load(&f).unwrap();
         eprintln!("geladen in {} ms", t.elapsed().as_millis());
+        let h = std::env::home_dir().unwrap();
+        let t = Instant::now();
+        let w = back.watch_dirs(&h, 4000);
+        eprintln!("{} Ordner zum Überwachen bestimmt in {} ms", w.len(), t.elapsed().as_millis());
+        let t = Instant::now();
+        let patched = back.patch(&w[..20.min(w.len())], |_, _| true);
+        eprintln!("nachgezogen (20 Ordner) in {} ms, {} Einträge", t.elapsed().as_millis(), patched.len());
+        drop(patched);
         std::fs::remove_file(&f).unwrap();
         let p = Periods::now();
         let home = back.find(&std::env::home_dir().unwrap());
         for text in ["readme", "e", "*.jpg", "größer:100M", "geändert:heute", "typ:video"] {
-            let r = back.search(&Query::parse(text, p), Options { scope: Scope::Everywhere, hidden: false, limit: 1000, periods: p, home, threads });
+            let r = back.search(&Query::parse(text, p), Options { scope: Scope::Everywhere, hidden: false, limit: 1000, periods: p, home, threads, net: false });
             eprintln!("„{text}“: {} Treffer in {} ms", r.total, r.elapsed.as_millis());
         }
     }

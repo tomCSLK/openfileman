@@ -501,7 +501,9 @@ impl Win {
     /// Sofortsuche zeigen; `text`: Suchtext übernehmen (Enter im Ordner-Suchfeld).
     fn open_search(&self, text: Option<&str>) {
         let pane = self.pane();
-        let here = pane.location().path().filter(|_| pane.location().is_native());
+        // lokale Ordner und eingebundene Netzlaufwerke (gvfs zeigt sie auch als Pfad)
+        let loc = pane.location();
+        let here = loc.path().filter(|p| loc.is_native() || p.starts_with(dm_core::index::gvfs_dir()));
         let ctx = crate::search::Context { here, hidden: pane.show_hidden() };
         if !self.search_open() {
             // Fensteraktionen sperren, bis auf die, die mit dem Ordner nichts zu tun haben

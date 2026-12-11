@@ -29,6 +29,8 @@ pub struct Settings {
     pub view: ViewMode,
     pub sort: SortColumn,
     pub sort_desc: bool,
+    /// Sofortsuche: „+ Netzlaufwerke“
+    pub search_net: bool,
 }
 
 impl Default for Settings {
@@ -44,6 +46,7 @@ impl Default for Settings {
             view: ViewMode::Details,
             sort: SortColumn::Name,
             sort_desc: false,
+            search_net: false,
         }
     }
 }
@@ -138,6 +141,9 @@ fn load() -> Settings {
     if let Some(v) = boolean("absteigend") {
         s.sort_desc = v;
     }
+    if let Some(v) = boolean("suche_netz") {
+        s.search_net = v;
+    }
     s
 }
 
@@ -155,6 +161,7 @@ fn save() {
     kf.set_string(GROUP, "ansicht", s.view.id());
     kf.set_string(GROUP, "sortierung", sort_id(s.sort));
     kf.set_boolean(GROUP, "absteigend", s.sort_desc);
+    kf.set_boolean(GROUP, "suche_netz", s.search_net);
     let p = path();
     if let Some(dir) = p.parent() {
         let _ = std::fs::create_dir_all(dir);

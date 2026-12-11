@@ -619,3 +619,6 @@ columnview.dm-results > listview > row {
   font-weight: 700;
   color: #8a4300;
 }
+.dm-tag.net {
+  color: @success_color;
+}

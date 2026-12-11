@@ -1160,6 +1160,12 @@ impl Pane {
             }
             st.location.clone()
         };
+        // Sofortsuche: offener Ordner hat sich geändert → Index nachziehen (auch außerhalb der Überwachung)
+        if !matches!(event, E::AttributeChanged | E::ChangesDoneHint)
+            && let Some(p) = location.path()
+        {
+            crate::search::touched(&p);
+        }
         // Der angezeigte Ordner selbst wurde umbenannt, verschoben oder gelöscht
         if file.equal(&location) {
             match (event, other) {

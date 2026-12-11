@@ -529,6 +529,27 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      root). Vorschlag: inotify für die häufig benutzten Orte, sonst regelmäßig neu einlesen (unter 2 s);
      Alternativen: Grenze per sysctl erhöhen oder ein kleiner Systemdienst mit fanotify (beides nur nach OK).
      „+ Netzlaufwerke“: eingebundene Netzorte auf Wunsch mit einlesen.
+     **Umgesetzt 2026-12-11** (Freigabe „go für 4.3 mit deinem Vorschlag“). Kern: `Index::patch` zieht
+     gemeldete Ordner nach (ihr Inhalt neu gelesen, neue Unterordner ganz, alles andere übernommen; ganze
+     Platte 80 ms), `merge` hängt Netzlaufwerke an (Kennzeichen je Eintrag, gesucht nur mit Schalter),
+     `watch_dirs` wählt die Ordner zum Überwachen, `net_roots` die Netzorte. App (`search.rs`): Index-Dienst
+     mit einem Auftrag zur Zeit (laden, ganz einlesen, nachziehen, Netz), Wünsche dazwischen werden gemerkt.
+     Überwacht werden höchstens 8 000 Ordner des persönlichen Ordners, flache Ebenen zuerst, ohne versteckte,
+     Verknüpfungen und Bauordner (`target`, `node_modules`, `__pycache__`, `venv`, `build`); dazu melden offene
+     Ordner ihre Änderungen. Nachziehen 2 s nach der letzten Änderung, danach mindestens 10 s Pause. Ganz neu
+     einlesen alle 15 Minuten, wenn die Last unter der halben Kernzahl liegt (2 Fäden). Belegt waren vorher
+     393 von 65 536 inotify-Überwachungen; mit dem Programm rund 8 000 mehr. Zwischenspeicher nur mit dem
+     lokalen Teil. „+ Netzlaufwerke“ (gemerkt): gvfs-Einhängepunkte von Servern (SMB, SFTP, WebDAV, FTP, NFS,
+     AFP) und Netz-Dateisysteme des Kernels (cifs, nfs, sshfs …); nicht Cloud-Konten (Google Drive, OneDrive)
+     und Geräte (Handy, Kamera). Eingelesen beim Einschalten, wenn älter als 15 Minuten, und beim Ein- oder
+     Aushängen; höchstens 2 Minuten. Treffer mit Kennzeichen (NAS, SFTP, WebDAV, FTP) und Ort „daten auf nas“
+     statt des gvfs-Pfads; „Dieser Ordner“ geht auch auf einem Netzlaufwerk. Bei einer Änderung des Index
+     bleibt die Auswahl beim selben Treffer. Geprüft: Datei und Ordner während offener Suche angelegt →
+     nach etwa 2 s in der Liste; WebDAV (rclone, nur 127.0.0.1) über gvfs eingebunden, mit und ohne Schalter
+     gesucht, Strg+Enter auf einen Netz-Treffer, „Dieser Ordner“ auf dem Netzlaufwerk; echter Lauf 8 004
+     Überwachungen, 284 MB Speicher. Bekannt: Änderungen tiefer im persönlichen Ordner (jenseits der 8 000) und
+     außerhalb davon kommen erst beim regelmäßigen Einlesen; Netzlaufwerke werden nicht überwacht.
+     Damit ist Phase 4 umgesetzt (Inhaltssuche bleibt für später).
 5. **Vorschau:** Leertaste wie Quick Look (Bilder, Text/Code, Markdown, PDF, Archive), Vorschaubilder nach
    freedesktop-Standard (auch in der Symbolansicht und im Vorschaubereich).
 6. **Einbindung und Paket:** als Standard-Dateimanager eintragen (`inode/directory`), D-Bus

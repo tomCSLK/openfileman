@@ -481,6 +481,36 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
 4. **Suche** nach Entwurf „Sofortsuche“: Index über die ganze Platte (erster Lauf parallel, danach Änderungen über
    fanotify bzw. inotify), Bereich, Kurzsyntax, Filter-Chips, Spalte zum Eingrenzen, markierte Fundstelle;
    Inhaltssuche später.
+   Schritte (Freigabe „go für Phase 4“ am 2026-12-11; je Schritt umsetzen, dann abstimmen):
+   - 4.1 **Index im Kern** (`index.rs`, `query.rs`).
+     **Umgesetzt 2026-12-11** (nur Kern, noch nichts zu sehen). Eingelesen werden alle lokalen Dateisysteme aus
+     `/proc/self/mounts` (ext4, btrfs, xfs, vfat, exfat, ntfs …; keine Pseudo-, Netz- und Snap-Dateisysteme),
+     je Dateisystem nur dieses (wie `find -xdev`), parallel mit einem Faden je Kern, abbrechbar, mit
+     Fortschritt. Je Eintrag 24 Byte (Eltern, Name als Ausschnitt eines großen Texts, Größe, Änderungszeit,
+     Art aus der Endung, versteckt), Namen einmal wie geschrieben und einmal klein mit gleichen Byte-Positionen.
+     Zwischenspeicher als Datei (prüft beim Laden alle Verweise, eine kaputte Datei wird verworfen).
+     Suche parallel: alle Wörter müssen vorkommen (ohne Groß-/Kleinschreibung, auch Umlaute), Bewertung
+     gleich > beginnt mit > Wortanfang > irgendwo, dann neueste zuerst; höchstens N Treffer, gezählt werden
+     alle; Fundstelle für die Markierung; Bereich „unter diesem Ordner“; versteckte nur auf Wunsch oder wenn
+     der Suchtext mit „.“ beginnt. Zählungen für „Eingrenzen“: Typ, Ort (`~/Bilder`, andere Datenträger,
+     `/usr`), Geändert (heute, diese Woche, dieses Jahr, älter). Kurzsyntax: Wörter, `"mit Leerzeichen"`,
+     Muster `*.jpg`/`IMG_48??.*`, `größer:1M`, `kleiner:500k`, `geändert:heute|gestern|woche|monat|jahr|2026|
+     2026-09|2026-09-14`, `typ:bilder|dokumente|videos|audio|archive|code|ordner|dateien`, `ext:pdf`; auch
+     ae/oe/ue und englische Schlüssel; Chips mit Text wie im Entwurf („Größe: über 1 MB“). Gemessen auf dem
+     Laptop (8 Kerne, SSD): 1,25 Mio. Einträge in 1–2 s eingelesen (Platte im Cache), Zwischenspeicher 55 MB,
+     speichern 0,2 s, laden 0,13 s; Suchen 3–13 ms, „e“ (510 000 Treffer) 57 ms, `*.jpg` 6 ms. Speicher etwa
+     80 MB im Programm. 7 Unit-Tests, dazu der Handtest
+     `cargo test --release -p dm-core platte -- --ignored --nocapture`.
+   - 4.2 **Oberfläche nach Entwurf „Sofortsuche“:** eigene Ansicht im Fenster (großes Suchfeld, Bereich,
+     Chips, Spalte „Eingrenzen“, Treffer mit Fundstelle und Ordner, Zeile „238 Treffer in 9 ms · Index
+     aktuell“, Tasten Enter/Strg+Enter/Esc); Index beim Start aus dem Zwischenspeicher, danach im Hintergrund
+     neu einlesen. Öffnen: Vorschlag Strg+Umschalt+F, Hauptmenü und Enter im Ordner-Suchfeld (der Entwurf
+     zeigt den Einstieg nicht).
+   - 4.3 **Aktuell halten und Netzlaufwerke:** Änderungen nachziehen; inotify erlaubt hier nur 65 536
+     überwachte Ordner, allein der persönliche Ordner hat rund 89 000 (fanotify für ganze Dateisysteme braucht
+     root). Vorschlag: inotify für die häufig benutzten Orte, sonst regelmäßig neu einlesen (unter 2 s);
+     Alternativen: Grenze per sysctl erhöhen oder ein kleiner Systemdienst mit fanotify (beides nur nach OK).
+     „+ Netzlaufwerke“: eingebundene Netzorte auf Wunsch mit einlesen.
 5. **Vorschau:** Leertaste wie Quick Look (Bilder, Text/Code, Markdown, PDF, Archive), Vorschaubilder nach
    freedesktop-Standard (auch in der Symbolansicht und im Vorschaubereich).
 6. **Einbindung und Paket:** als Standard-Dateimanager eintragen (`inode/directory`), D-Bus

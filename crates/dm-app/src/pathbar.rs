@@ -196,7 +196,16 @@ impl PathBar {
             }
             // Ablegen auf einen Teil des Pfads: in diesen Ordner (2.3)
             if i != last {
-                crate::dnd::folder_target(&b, target.clone());
+                let w = Rc::downgrade(self);
+                let t = target.clone();
+                crate::dnd::folder_target(&b, target.clone(), move || {
+                    if let Some(p) = w.upgrade() {
+                        let cb = p.on_navigate.borrow().clone();
+                        if let Some(cb) = cb {
+                            cb(t.clone());
+                        }
+                    }
+                });
             }
             let w = Rc::downgrade(self);
             b.connect_clicked(move |_| {

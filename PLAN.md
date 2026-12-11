@@ -196,7 +196,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Mehrere Angaben beim Start (`dateimanager A B`) ergeben ein Fenster mit je einem Tab statt mehrerer
      Fenster. Testhaken `DM_AKTIONEN="new-tab,next-tab,…"` löst Fensteraktionen vor dem Schnappschuss aus.
      Abweichung: Die Tableiste ist auch bei nur einem Tab sichtbar (wie im Entwurf, der immer drei zeigt).
-     Noch nicht: Tabs verschieben (Ziehen), geschlossenen Tab wiederherstellen (Vorschlag Strg+Umschalt+T).
+     Tabs verschieben (Ziehen, Strg+Umschalt+Bild↑/↓) und Strg+Umschalt+T kamen mit 4b.1.
    - 1.7 **Vorschaubereich** rechts: Bild (Bilder direkt), Name, Typ und Größe, „Öffnen“, „Öffnen mit“,
      Eigenschaften; ein/aus über die Befehlsleiste. Weitere Dateiarten und Leertaste-Schnellansicht in Phase 5.
      **Umgesetzt 2026-12-09, Test durch den Nutzer offen.** `preview.rs`, 300 px rechts neben der Liste wie im
@@ -557,8 +557,21 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
 4b. **Offene Punkte vor Phase 5** (Entscheidung Nutzer 2026-12-11: alle Vorschläge bis auf den Abschnitt
    „Lesezeichen“ umsetzen, und zwar vor Phase 5; parallel testet der Nutzer das Testpaket auf einem zweiten
    Laptop). Vorgeschlagene Schritte, je nach „go“:
-   - 4b.1 **Tabs und Ziehen:** Tabs per Ziehen verschieben, zuletzt geschlossenen Tab wiederherstellen
-     (Strg+Umschalt+T), Ablegen auf Tabs, Ordner und Tabs öffnen sich beim Verweilen während des Ziehens.
+   - 4b.1 **Tabs und Ziehen** (umgesetzt 2026-12-11): Tabs per Ziehen verschieben, zuletzt geschlossenen Tab
+     wiederherstellen (Strg+Umschalt+T), Ablegen auf Tabs, Ordner und Tabs öffnen sich beim Verweilen während
+     des Ziehens. Umsetzung: Ein Tab wandert beim Ziehen in der Leiste mit (wie im Browser), wird dabei aktiv
+     und ist abgeblendet; das Zugbild ist ein Standbild des Tabs. Nur innerhalb eines Fensters (Ziehen in ein
+     anderes Fenster oder hinaus als neues Fenster: nicht umgesetzt, Vorschlag). Zusätzlich per Tastatur
+     Strg+Umschalt+Bild↑/↓ (Tab nach links/rechts, wie Nautilus und Browser). Strg+Umschalt+T öffnet den
+     zuletzt geschlossenen Tab an seiner alten Stelle, mit Verlauf (Zurück/Vor) und, war er geteilt, mit beiden
+     Bereichen; gemerkt werden bis zu 20 je Fenster, auch im Hauptmenü („Geschlossenen Tab wiederherstellen“,
+     ausgegraut, wenn keiner da ist). Dateien auf einen Tab: in den Ordner seines aktiven Bereichs, Regeln wie
+     beim übrigen Ablegen (2.3). Verweilen: über einem Tab wechselt die Ansicht nach 0,5 s (auch wenn dort nicht
+     abgelegt werden darf), über einem Ordner in Liste, Seitenleiste (Orte, Baum) und Pfadleiste öffnet er sich
+     nach 0,8 s; nicht der gezogene Ordner selbst, keiner darin und nicht der Papierkorb. Geprüft mit
+     Prüfhilfen (Tab ziehen in beide Richtungen, Tastatur, Wiederherstellen mit Verlauf und geteilt, Ablegen
+     auf Tab, Verweilen über einer Ordnerzeile, hell und dunkel); echtes Ziehen mit der Maus noch nicht (keine
+     Eingaben in die Arbeitsfläche), das prüft der Nutzer.
    - 4b.2 **Dateien:** Rechte für mehrere Dateien auf einmal, Datum bzw. EXIF-Aufnahmedatum beim Umbenennen,
      Ordnervergleich auf Wunsch nach Inhalt (Prüfsumme).
    - 4b.3 **Netz:** eigener Passwort-Dialog für Server, gefundene Server in der Seitenleiste, Knopf

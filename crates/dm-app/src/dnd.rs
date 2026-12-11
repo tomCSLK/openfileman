@@ -149,31 +149,86 @@ fn uris_of(value: &glib::Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Verweilen beim Ziehen (4b.1): über einem Ordner öffnet er sich nach dieser Zeit, über einem Tab
+/// wechselt die Ansicht zu ihm (wie in Nautilus und im Browser).
+pub const FOLDER_HOVER_MS: u64 = 800;
+pub const TAB_HOVER_MS: u64 = 500;
+
+/// Zeitgeber für das Verweilen: startet neu, wenn das Ziel wechselt, und verfällt beim Verlassen.
+#[derive(Default)]
+pub struct Hover {
+    timer: RefCell<Option<glib::SourceId>>,
+}
+
+impl Hover {
+    pub fn start(self: &Rc<Self>, ms: u64, f: impl FnOnce() + 'static) {
+        self.stop();
+        let w = Rc::downgrade(self);
+        let id = glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
+            if let Some(h) = w.upgrade() {
+                h.timer.borrow_mut().take();
+            }
+            f();
+        });
+        *self.timer.borrow_mut() = Some(id);
+    }
+
+    pub fn stop(&self) {
+        if let Some(id) = self.timer.borrow_mut().take() {
+            id.remove();
+        }
+    }
+}
+
+impl Drop for Hover {
+    /// Das Ziel verschwindet (z. B. die Pfadleiste baut neu): nichts mehr öffnen.
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Öffnet sich ein Ordner beim Verweilen? Nicht der gezogene Ordner selbst und keiner darin.
+fn may_open(dest: &gio::File) -> bool {
+    !dest.has_uri_scheme("trash")
+        && DRAGGING.with(|d| {
+            d.borrow().iter().map(|u| gio::File::for_uri(u)).all(|f| !(f.equal(dest) || dest.has_prefix(&f)))
+        })
+}
+
 /// Ablegeziel mit festem Ordner (Seitenleiste, Pfadleiste). Hervorhebung über `:drop(active)` und
-/// die Klasse `dm-drop`.
-pub fn folder_target(widget: &impl IsA<gtk::Widget>, dest: gio::File) {
+/// die Klasse `dm-drop`; `open` öffnet den Ordner, wenn man beim Ziehen darüber verweilt.
+pub fn folder_target(widget: &impl IsA<gtk::Widget>, dest: gio::File, open: impl Fn() + 'static) {
     let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY | gdk::DragAction::MOVE);
     target.set_preload(true);
+    let hover: Rc<Hover> = Rc::default();
+    let open = Rc::new(open);
     let d = dest.clone();
     target.connect_accept(move |t, _| choose(t, &d).is_some());
-    let d = dest.clone();
+    let (d, h) = (dest.clone(), hover.clone());
     target.connect_enter(move |t, _, _| {
         let a = choose(t, &d).unwrap_or(gdk::DragAction::empty());
         if !a.is_empty()
             && let Some(w) = t.widget()
         {
             w.add_css_class("dm-drop");
+            if may_open(&d) {
+                let o = open.clone();
+                h.start(FOLDER_HOVER_MS, move || o());
+            }
         }
         a
     });
     let d = dest.clone();
     target.connect_motion(move |t, _, _| choose(t, &d).unwrap_or(gdk::DragAction::empty()));
-    target.connect_leave(|t| {
+    let h = hover.clone();
+    target.connect_leave(move |t| {
+        h.stop();
         if let Some(w) = t.widget() {
             w.remove_css_class("dm-drop");
         }
     });
     target.connect_drop(move |t, value, _, _| {
+        hover.stop();
         let Some(w) = t.widget() else { return false };
         w.remove_css_class("dm-drop");
         let uris = uris_of(value);
@@ -187,9 +242,61 @@ pub fn folder_target(widget: &impl IsA<gtk::Widget>, dest: gio::File) {
     widget.add_controller(target);
 }
 
+/// Ablegeziel auf einem Tab (4b.1): legt in den Ordner, den der Tab zeigt (`dest`, beim Ablegen erfragt);
+/// verweilt man darüber, wechselt `select` zu diesem Tab, auch wenn dort nicht abgelegt werden darf.
+pub fn tab_target(
+    widget: &impl IsA<gtk::Widget>,
+    dest: impl Fn() -> Option<gio::File> + 'static,
+    select: impl Fn() + 'static,
+) {
+    let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY | gdk::DragAction::MOVE);
+    target.set_preload(true);
+    let hover: Rc<Hover> = Rc::default();
+    let dest = Rc::new(dest);
+    let select = Rc::new(select);
+    let action = {
+        let dest = dest.clone();
+        move |t: &gtk::DropTarget| dest().and_then(|d| choose(t, &d)).unwrap_or(gdk::DragAction::empty())
+    };
+    let (a, h) = (action.clone(), hover.clone());
+    target.connect_enter(move |t, _, _| {
+        let act = a(t);
+        if let Some(w) = t.widget() {
+            if !act.is_empty() {
+                w.add_css_class("dm-drop");
+            }
+            let s = select.clone();
+            h.start(TAB_HOVER_MS, move || s());
+        }
+        act
+    });
+    target.connect_motion(move |t, _, _| action(t));
+    let h = hover.clone();
+    target.connect_leave(move |t| {
+        h.stop();
+        if let Some(w) = t.widget() {
+            w.remove_css_class("dm-drop");
+        }
+    });
+    target.connect_drop(move |t, value, _, _| {
+        hover.stop();
+        let Some(w) = t.widget() else { return false };
+        w.remove_css_class("dm-drop");
+        let uris = uris_of(value);
+        let Some(d) = dest() else { return false };
+        if uris.is_empty() || choose(t, &d).is_none() {
+            return false;
+        }
+        let moving = final_moving(t, &uris, &d);
+        deliver(&w, uris, d, moving);
+        true
+    });
+    widget.add_controller(target);
+}
+
 /// Nur im Prüfmodus: `DM_ABLEGEN="QUELLE|QUELLE>ZIEL[,verschieben]"` legt nach einer Sekunde ab, als wäre
-/// es gezogen worden (Pfade oder URIs).
-pub fn test_drop(window: &impl IsA<gtk::Window>) {
+/// es gezogen worden (Pfade oder URIs); ZIEL `tab:N` ist der Ordner des N-ten Tabs (ab 0, über `tab_dest`).
+pub fn test_drop(window: &impl IsA<gtk::Window>, tab_dest: impl Fn(usize) -> Option<gio::File> + 'static) {
     let Some(spec) = crate::fileops::test_env("DM_ABLEGEN") else { return };
     let (spec, moving) = match spec.strip_suffix(",verschieben") {
         Some(s) => (s.to_string(), true),
@@ -197,7 +304,13 @@ pub fn test_drop(window: &impl IsA<gtk::Window>) {
     };
     let Some((src, dest)) = spec.split_once('>') else { return };
     let uris: Vec<String> = src.split('|').map(|s| gio::File::for_commandline_arg(s).uri().to_string()).collect();
-    let dest = gio::File::for_commandline_arg(dest);
+    let dest = match dest.strip_prefix("tab:").and_then(|n| n.parse::<usize>().ok()) {
+        Some(n) => match tab_dest(n) {
+            Some(d) => d,
+            None => return,
+        },
+        None => gio::File::for_commandline_arg(dest),
+    };
     let w: gtk::Widget = window.upcast_ref::<gtk::Window>().clone().upcast();
     glib::timeout_add_local_once(std::time::Duration::from_millis(1000), move || {
         start_drag(uris.clone());
@@ -211,30 +324,48 @@ pub fn test_drop(window: &impl IsA<gtk::Window>) {
 }
 
 /// Ablegeziel, dessen Ordner von der Stelle abhängt (Liste: Ordnerzeile oder angezeigter Ordner).
-/// `resolve(x, y)` liefert den Zielordner und das hervorzuhebende Widget.
+/// `resolve(x, y)` liefert den Zielordner und das hervorzuhebende Widget. Verweilt man über einem Ziel,
+/// bekommt `open` dessen Ordner (die Liste öffnet ihn, wenn es nicht der angezeigte ist).
 pub fn dynamic_target(
     widget: &impl IsA<gtk::Widget>,
     resolve: impl Fn(f64, f64) -> Option<(gio::File, gtk::Widget)> + 'static,
+    open: impl Fn(gio::File) + 'static,
 ) {
     let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY | gdk::DragAction::MOVE);
     target.set_preload(true);
     let resolve = Rc::new(resolve);
+    let open = Rc::new(open);
+    let hover: Rc<Hover> = Rc::default();
     let lit: Rc<RefCell<Option<gtk::Widget>>> = Rc::default();
-    let highlight = {
-        let lit = lit.clone();
-        move |w: Option<gtk::Widget>| {
+    // Hervorheben; wechselt das Ziel, beginnt das Verweilen neu
+    type Highlight = Rc<dyn Fn(Option<(gtk::Widget, gio::File)>)>;
+    let highlight: Highlight = {
+        let (lit, hover, open) = (lit.clone(), hover.clone(), open.clone());
+        let lit_weak = Rc::downgrade(&lit);
+        Rc::new(move |w: Option<(gtk::Widget, gio::File)>| {
             let mut cur = lit.borrow_mut();
-            if cur.as_ref() == w.as_ref() {
+            if cur.as_ref() == w.as_ref().map(|(w, _)| w) {
                 return;
             }
+            hover.stop();
             if let Some(old) = cur.take() {
                 old.remove_css_class("dm-drop");
             }
-            if let Some(new) = &w {
+            if let Some((new, dest)) = w {
                 new.add_css_class("dm-drop");
+                *cur = Some(new);
+                if may_open(&dest) {
+                    let (open, lit) = (open.clone(), lit_weak.clone());
+                    hover.start(FOLDER_HOVER_MS, move || {
+                        // Die Liste zeigt gleich anderes: Hervorhebung lösen, die nächste Bewegung sucht neu
+                        if let Some(old) = lit.upgrade().and_then(|l| l.borrow_mut().take()) {
+                            old.remove_css_class("dm-drop");
+                        }
+                        open(dest);
+                    });
+                }
             }
-            *cur = w;
-        }
+        })
     };
     let motion = {
         let (resolve, highlight) = (resolve.clone(), highlight.clone());
@@ -242,7 +373,7 @@ pub fn dynamic_target(
             match resolve(x, y) {
                 Some((dest, w)) => match choose(t, &dest) {
                     Some(a) => {
-                        highlight(Some(w));
+                        highlight(Some((w, dest)));
                         a
                     }
                     None => {
@@ -257,15 +388,24 @@ pub fn dynamic_target(
             }
         }
     };
-    // Nur im Prüfmodus: `DM_ABLEGEN_AN="x,y"` zeigt, wohin dort abgelegt würde (Hervorhebung, Ausgabe)
+    // Nur im Prüfmodus: `DM_ABLEGEN_AN="x,y"` zeigt, wohin dort abgelegt würde (Hervorhebung, Ausgabe);
+    // mit `DM_VERWEILEN=1` verweilt der Zeiger dort auch (der Ordner öffnet sich)
     if let Some((x, y)) = crate::fileops::test_env("DM_ABLEGEN_AN")
         .and_then(|v| v.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f64>().ok()?, y.trim().parse::<f64>().ok()?))))
     {
-        let (resolve, highlight) = (resolve.clone(), highlight.clone());
+        let (resolve, highlight, lit) = (resolve.clone(), highlight.clone(), lit.clone());
+        let dwell = crate::fileops::test_env("DM_VERWEILEN").is_some();
         glib::timeout_add_local_once(std::time::Duration::from_millis(1200), move || {
             if let Some((dest, w)) = resolve(x, y) {
                 eprintln!("Ablegen bei {x},{y}: {} ({})", dest.parse_name(), w.css_name());
-                highlight(Some(w));
+                highlight(Some((w.clone(), dest)));
+                if !dwell {
+                    return;
+                }
+                glib::timeout_add_local_once(std::time::Duration::from_millis(FOLDER_HOVER_MS + 300), move || {
+                    let open = lit.borrow().is_none();
+                    eprintln!("Verweilen: {}", if open { "geöffnet" } else { "nicht geöffnet" });
+                });
             }
         });
     }
@@ -331,6 +471,22 @@ mod tests {
         assert!(allowed(&f("c")));
         end_drag();
         assert!(allowed(&f("a")), "von außen gezogen: alles erlaubt");
+    }
+
+    #[test]
+    fn verweilen_oeffnet_nicht_das_gezogene() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("a/b")).unwrap();
+        std::fs::create_dir(dir.path().join("c")).unwrap();
+        let f = |p: &str| gio::File::for_path(dir.path().join(p));
+        start_drag(vec![f("a").uri().to_string()]);
+        assert!(!may_open(&f("a")), "nicht der gezogene Ordner");
+        assert!(!may_open(&f("a/b")), "nicht darin");
+        assert!(may_open(&f("c")));
+        assert!(may_open(&gio::File::for_path(dir.path())), "der Ordner darüber darf aufgehen");
+        assert!(!may_open(&gio::File::for_uri("trash:///")), "Papierkorb nur hineinwerfen");
+        end_drag();
+        assert!(may_open(&f("a")));
     }
 
     #[test]

@@ -59,6 +59,8 @@ const RIGHT: &[Group] = &[
             ("Strg+Tab / Strg+Bild↓", "Nächster Tab"),
             ("Strg+Umschalt+Tab / Strg+Bild↑", "Vorheriger Tab"),
             ("Alt+1 … Alt+9", "Tab 1 bis 9"),
+            ("Strg+Umschalt+T", "Geschlossenen Tab wiederherstellen"),
+            ("Strg+Umschalt+Bild↑ / Bild↓", "Tab nach links / rechts"),
             ("Mittelklick", "Ordner in neuem Tab"),
         ],
     ),

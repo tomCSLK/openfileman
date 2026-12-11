@@ -21,6 +21,16 @@ use crate::sidebar::{Sidebar, place_icon};
 use crate::split::{Panel, Tab};
 use crate::tabs::TabBar;
 
+/// Höchstens so viele geschlossene Tabs merken (Strg+Umschalt+T).
+const CLOSED_MAX: usize = 20;
+
+/// Geschlossener Tab: Stelle, je Bereich Ort und Verlauf, welcher Bereich aktiv war.
+struct ClosedTab {
+    at: usize,
+    panes: Vec<(gio::File, Vec<gio::File>, Vec<gio::File>)>,
+    active: usize,
+}
+
 struct Win {
     window: adw::ApplicationWindow,
     toasts: adw::ToastOverlay,
@@ -29,6 +39,8 @@ struct Win {
     /// Die Tabs in der Reihenfolge der Tableiste, je mit einem oder zwei Bereichen
     tabs: RefCell<Vec<Rc<Tab>>>,
     active: Cell<usize>,
+    /// Zuletzt geschlossene Tabs, der jüngste hinten (4b.1)
+    closed: RefCell<Vec<ClosedTab>>,
     sidebar: Rc<Sidebar>,
     preview: Rc<Preview>,
     /// Vorschau eingeschaltet (Alt+P); sichtbar nur, wenn der Tab nicht geteilt ist
@@ -117,6 +129,7 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
 
     let menu = gio::Menu::new();
     menu.append(Some("Neuer Tab"), Some("win.new-tab"));
+    menu.append(Some("Geschlossenen Tab wiederherstellen"), Some("win.restore-tab"));
     menu.append(Some("Neues Fenster"), Some("win.new-window"));
     menu.append(Some("Versteckte Dateien anzeigen"), Some("win.hidden"));
     menu.append(Some("Ordner vergleichen"), Some("win.compare"));
@@ -256,6 +269,7 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
         tabbar: tabbar.clone(),
         tabs: RefCell::new(Vec::new()),
         active: Cell::new(0),
+        closed: RefCell::new(Vec::new()),
         sidebar: sidebar.clone(),
         preview: preview.clone(),
         preview_on: Cell::new(crate::settings::get().preview),
@@ -442,6 +456,18 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
             w.close_tab(i);
         }
     });
+    let w = Rc::downgrade(&win);
+    tabbar.connect_move(move |from, to| {
+        if let Some(w) = w.upgrade() {
+            w.move_tab(from, to);
+        }
+    });
+    let w = Rc::downgrade(&win);
+    tabbar.connect_location(move |i| {
+        let w = w.upgrade()?;
+        let tab = w.tabs.borrow().get(i).cloned()?;
+        Some(tab.active_panel().pane.location())
+    });
 
     let home = [gio::File::for_path(glib::home_dir())];
     let start = if start.is_empty() { &home[..] } else { start };
@@ -460,7 +486,14 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     window.present();
     win.pane().focus_list();
 
-    crate::dnd::test_drop(&window);
+    let w = Rc::downgrade(&win);
+    crate::dnd::test_drop(&window, move |i| {
+        let w = w.upgrade()?;
+        let tab = w.tabs.borrow().get(i).cloned()?;
+        Some(tab.active_panel().pane.location())
+    });
+    win.tabbar.test_drag();
+    win.update_restore();
     // Mehrere mit „|“ getrennt
     if let Ok(names) = std::env::var("DM_MARKIEREN")
         && names.contains('|')
@@ -662,12 +695,83 @@ impl Win {
             return;
         }
         let tab = self.tabs.borrow_mut().remove(index);
+        {
+            let panes = tab
+                .panels()
+                .iter()
+                .map(|p| {
+                    let (back, forward) = p.pane.history();
+                    (p.pane.location(), back, forward)
+                })
+                .collect();
+            let mut closed = self.closed.borrow_mut();
+            closed.push(ClosedTab { at: index, panes, active: tab.active_index() });
+            if closed.len() > CLOSED_MAX {
+                closed.remove(0);
+            }
+        }
+        self.update_restore();
         self.stack.remove(&tab.root);
         self.tabbar.remove(index);
         let active = self.active.get();
         let next = if index < active { active - 1 } else { active.min(n - 2) };
         self.active.set(next);
         self.select(next);
+    }
+
+    /// Zuletzt geschlossenen Tab wieder öffnen (Strg+Umschalt+T): an seiner alten Stelle, mit Verlauf und,
+    /// war er geteilt, mit beiden Bereichen.
+    fn restore_tab(self: &Rc<Self>) {
+        let Some(c) = self.closed.borrow_mut().pop() else { return };
+        self.update_restore();
+        let mut panes = c.panes.into_iter();
+        let Some((loc, back, forward)) = panes.next() else { return };
+        let at = c.at.min(self.tabs.borrow().len());
+        self.add_tab(loc, at, false);
+        let Some(tab) = self.tabs.borrow().get(at).cloned() else { return };
+        tab.active_panel().pane.set_history(back, forward);
+        if let Some((loc, back, forward)) = panes.next() {
+            let first = tab.active_panel().pane.clone();
+            let panel = self.new_panel(loc);
+            panel.pane.set_show_hidden(first.show_hidden());
+            let (col, desc) = first.sort_state();
+            panel.pane.set_sort(col, desc);
+            panel.pane.set_view_mode(first.view_mode());
+            panel.pane.set_history(back, forward);
+            tab.split(panel);
+            tab.activate(c.active);
+        }
+        self.update_tab(&tab);
+        self.select(at);
+    }
+
+    /// „Tab wiederherstellen“ nur anbieten, wenn einer geschlossen wurde (nicht während der Sofortsuche,
+    /// die die Aktionen selbst sperrt und wieder freigibt).
+    fn update_restore(&self) {
+        if self.search_open() {
+            return;
+        }
+        if let Some(a) = self.window.lookup_action("restore-tab").and_downcast::<gio::SimpleAction>() {
+            a.set_enabled(!self.closed.borrow().is_empty());
+        }
+    }
+
+    /// Tab von `from` nach `to` verschieben (Ziehen, Strg+Umschalt+Bild↑/↓); der aktive bleibt aktiv.
+    fn move_tab(&self, from: usize, to: usize) {
+        let n = self.tabs.borrow().len();
+        if from >= n || to >= n || from == to {
+            return;
+        }
+        let active = self.tab();
+        {
+            let mut tabs = self.tabs.borrow_mut();
+            let t = tabs.remove(from);
+            tabs.insert(to, t);
+        }
+        self.tabbar.reorder(from, to);
+        let i = self.tabs.borrow().iter().position(|t| Rc::ptr_eq(t, &active)).unwrap_or(0);
+        self.active.set(i);
+        self.tabbar.set_active(i);
     }
 
     fn cycle_tab(&self, step: isize) {
@@ -1132,6 +1236,17 @@ fn add_actions(win: &Rc<Win>) {
     add("close-window", |w| w.window.close());
     add("next-tab", |w| w.cycle_tab(1));
     add("prev-tab", |w| w.cycle_tab(-1));
+    // Strg+Umschalt+Bild↑/↓: aktiven Tab nach links bzw. rechts (wie in Nautilus und im Browser)
+    add("move-tab-left", |w| {
+        let i = w.active.get();
+        if i > 0 {
+            w.move_tab(i, i - 1);
+        }
+    });
+    add("move-tab-right", |w| {
+        let i = w.active.get();
+        w.move_tab(i, i + 1);
+    });
     add("new-window", |w| {
         if let Some(app) = w.window.application().and_downcast::<adw::Application>() {
             open(&app, &[w.pane().location()]);
@@ -1160,6 +1275,15 @@ fn add_actions(win: &Rc<Win>) {
     action.connect_activate(move |_, _| {
         if let Some(w) = weak.upgrade() {
             w.add_tab(w.pane().location(), w.active.get() + 1, true);
+        }
+    });
+    window.add_action(&action);
+    // Strg+Umschalt+T: zuletzt geschlossenen Tab wiederherstellen
+    let action = gio::SimpleAction::new("restore-tab", None);
+    let weak = Rc::downgrade(win);
+    action.connect_activate(move |_, _| {
+        if let Some(w) = weak.upgrade() {
+            w.restore_tab();
         }
     });
     window.add_action(&action);

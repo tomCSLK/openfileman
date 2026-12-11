@@ -700,6 +700,16 @@ impl Pane {
                 return Some((file, row));
             }
             Some((location, pane.root.clone().upcast()))
+        }, {
+            // Verweilen beim Ziehen über einem Ordner: ihn öffnen (4b.1)
+            let w = Rc::downgrade(self);
+            move |dest| {
+                if let Some(pane) = w.upgrade()
+                    && !pane.location().equal(&dest)
+                {
+                    pane.navigate(dest);
+                }
+            }
         });
     }
 
@@ -847,6 +857,18 @@ impl Pane {
 
     pub fn can_go_forward(&self) -> bool {
         !self.state.borrow().forward.is_empty()
+    }
+
+    /// Verlauf (zurück, vor), etwa um einen geschlossenen Tab wiederherzustellen.
+    pub fn history(&self) -> (Vec<gio::File>, Vec<gio::File>) {
+        let st = self.state.borrow();
+        (st.back.clone(), st.forward.clone())
+    }
+
+    pub fn set_history(&self, back: Vec<gio::File>, forward: Vec<gio::File>) {
+        let mut st = self.state.borrow_mut();
+        st.back = back;
+        st.forward = forward;
     }
 
     pub fn navigate(self: &Rc<Self>, target: gio::File) {

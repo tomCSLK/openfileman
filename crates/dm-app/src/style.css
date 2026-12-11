@@ -451,6 +451,12 @@ columnview.dm-list > listview > row.dm-drop, gridview.dm-grid > child.dm-drop {
 .dm-tree .dm-drop, button.dm-tile.dm-drop, button.dm-crumb.dm-drop {
   background-color: alpha(@accent_bg_color, 0.22); outline: 2px solid @accent_bg_color; outline-offset: -2px;
 }
+/* Tabs (4b.1): Dateien auf einen Tab ziehen, einen Tab in der Leiste verschieben */
+.dm-tab.dm-drop {
+  background-color: alpha(@accent_bg_color, 0.22); outline: 2px solid @accent_bg_color; outline-offset: -2px;
+}
+.dm-tab.dragging { opacity: 0.35; }
+picture.dm-tab-ghost { opacity: 0.9; }
 .dm-drag-count {
   min-width: 20px; min-height: 20px; padding: 0 5px; border-radius: 10px;
   background-color: @accent_bg_color; color: @accent_fg_color; font-weight: 700; font-size: 11px;

@@ -101,6 +101,9 @@ fn main() -> glib::ExitCode {
         ("win.context-menu", &["Menu", "<Shift>F10"]),
         ("win.properties", &["<Alt>Return"]),
         ("win.search-everywhere", &["<Control><Shift>f"]),
+        ("win.restore-tab", &["<Control><Shift>t"]),
+        ("win.move-tab-left", &["<Control><Shift>Page_Up"]),
+        ("win.move-tab-right", &["<Control><Shift>Page_Down"]),
     ] {
         app.set_accels_for_action(action, keys);
     }

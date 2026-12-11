@@ -1,12 +1,15 @@
 //! Tableiste wie im Entwurf: linksbündige Tabs bis 230 px (Symbol, Name, ×), der aktive hell mit Schatten
 //! und fett, am Ende „+“. Bei vielen Tabs schrumpfen alle gleichmäßig. Die Leiste kennt nur Positionen;
 //! welche Ansicht zu welchem Tab gehört, weiß das Fenster.
+//!
+//! Ziehen (4b.1): ein Tab lässt sich in der Leiste verschieben (er wandert beim Ziehen mit, wie im Browser);
+//! auf einen Tab gezogene Dateien landen in dessen Ordner, und verweilt man darüber, wechselt die Ansicht.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::glib;
+use gtk::{gdk, gio, glib};
 
 use crate::icons;
 
@@ -17,6 +20,15 @@ const CLOSE: &str = "M6 6l12 12M18 6L6 18";
 const PLUS: &str = "M12 5v14M5 12h14";
 
 type IndexFn = Rc<dyn Fn(usize)>;
+type MoveFn = Rc<dyn Fn(usize, usize)>;
+type LocationFn = Rc<dyn Fn(usize) -> Option<gio::File>>;
+
+/// Gezogener Tab (nur innerhalb des Programms; der Inhalt der Ziehdaten ist nur eine Marke).
+struct DraggedTab;
+
+thread_local! {
+    static DRAGGED: RefCell<Option<gtk::Box>> = const { RefCell::new(None) };
+}
 
 struct TabView {
     root: gtk::Box,
@@ -34,6 +46,8 @@ pub struct TabBar {
     plus: gtk::Image,
     on_select: RefCell<Option<IndexFn>>,
     on_close: RefCell<Option<IndexFn>>,
+    on_move: RefCell<Option<MoveFn>>,
+    on_location: RefCell<Option<LocationFn>>,
 }
 
 impl TabBar {
@@ -70,8 +84,11 @@ impl TabBar {
             plus,
             on_select: RefCell::new(None),
             on_close: RefCell::new(None),
+            on_move: RefCell::new(None),
+            on_location: RefCell::new(None),
         });
         this.paint();
+        this.reorder_target();
         let w = Rc::downgrade(&this);
         adw::StyleManager::default().connect_dark_notify(move |_| {
             if let Some(t) = w.upgrade() {
@@ -87,6 +104,142 @@ impl TabBar {
 
     pub fn connect_close(&self, f: impl Fn(usize) + 'static) {
         *self.on_close.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Tab von `from` nach `to` verschieben (beim Ziehen); das Fenster ordnet um und ruft [`Self::reorder`].
+    pub fn connect_move(&self, f: impl Fn(usize, usize) + 'static) {
+        *self.on_move.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Ordner, den Tab `i` zeigt (Ziel beim Ablegen auf den Tab).
+    pub fn connect_location(&self, f: impl Fn(usize) -> Option<gio::File> + 'static) {
+        *self.on_location.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Tab `from` an Stelle `to` setzen (nur die Leiste; die Ansichten ordnet das Fenster).
+    pub fn reorder(&self, from: usize, to: usize) {
+        let mut tabs = self.tabs.borrow_mut();
+        if from >= tabs.len() || to >= tabs.len() || from == to {
+            return;
+        }
+        let t = tabs.remove(from);
+        tabs.insert(to, t);
+        let prev = to.checked_sub(1).map(|p| tabs[p].root.clone());
+        self.strip.reorder_child_after(&tabs[to].root, prev.as_ref());
+    }
+
+    /// Stelle, an die ein gezogener Tab bei `x` (in Koordinaten des Streifens) gehört: die des Tabs, über
+    /// dessen Mitte der Zeiger hinaus ist (von der Seite des gezogenen aus gesehen).
+    fn slot_at(&self, from: usize, x: f64) -> usize {
+        let tabs = self.tabs.borrow();
+        let mut to = from;
+        for (i, t) in tabs.iter().enumerate() {
+            let Some(b) = t.root.compute_bounds(&self.strip) else { continue };
+            let mid = (b.x() + b.width() / 2.0) as f64;
+            if (i < from && x < mid) || (i > from && x > mid) {
+                to = if i < from { to.min(i) } else { i };
+            }
+        }
+        to
+    }
+
+    /// Gezogenen Tab bei `x` einsortieren; `true`, wenn er sich bewegt hat.
+    fn drag_to(&self, dragged: &gtk::Box, x: f64) -> bool {
+        let Some(from) = self.index_of(dragged) else { return false };
+        let to = self.slot_at(from, x);
+        if to == from {
+            return false;
+        }
+        let cb = self.on_move.borrow().clone();
+        if let Some(cb) = cb {
+            cb(from, to);
+        }
+        true
+    }
+
+    /// Ablegen eines gezogenen Tabs auf dem Streifen: er wandert schon beim Bewegen an seine neue Stelle.
+    fn reorder_target(self: &Rc<Self>) {
+        let target = gtk::DropTarget::new(glib::BoxedAnyObject::static_type(), gdk::DragAction::MOVE);
+        let w = Rc::downgrade(self);
+        let mine = move || -> Option<(Rc<TabBar>, gtk::Box)> {
+            let t = w.upgrade()?;
+            let dragged = DRAGGED.with(|d| d.borrow().clone())?;
+            t.index_of(&dragged).map(|_| (t, dragged))
+        };
+        let m = mine.clone();
+        target.connect_accept(move |_, _| m().is_some());
+        let m = mine.clone();
+        let motion = move |x: f64| -> gdk::DragAction {
+            match m() {
+                Some((t, dragged)) => {
+                    t.drag_to(&dragged, x);
+                    gdk::DragAction::MOVE
+                }
+                None => gdk::DragAction::empty(),
+            }
+        };
+        let mo = motion.clone();
+        target.connect_enter(move |_, x, _| mo(x));
+        target.connect_motion(move |_, x, _| motion(x));
+        target.connect_drop(move |_, _, _, _| mine().is_some());
+        self.strip.add_controller(target);
+    }
+
+    /// Ziehen eines Tabs beginnen (an seinem Hauptteil; ein kurzer Klick wählt ihn weiterhin).
+    fn drag_source(self: &Rc<Self>, handle: &gtk::Button, root: &gtk::Box) {
+        let source = gtk::DragSource::new();
+        source.set_actions(gdk::DragAction::MOVE);
+        let r = root.clone();
+        source.connect_prepare(move |_, _, _| {
+            DRAGGED.with(|d| *d.borrow_mut() = Some(r.clone()));
+            Some(gdk::ContentProvider::for_value(&glib::BoxedAnyObject::new(DraggedTab).to_value()))
+        });
+        let (w, r) = (Rc::downgrade(self), root.clone());
+        source.connect_drag_begin(move |_, drag| {
+            // Der gezogene Tab wird aktiv (wie im Browser)
+            if let Some(t) = w.upgrade()
+                && let Some(i) = t.index_of(&r)
+                && i != t.active.get()
+            {
+                t.emit(&t.on_select, i);
+            }
+            let icon = gtk::DragIcon::for_drag(drag);
+            // Standbild, bevor der Tab selbst abgeblendet wird
+            let paintable = gtk::WidgetPaintable::new(Some(&r)).current_image();
+            let picture = gtk::Picture::for_paintable(&paintable);
+            picture.set_size_request(r.width(), r.height());
+            picture.add_css_class("dm-tab-ghost");
+            icon.set_child(Some(&picture));
+            drag.set_hotspot(r.width() / 2, r.height() / 2);
+            r.add_css_class("dragging");
+        });
+        let r = root.clone();
+        source.connect_drag_end(move |_, _, _| {
+            r.remove_css_class("dragging");
+            DRAGGED.with(|d| d.borrow_mut().take());
+        });
+        handle.add_controller(source);
+    }
+
+    /// Nur im Prüfmodus: `DM_TAB_ZIEHEN="VON>NACH"` zieht Tab VON über die Mitte von Tab NACH (gezählt ab 0),
+    /// über denselben Weg wie die Maus.
+    pub fn test_drag(self: &Rc<Self>) {
+        let Some(spec) = crate::fileops::test_env("DM_TAB_ZIEHEN") else { return };
+        let Some((from, to)) = spec.split_once('>').and_then(|(a, b)| Some((a.trim().parse::<usize>().ok()?, b.trim().parse::<usize>().ok()?))) else { return };
+        let w = Rc::downgrade(self);
+        glib::timeout_add_local_once(std::time::Duration::from_millis(900), move || {
+            let Some(t) = w.upgrade() else { return };
+            let (dragged, target) = {
+                let tabs = t.tabs.borrow();
+                let (Some(a), Some(b)) = (tabs.get(from), tabs.get(to)) else { return };
+                (a.root.clone(), b.root.clone())
+            };
+            let Some(b) = target.compute_bounds(&t.strip) else { return };
+            // knapp hinter die Mitte des Ziel-Tabs, von der Seite des gezogenen aus
+            let x = (b.x() + b.width() / 2.0) as f64 + if to > from { 4.0 } else { -4.0 };
+            let moved = t.drag_to(&dragged, x);
+            eprintln!("Tab ziehen {from}>{to}: {}", if moved { "verschoben" } else { "bleibt" });
+        });
     }
 
     /// Neuen Tab an Position `at` (noch ohne Titel).
@@ -148,6 +301,27 @@ impl TabBar {
             }
         });
         root.add_controller(middle);
+        self.drag_source(&main, &root);
+        // Dateien auf den Tab ziehen: in seinen Ordner; verweilen wechselt zu ihm (4b.1)
+        let (w, r) = (Rc::downgrade(self), root.clone());
+        let (w2, r2) = (Rc::downgrade(self), root.clone());
+        crate::dnd::tab_target(
+            &root,
+            move || {
+                let t = w.upgrade()?;
+                let i = t.index_of(&r)?;
+                let cb = t.on_location.borrow().clone();
+                cb.and_then(|cb| cb(i))
+            },
+            move || {
+                if let Some(t) = w2.upgrade()
+                    && let Some(i) = t.index_of(&r2)
+                    && i != t.active.get()
+                {
+                    t.emit(&t.on_select, i);
+                }
+            },
+        );
 
         let mut tabs = self.tabs.borrow_mut();
         let at = at.min(tabs.len());

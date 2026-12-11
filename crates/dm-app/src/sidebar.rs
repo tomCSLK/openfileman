@@ -925,7 +925,13 @@ impl Sidebar {
                 }
             });
             self.middle_click(&button, file.clone());
-            crate::dnd::folder_target(&button, file.clone());
+            let w = Rc::downgrade(self);
+            let f = file.clone();
+            crate::dnd::folder_target(&button, file.clone(), move || {
+                if let Some(s) = w.upgrade() {
+                    s.navigate(f.clone());
+                }
+            });
             self.tiles.attach(&button, n % 3, n / 3, 1, 1);
             self.tile_buttons.borrow_mut().push((file, button));
             n += 1;
@@ -1011,7 +1017,13 @@ impl Sidebar {
             if navigable && node.data().volume.is_none() && let Some(file) = node.data().file.clone() {
                 // Ablegen: in diesen Ort bzw. Ordner, auf den Papierkorb hineinwerfen (2.3)
                 if !file.has_uri_scheme("recent") {
-                    crate::dnd::folder_target(&child, file.clone());
+                    let w2 = Rc::downgrade(&s);
+                    let n2 = node.downgrade();
+                    crate::dnd::folder_target(&child, file.clone(), move || {
+                        if let (Some(s), Some(node)) = (w2.upgrade(), n2.upgrade()) {
+                            s.activate_node(&node);
+                        }
+                    });
                 }
                 s.middle_click(&child, file);
             }

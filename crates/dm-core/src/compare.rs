@@ -2,9 +2,17 @@
 //! gleiche Änderungszeit (bis 2 Sekunden Abstand, wegen FAT, exFAT und mancher SMB-Server); sonst entscheidet
 //! die Zeit („neuer“, „älter“). Gleiche Zeit bei anderer Größe ist „anders“. Ordner auf beiden Seiten werden
 //! nicht hineinverfolgt und bekommen kein Zeichen.
+//!
+//! Auf Wunsch nach Inhalt (4b.2): gleich große Dateien werden Byte für Byte verglichen ([`same_content`],
+//! bricht beim ersten Unterschied ab). Gleicher Inhalt ist dann „gleich“, egal wie alt; anderer Inhalt bei
+//! gleicher Zeit „anders“, sonst wieder nach der Zeit. Das Ergebnis je Name geht an [`compare_with`].
 
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use gio::prelude::*;
 
 use crate::entry::{Entry, Kind};
 
@@ -55,6 +63,21 @@ pub struct Comparison {
 }
 
 pub fn compare(left: &[Entry], right: &[Entry]) -> Comparison {
+    compare_with(left, right, &HashMap::new())
+}
+
+/// Namen, deren Inhalt sich zu vergleichen lohnt: auf beiden Seiten Dateien gleicher Größe.
+pub fn content_candidates(left: &[Entry], right: &[Entry]) -> Vec<OsString> {
+    let by_name: HashMap<&OsString, &Entry> = right.iter().map(|e| (&e.name, e)).collect();
+    left.iter()
+        .filter(|l| l.kind != Kind::Dir)
+        .filter(|l| by_name.get(&l.name).is_some_and(|r| r.kind != Kind::Dir && r.size == l.size))
+        .map(|l| l.name.clone())
+        .collect()
+}
+
+/// Wie [`compare`], aber mit bekanntem Inhaltsvergleich je Name (`true` = gleicher Inhalt).
+pub fn compare_with(left: &[Entry], right: &[Entry], content: &HashMap<OsString, bool>) -> Comparison {
     let by_name: HashMap<&OsString, &Entry> = right.iter().map(|e| (&e.name, e)).collect();
     let mut c = Comparison { left: HashMap::new(), right: HashMap::new(), summary: Summary::default() };
     for l in left {
@@ -66,6 +89,10 @@ pub fn compare(left: &[Entry], right: &[Entry]) -> Comparison {
         let (ml, mr) = match (l.kind == Kind::Dir, r.kind == Kind::Dir) {
             (true, true) => continue,
             (true, false) | (false, true) => (Mark::Differs, Mark::Differs),
+            _ if content.get(&l.name) == Some(&true) => (Mark::Same, Mark::Same),
+            _ if content.get(&l.name) == Some(&false) && (l.mtime - r.mtime).abs() <= TOLERANCE => {
+                (Mark::Differs, Mark::Differs)
+            }
             _ if (l.mtime - r.mtime).abs() <= TOLERANCE => {
                 if l.size == r.size {
                     (Mark::Same, Mark::Same)
@@ -93,6 +120,48 @@ pub fn compare(left: &[Entry], right: &[Entry]) -> Comparison {
         }
     }
     c
+}
+
+/// Zwei Dateien Byte für Byte vergleichen; lokal (auch FUSE-Pfade von GVfs) direkt, sonst über GIO.
+/// `stop` bricht ab (Ergebnis dann `Err`).
+pub fn same_content(a: &gio::File, b: &gio::File, stop: &AtomicBool) -> Result<bool, String> {
+    fn open(f: &gio::File) -> Result<Box<dyn Read>, String> {
+        match f.path() {
+            Some(p) => std::fs::File::open(&p).map(|f| Box::new(f) as Box<dyn Read>).map_err(|e| e.to_string()),
+            None => f
+                .read(None::<&gio::Cancellable>)
+                .map(|s| Box::new(s.into_read()) as Box<dyn Read>)
+                .map_err(|e| e.message().to_string()),
+        }
+    }
+    // Bis der Puffer voll oder die Datei zu Ende ist
+    fn fill(r: &mut dyn Read, buf: &mut [u8]) -> Result<usize, String> {
+        let mut n = 0;
+        while n < buf.len() {
+            match r.read(&mut buf[n..]) {
+                Ok(0) => break,
+                Ok(k) => n += k,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Ok(n)
+    }
+    let (mut ra, mut rb) = (open(a)?, open(b)?);
+    const CHUNK: usize = 256 * 1024;
+    let (mut ba, mut bb) = (vec![0u8; CHUNK], vec![0u8; CHUNK]);
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return Err("abgebrochen".into());
+        }
+        let (na, nb) = (fill(&mut *ra, &mut ba)?, fill(&mut *rb, &mut bb)?);
+        if na != nb || ba[..na] != bb[..nb] {
+            return Ok(false);
+        }
+        if na == 0 {
+            return Ok(true);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -126,5 +195,41 @@ mod tests {
         let s = c.summary;
         assert_eq!((s.same, s.only_left, s.only_right, s.newer_left, s.newer_right, s.differs), (1, 1, 1, 1, 1, 2));
         assert_eq!((s.to_right(), s.to_left(), s.differences()), (2, 2, 6));
+    }
+
+    #[test]
+    fn nach_inhalt() {
+        // a: gleiche Größe, andere Zeit, gleicher Inhalt -> gleich; c: gleiche Zeit und Größe, anderer Inhalt
+        let left = [f("a", 10, 1000), f("c", 10, 1000), f("e", 10, 5000), f("g", 3, 1)];
+        let right = [f("a", 10, 4000), f("c", 10, 1000), f("e", 10, 1000), f("g", 4, 1)];
+        let names = content_candidates(&left, &right);
+        assert_eq!(names, ["a", "c", "e"].map(OsString::from), "nur gleich große Dateien");
+        let content: HashMap<OsString, bool> =
+            [("a", true), ("c", false), ("e", false)].into_iter().map(|(n, b)| (n.into(), b)).collect();
+        let c = compare_with(&left, &right, &content);
+        let m = |n: &str| c.left.get(&OsString::from(n)).copied();
+        assert_eq!(m("a"), Some(Mark::Same));
+        assert_eq!(m("c"), Some(Mark::Differs));
+        assert_eq!(m("e"), Some(Mark::Newer), "anderer Inhalt, andere Zeit: nach der Zeit");
+    }
+
+    #[test]
+    fn inhalt_vergleichen() {
+        let dir = tempfile::tempdir().unwrap();
+        let big: Vec<u8> = (0..600_000u32).map(|i| (i % 251) as u8).collect();
+        let mut other = big.clone();
+        *other.last_mut().unwrap() ^= 1;
+        std::fs::write(dir.path().join("a"), &big).unwrap();
+        std::fs::write(dir.path().join("b"), &big).unwrap();
+        std::fs::write(dir.path().join("c"), &other).unwrap();
+        std::fs::write(dir.path().join("d"), &big[..1000]).unwrap();
+        let p = |n: &str| gio::File::for_path(dir.path().join(n));
+        let stop = AtomicBool::new(false);
+        assert_eq!(same_content(&p("a"), &p("b"), &stop), Ok(true));
+        assert_eq!(same_content(&p("a"), &p("c"), &stop), Ok(false), "letztes Byte anders");
+        assert_eq!(same_content(&p("a"), &p("d"), &stop), Ok(false));
+        assert!(same_content(&p("a"), &p("fehlt"), &stop).is_err());
+        stop.store(true, Ordering::Relaxed);
+        assert!(same_content(&p("a"), &p("b"), &stop).is_err());
     }
 }

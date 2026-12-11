@@ -1,8 +1,9 @@
 //! Eigenschaften (Alt+Enter, Schritt 2.5): Typ, Größe (bei Ordnern im Hintergrund gezählt), Ort, Zeiten,
 //! freier Platz und die Rechte. Rechte ändert nur der Besitzer; die Änderung gilt sofort, ohne „Übernehmen“.
-//! Ohne Auswahl gilt der Dialog dem angezeigten Ordner, bei mehreren zeigt er die Summe.
+//! Ohne Auswahl gilt der Dialog dem angezeigten Ordner, bei mehreren zeigt er die Summe und (4b.2) die Rechte
+//! aller: weichen sie ab, steht dort „unterschiedlich“; eine Änderung gilt dann für alle markierten.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -135,9 +136,9 @@ fn build(ctx: &Ctx, infos: Vec<(gio::File, gio::FileInfo)>, changed: Rc<dyn Fn()
         }
     });
 
-    // Rechte: nur für einen Eintrag, wenn das Dateisystem sie kennt
-    if single && info.has_attribute("unix::mode") {
-        page.add(&rights_group(ctx, &first, &info, changed));
+    // Rechte, wenn das Dateisystem sie kennt (bei mehreren: alle)
+    if infos.iter().all(|(_, i)| i.has_attribute("unix::mode")) {
+        page.add(&rights_group(ctx, &infos, changed));
     }
 
     let d = adw::Dialog::builder().title("Eigenschaften").content_width(440).content_height(640).build();
@@ -269,90 +270,165 @@ fn with_exec(mode: u32, on: bool) -> u32 {
     m
 }
 
-fn rights_group(ctx: &Ctx, file: &gio::File, info: &gio::FileInfo, changed: Rc<dyn Fn()>) -> adw::PreferencesGroup {
-    let dir = info.file_type() == gio::FileType::Directory;
-    let mode = Rc::new(Cell::new(info.attribute_uint32("unix::mode") & 0o7777));
-    let user = info.attribute_string("owner::user").map(|s| s.to_string()).unwrap_or_default();
-    let group = info.attribute_string("owner::group").map(|s| s.to_string()).unwrap_or_default();
-    let mine = !user.is_empty() && glib::user_name().to_str() == Some(user.as_str());
+/// Neuer Modus aus altem Modus und „ist Ordner“.
+type ModeFn = Box<dyn Fn(u32, bool) -> u32>;
+
+const MIXED_LEVELS: [&str; 3] = ["Kein Zugriff", "Lesen", "Lesen und ändern"];
+const DIFFERENT: &str = "unterschiedlich";
+
+/// Gemeinsamer Wert oder `None`, wenn die Werte abweichen.
+fn common<T: PartialEq + Copy>(mut it: impl Iterator<Item = T>) -> Option<T> {
+    let first = it.next()?;
+    it.all(|v| v == first).then_some(first)
+}
+
+fn rights_group(ctx: &Ctx, infos: &[(gio::File, gio::FileInfo)], changed: Rc<dyn Fn()>) -> adw::PreferencesGroup {
+    let files: Vec<gio::File> = infos.iter().map(|(f, _)| f.clone()).collect();
+    let dirs: Rc<Vec<bool>> = Rc::new(infos.iter().map(|(_, i)| i.file_type() == gio::FileType::Directory).collect());
+    let modes: Rc<RefCell<Vec<u32>>> =
+        Rc::new(RefCell::new(infos.iter().map(|(_, i)| i.attribute_uint32("unix::mode") & 0o7777).collect()));
+    let text = |i: &gio::FileInfo, a: &str| i.attribute_string(a).map(|s| s.to_string()).unwrap_or_default();
+    let users: Vec<String> = infos.iter().map(|(_, i)| text(i, "owner::user")).collect();
+    let groups: Vec<String> = infos.iter().map(|(_, i)| text(i, "owner::group")).collect();
+    let me = glib::user_name().to_str().map(str::to_string).unwrap_or_default();
+    let foreign: Vec<&String> = users.iter().filter(|u| u.is_empty() || **u != me).collect();
+    let mine = foreign.is_empty();
+    let (all_dirs, no_dirs) = (dirs.iter().all(|d| *d), !dirs.iter().any(|d| *d));
 
     let g = adw::PreferencesGroup::builder().title("Rechte").build();
     if !mine {
-        g.set_description(Some(&format!("Nur {} kann die Rechte ändern.", if user.is_empty() { "der Besitzer" } else { &user })));
+        let who = match common(foreign.iter().map(|s| s.as_str())) {
+            Some(u) if !u.is_empty() => u.to_string(),
+            _ => "der Besitzer".to_string(),
+        };
+        let text = if infos.len() == 1 {
+            format!("Nur {who} kann die Rechte ändern.")
+        } else {
+            format!("Nur {who} kann die Rechte ändern ({} der {} Elemente gehören nicht dir).", foreign.len(), infos.len())
+        };
+        g.set_description(Some(&text));
     }
     let summary = prop("Zusammengefasst", "");
-    let levels = if dir { DIR_LEVELS } else { FILE_LEVELS };
+    let levels = if all_dirs { DIR_LEVELS } else if no_dirs { FILE_LEVELS } else { MIXED_LEVELS };
+    let busy = Rc::new(Cell::new(false));
     let mut combos = Vec::new();
-    for (label, who, shift) in [("Besitzer", user.as_str(), 6), ("Gruppe", group.as_str(), 3), ("Andere", "", 0)] {
-        let row = adw::ComboRow::builder()
-            .title(label)
-            .model(&gtk::StringList::new(&levels))
-            .selected(level((mode.get() >> shift) & 7))
-            .sensitive(mine)
-            .build();
+    let owner = |v: &[String]| match common(v.iter().map(|s| s.as_str())) {
+        Some(s) => s.to_string(),
+        None => "verschiedene".to_string(),
+    };
+    for (label, who, shift) in [("Besitzer", owner(&users), 6), ("Gruppe", owner(&groups), 3), ("Andere", String::new(), 0)] {
+        let model = gtk::StringList::new(&levels);
+        model.append(DIFFERENT);
+        let row = adw::ComboRow::builder().title(label).model(&model).sensitive(mine).build();
         if !who.is_empty() {
-            row.set_subtitle(who);
+            row.set_subtitle(&who);
         }
         g.add(&row);
         combos.push((row, shift));
     }
-    let exec = adw::SwitchRow::builder()
-        .title("Als Programm ausführen")
-        .active(mode.get() & 0o100 != 0)
-        .sensitive(mine)
-        .build();
-    if !dir {
+    let exec = adw::SwitchRow::builder().title("Als Programm ausführen").sensitive(mine).build();
+    if no_dirs {
         g.add(&exec);
     }
     g.add(&summary);
-    let show = {
-        let summary = summary.clone();
-        move |m: u32| summary.set_subtitle(&format!("{} ({:04o})", rights(m), m))
-    };
-    show(mode.get());
 
-    // Anwenden: GIO setzt den Modus im Hintergrund; bei Fehler alte Anzeige zurück
-    let busy = Rc::new(Cell::new(false));
-    let apply: Rc<dyn Fn(u32)> = {
-        let (file, ctx, mode, busy, combos2, exec2) = (file.clone(), ctx.clone(), mode.clone(), busy.clone(), combos.clone(), exec.clone());
-        Rc::new(move |new: u32| {
-            if busy.get() || new == mode.get() {
+    // Anzeige aus den Modi: gemeinsame Stufe oder „unterschiedlich“ (nur dann wählbar)
+    let show: Rc<dyn Fn()> = {
+        let (modes, combos, exec, summary, busy) = (modes.clone(), combos.clone(), exec.clone(), summary.clone(), busy.clone());
+        Rc::new(move || {
+            let m = modes.borrow();
+            busy.set(true);
+            for (row, shift) in &combos {
+                let lv = common(m.iter().map(|m| level((m >> shift) & 7)));
+                let model = row.model().and_downcast::<gtk::StringList>().expect("StringList");
+                let has_diff = model.n_items() > 3;
+                match lv {
+                    Some(l) => {
+                        row.set_selected(l);
+                        if has_diff {
+                            model.remove(3);
+                        }
+                    }
+                    None => {
+                        if !has_diff {
+                            model.append(DIFFERENT);
+                        }
+                        row.set_selected(3);
+                    }
+                }
+            }
+            let ex: Vec<bool> = m.iter().map(|m| m & 0o100 != 0).collect();
+            exec.set_active(ex.iter().all(|e| *e));
+            exec.set_subtitle(if common(ex.iter().copied()).is_none() { "bei manchen an" } else { "" });
+            match common(m.iter().copied()) {
+                Some(m) => summary.set_subtitle(&format!("{} ({m:04o})", rights(m))),
+                None => summary.set_subtitle(&format!("{DIFFERENT} ({} Elemente)", m.len())),
+            }
+            busy.set(false);
+        })
+    };
+    show();
+
+    // Anwenden: neue Modi je Eintrag, GIO setzt sie im Hintergrund; bei Fehler bleibt dort der alte
+    let apply: Rc<dyn Fn(ModeFn)> = {
+        let (ctx, modes, busy, show) = (ctx.clone(), modes.clone(), busy.clone(), show.clone());
+        Rc::new(move |f: ModeFn| {
+            if busy.get() {
                 return;
             }
-            let old = mode.get();
-            mode.set(new);
-            show(new);
-            let info = gio::FileInfo::new();
-            info.set_attribute_uint32("unix::mode", new);
-            let (file, ctx, mode, busy, combos, exec, show, changed) =
-                (file.clone(), ctx.clone(), mode.clone(), busy.clone(), combos2.clone(), exec2.clone(), show.clone(), changed.clone());
+            let old = modes.borrow().clone();
+            let new: Vec<u32> = old.iter().zip(dirs.iter()).map(|(m, d)| f(*m, *d)).collect();
+            if new == old {
+                return;
+            }
+            modes.replace(new.clone());
+            show();
+            let (ctx, modes, show, changed, files) = (ctx.clone(), modes.clone(), show.clone(), changed.clone(), files.clone());
             glib::spawn_future_local(async move {
-                match file
-                    .set_attributes_future(&info, gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, glib::Priority::DEFAULT)
-                    .await
-                {
-                    Ok(_) => changed(),
-                    Err(e) => {
-                        ctx.toast(&format!("Rechte nicht geändert: {}", e.message()));
-                        mode.set(old);
-                        show(old);
-                        busy.set(true);
-                        for (row, shift) in &combos {
-                            row.set_selected(level((old >> shift) & 7));
-                        }
-                        exec.set_active(old & 0o100 != 0);
-                        busy.set(false);
+                let mut errors = Vec::new();
+                for (i, file) in files.iter().enumerate() {
+                    if new[i] == old[i] {
+                        continue;
                     }
+                    let info = gio::FileInfo::new();
+                    info.set_attribute_uint32("unix::mode", new[i]);
+                    if let Err(e) = file
+                        .set_attributes_future(&info, gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, glib::Priority::DEFAULT)
+                        .await
+                    {
+                        errors.push(e.message().to_string());
+                        modes.borrow_mut()[i] = old[i];
+                    }
+                }
+                if errors.len() < files.len() {
+                    changed();
+                }
+                if !errors.is_empty() {
+                    let text = if files.len() == 1 {
+                        format!("Rechte nicht geändert: {}", errors[0])
+                    } else {
+                        format!("Rechte bei {} von {} Elementen nicht geändert: {}", errors.len(), files.len(), errors[0])
+                    };
+                    ctx.toast(&text);
+                    show();
                 }
             });
         })
     };
     for (row, shift) in &combos {
-        let (apply, mode, shift) = (apply.clone(), mode.clone(), *shift);
-        row.connect_selected_notify(move |r| apply(with_level(mode.get(), shift, r.selected(), dir)));
+        let (apply, shift) = (apply.clone(), *shift);
+        row.connect_selected_notify(move |r| {
+            let l = r.selected();
+            if l < 3 {
+                apply(Box::new(move |m, dir| with_level(m, shift, l, dir)));
+            }
+        });
     }
-    let (a, m) = (apply.clone(), mode.clone());
-    exec.connect_active_notify(move |s| a(with_exec(m.get(), s.is_active())));
+    let a = apply.clone();
+    exec.connect_active_notify(move |s| {
+        let on = s.is_active();
+        a(Box::new(move |m, _| with_exec(m, on)));
+    });
     test_set(&combos, &exec);
     g
 }

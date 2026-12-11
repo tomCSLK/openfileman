@@ -1547,7 +1547,7 @@ impl Pane {
     }
 
     /// Datei eines Eintrags; virtuelle Orte (z. B. „Zuletzt verwendet“) zeigen auf das eigentliche Ziel.
-    fn file_of(&self, e: &dm_core::Entry) -> gio::File {
+    pub fn file_of(&self, e: &dm_core::Entry) -> gio::File {
         match &e.target {
             Some(t) => gio::File::for_uri(t),
             None => self.location().child(&e.name),

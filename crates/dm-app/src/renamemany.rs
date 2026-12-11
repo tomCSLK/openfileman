@@ -1,15 +1,16 @@
-//! Mehrere auf einmal umbenennen (Schritt 2.5, F2 bei mehreren markierten): Ersetzen, Nummerieren oder
-//! Groß-/Kleinschreibung, mit Vorschau jeder Zeile vor dem Umbenennen. Die Regeln und das Umbenennen selbst
-//! stecken im Kern (`dm_core::rename`).
+//! Mehrere auf einmal umbenennen (Schritt 2.5, F2 bei mehreren markierten): Ersetzen, Nummerieren,
+//! Groß-/Kleinschreibung oder (4b.2) Datum, mit Vorschau jeder Zeile vor dem Umbenennen. Die Regeln und das
+//! Umbenennen selbst stecken im Kern (`dm_core::rename`). Das Aufnahmedatum (EXIF) wird erst gelesen, wenn
+//! die Seite „Datum“ aufgeht, im Hintergrund.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
 use std::rc::Rc;
 
 use adw::prelude::*;
 use dm_core::ops::Job;
-use dm_core::rename::{CaseMode, Rule, plan, problems};
-use gtk::glib;
+use dm_core::rename::{CaseMode, DateForm, DatePlace, Rule, Stamp, photo_date, plan, problems};
+use gtk::{gio, glib};
 
 use crate::fileops::{Ctx, test_env};
 use crate::pane::Pane;
@@ -22,11 +23,34 @@ struct Form {
     template: adw::EntryRow,
     start: adw::SpinRow,
     case: [gtk::CheckButton; 3],
+    date_source: adw::ComboRow,
+    date_form: adw::ComboRow,
+    date_place: adw::ComboRow,
+    /// Änderungsdatum je Eintrag (sofort bekannt)
+    modified: Vec<Option<Stamp>>,
+    /// Aufnahmedatum je Eintrag, sobald gelesen (`None` in der äußeren Hülle: noch nicht da)
+    taken: RefCell<Option<Vec<Option<Stamp>>>>,
 }
 
 impl Form {
+    /// Datum je Eintrag nach gewählter Quelle; während die EXIF-Daten noch gelesen werden, keins.
+    fn stamps(&self) -> Vec<Option<Stamp>> {
+        if self.date_source.selected() == 1 {
+            return self.modified.clone();
+        }
+        match self.taken.borrow().as_ref() {
+            Some(t) => t.iter().zip(&self.modified).map(|(t, m)| t.or(*m)).collect(),
+            None => vec![None; self.modified.len()],
+        }
+    }
+
     fn rule(&self) -> Rule {
         match self.stack.visible_child_name().as_deref() {
+            Some("date") => Rule::Date {
+                stamps: self.stamps(),
+                form: [DateForm::DateTime, DateForm::Date, DateForm::Compact][self.date_form.selected().min(2) as usize],
+                place: [DatePlace::Replace, DatePlace::Before, DatePlace::After][self.date_place.selected().min(2) as usize],
+            },
             Some("number") => Rule::Number { template: self.template.text().to_string(), start: self.start.value() as u64 },
             Some("case") => {
                 let modes = [CaseMode::Lower, CaseMode::Upper, CaseMode::Title];
@@ -45,6 +69,8 @@ impl Form {
 struct Row {
     new: gtk::Label,
     problem: gtk::Label,
+    /// Hinweis (Seite „Datum“: kein Aufnahmedatum, Änderungsdatum genommen)
+    hint: gtk::Label,
 }
 
 pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
@@ -56,6 +82,9 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
         sel.iter().map(|(_, e)| (e.name.to_string_lossy().into_owned(), e.is_dir())).collect();
     let olds: Vec<String> = items.iter().map(|(n, _)| n.clone()).collect();
     let uris: Vec<String> = sel.iter().map(|(f, _)| f.uri().to_string()).collect();
+    let modified: Vec<Option<Stamp>> = sel.iter().map(|(_, e)| Stamp::from_unix(e.mtime)).collect();
+    let photos: Vec<Option<String>> =
+        sel.iter().map(|(f, e)| (!e.is_dir()).then(|| f.uri().to_string())).collect();
 
     let d = adw::Dialog::builder()
         .title(format!("{} Elemente umbenennen", items.len()))
@@ -115,6 +144,23 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
     let g = boxed(&rows.iter().map(|r| r.upcast_ref()).collect::<Vec<_>>());
     stack.add_titled(&g, Some("case"), "Groß/klein");
 
+    let combo = |title: &str, items: &[&str]| adw::ComboRow::builder().title(title).model(&gtk::StringList::new(items)).build();
+    let date_source = combo("Datum", &["Aufnahme, sonst Änderung", "Änderungsdatum"]);
+    let date_form = combo("Form", &["2026-07-04 18.30.05", "2026-07-04", "20260704_183005"]);
+    let date_place = combo("Stelle", &["Statt des Namens", "Vor dem Namen", "Hinter dem Namen"]);
+    let g = boxed(&[date_source.upcast_ref(), date_form.upcast_ref(), date_place.upcast_ref()]);
+    let note = gtk::Label::builder()
+        .label("Das Aufnahmedatum steht in Fotos (JPEG, HEIC, TIFF, RAW, PNG, WebP). Gleiche Namen bekommen „ (2)“, „ (3)“ …, die Endung bleibt.")
+        .wrap(true)
+        .xalign(0.0)
+        .build();
+    note.add_css_class("dim-label");
+    note.add_css_class("caption");
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    page.append(&g);
+    page.append(&note);
+    stack.add_titled(&page, Some("date"), "Datum");
+
     let switcher = gtk::StackSwitcher::builder().stack(&stack).halign(gtk::Align::Center).build();
 
     // Vorschau
@@ -138,6 +184,9 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
         let problem = gtk::Label::builder().xalign(0.0).visible(false).build();
         problem.add_css_class("error");
         problem.add_css_class("caption");
+        let hint = gtk::Label::builder().xalign(0.0).visible(false).build();
+        hint.add_css_class("dim-label");
+        hint.add_css_class("caption");
         let col = gtk::Box::new(gtk::Orientation::Vertical, 2);
         col.set_margin_top(8);
         col.set_margin_bottom(8);
@@ -145,8 +194,9 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
         col.set_margin_end(12);
         col.append(&line);
         col.append(&problem);
+        col.append(&hint);
         list.append(&col);
-        preview.push(Row { new: n, problem });
+        preview.push(Row { new: n, problem, hint });
     }
     let scroll = gtk::ScrolledWindow::builder()
         .child(&list)
@@ -170,7 +220,20 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
     d.set_child(Some(&view));
     d.set_default_widget(Some(&go));
 
-    let form = Rc::new(Form { stack: stack.clone(), find, with, exact, template, start, case });
+    let form = Rc::new(Form {
+        stack: stack.clone(),
+        find,
+        with,
+        exact,
+        template,
+        start,
+        case,
+        date_source,
+        date_form,
+        date_place,
+        modified,
+        taken: RefCell::new(None),
+    });
     let planned: Rc<RefCell<Vec<String>>> = Rc::default();
 
     // Vorschau nach jeder Änderung neu berechnen
@@ -180,6 +243,17 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
         move || {
             let news = plan(&items, &form.rule());
             let probs = problems(&olds, &news, |n| pane.has_name(n));
+            let on_date = form.stack.visible_child_name().as_deref() == Some("date");
+            let reading = on_date && form.date_source.selected() == 0 && form.taken.borrow().is_none();
+            // Ohne Aufnahmedatum: Hinweis, dass das Änderungsdatum genommen wurde
+            let fallback: Vec<bool> = match (on_date && form.date_source.selected() == 0, form.taken.borrow().as_ref()) {
+                (true, Some(t)) => t.iter().map(Option::is_none).collect(),
+                _ => vec![false; olds.len()],
+            };
+            for (row, f) in preview.iter().zip(&fallback) {
+                row.hint.set_visible(*f);
+                row.hint.set_text(if *f { "kein Aufnahmedatum, Änderungsdatum genommen" } else { "" });
+            }
             let mut changed = 0;
             for ((row, (old, new)), p) in preview.iter().zip(olds.iter().zip(&news)).zip(&probs) {
                 row.new.set_text(new);
@@ -194,13 +268,14 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
             }
             let bad = probs.iter().filter(|p| p.is_some()).count();
             summary.set_text(&match (bad, changed) {
+                _ if reading => "Aufnahmedaten werden gelesen …".to_string(),
                 (0, 0) => "Noch keine Änderung".to_string(),
                 (0, 1) => "1 Element wird umbenannt".to_string(),
                 (0, n) => format!("{n} Elemente werden umbenannt"),
                 (1, _) => "1 Name geht so nicht".to_string(),
                 (n, _) => format!("{n} Namen gehen so nicht"),
             });
-            go.set_sensitive(bad == 0 && changed > 0);
+            go.set_sensitive(!reading && bad == 0 && changed > 0);
             *planned.borrow_mut() = news;
         }
     };
@@ -211,6 +286,34 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
     }
     let u = update.clone();
     form.exact.connect_active_notify(move |_| u());
+    for c in [&form.date_source, &form.date_form, &form.date_place] {
+        let u = update.clone();
+        c.connect_selected_notify(move |_| u());
+    }
+    // Aufnahmedaten beim ersten Öffnen der Seite „Datum“ im Hintergrund lesen
+    let started = Rc::new(Cell::new(false));
+    let read_photos = {
+        let (form, update, started) = (form.clone(), update.clone(), started.clone());
+        move || {
+            if started.replace(true) {
+                return;
+            }
+            let (tx, rx) = async_channel::bounded::<Vec<Option<Stamp>>>(1);
+            let photos = photos.clone();
+            std::thread::spawn(move || {
+                let dates =
+                    photos.iter().map(|u| u.as_ref().and_then(|u| photo_date(&gio::File::for_uri(u)))).collect();
+                let _ = tx.send_blocking(dates);
+            });
+            let (form, update) = (form.clone(), update.clone());
+            glib::spawn_future_local(async move {
+                if let Ok(dates) = rx.recv().await {
+                    form.taken.replace(Some(dates));
+                    update();
+                }
+            });
+        }
+    };
     let u = update.clone();
     form.start.connect_value_notify(move |_| u());
     for b in &form.case {
@@ -219,6 +322,9 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
     }
     let (u, f) = (update.clone(), form.clone());
     stack.connect_visible_child_name_notify(move |s| {
+        if s.visible_child_name().as_deref() == Some("date") {
+            read_photos();
+        }
         u();
         // Gleich ins erste Feld der Seite
         match s.visible_child_name().as_deref() {
@@ -301,8 +407,9 @@ fn common_prefix(names: &[String]) -> String {
     }
 }
 
-/// Nur im Prüfmodus: `DM_UMBENENNEN="ersetzen|SUCHEN|DURCH"`, `"nummer|VORLAGE|START"` oder
-/// `"gross|klein|GROSS|wort"` füllt den Dialog; `DM_ANTWORT=rename` bestätigt.
+/// Nur im Prüfmodus: `DM_UMBENENNEN="ersetzen|SUCHEN|DURCH"`, `"nummer|VORLAGE|START"`,
+/// `"gross|klein|GROSS|wort"` oder `"datum|QUELLE|FORM|STELLE"` (je Auswahl ab 0) füllt den Dialog;
+/// `DM_ANTWORT=rename` bestätigt (beim Datum, sobald die Aufnahmedaten gelesen sind).
 fn test_fill(form: &Rc<Form>, go: &gtk::Button) {
     let fill = test_env("DM_UMBENENNEN");
     let answer = test_env("DM_ANTWORT");
@@ -333,11 +440,26 @@ fn test_fill(form: &Rc<Form>, go: &gtk::Button) {
                     };
                     form.case[i].set_active(true);
                 }
+                ["datum", source, f, place] => {
+                    form.stack.set_visible_child_name("date");
+                    form.date_source.set_selected(source.parse().unwrap_or(0));
+                    form.date_form.set_selected(f.parse().unwrap_or(0));
+                    form.date_place.set_selected(place.parse().unwrap_or(0));
+                }
                 _ => eprintln!("DM_UMBENENNEN nicht verstanden: {fill}"),
             }
         }
         if answer.as_deref() == Some("rename") {
-            go.emit_clicked();
+            // Erst klicken, wenn der Knopf bereit ist (Aufnahmedaten gelesen)
+            let tries = Rc::new(Cell::new(0));
+            glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+                tries.set(tries.get() + 1);
+                if go.is_sensitive() || tries.get() > 50 {
+                    go.emit_clicked();
+                    return glib::ControlFlow::Break;
+                }
+                glib::ControlFlow::Continue
+            });
         }
     });
 }

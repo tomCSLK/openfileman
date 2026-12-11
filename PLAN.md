@@ -572,14 +572,36 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Prüfhilfen (Tab ziehen in beide Richtungen, Tastatur, Wiederherstellen mit Verlauf und geteilt, Ablegen
      auf Tab, Verweilen über einer Ordnerzeile, hell und dunkel); echtes Ziehen mit der Maus noch nicht (keine
      Eingaben in die Arbeitsfläche), das prüft der Nutzer.
-   - 4b.2 **Dateien:** Rechte für mehrere Dateien auf einmal, Datum bzw. EXIF-Aufnahmedatum beim Umbenennen,
-     Ordnervergleich auf Wunsch nach Inhalt (Prüfsumme).
+   - 4b.2 **Dateien** (umgesetzt 2026-12-11): Rechte für mehrere Dateien auf einmal, Datum bzw.
+     EXIF-Aufnahmedatum beim Umbenennen, Ordnervergleich auf Wunsch nach Inhalt. Umsetzung:
+     *Rechte:* Eigenschaften zeigt bei mehreren Einträgen die Rechte aller; weichen sie ab, steht in der Stufe
+     „unterschiedlich“ (nur dann wählbar), „Zusammengefasst“ nennt die Zahl. Eine Änderung gilt für alle, je
+     Eintrag mit seinen Regeln (Ordner r-x/rwx, bei Dateien bleibt das Ausführen-Bit; Schalter „Als Programm
+     ausführen“ nur ohne Ordner, „bei manchen an“). Nur wenn alle dir gehören; Fehler je Eintrag, der Rest gilt.
+     Nicht umgesetzt: Rechte auch für den Inhalt von Ordnern (rekursiv), Vorschlag.
+     *Umbenennen nach Datum:* vierte Seite „Datum“ in „Mehrere umbenennen“: Quelle „Aufnahme, sonst Änderung“
+     oder „Änderungsdatum“, Form `2026-07-04 18.30.05`, `2026-07-04` oder `20260704_183005` (keine
+     Doppelpunkte wegen SMB/Windows), Stelle statt/vor/hinter dem Namen; gleiche Namen (Serienbilder) bekommen
+     „ (2)“ usw.; Zeilen ohne Aufnahmedatum sagen es. EXIF über die Bibliothek `kamadak-exif` (BSD-2-Clause;
+     JPEG, TIFF/RAW, HEIF/HEIC, PNG, WebP), gelesen im Hintergrund erst beim Öffnen der Seite; Netzorte ohne
+     Pfad nur die ersten 512 KiB. Videos haben kein EXIF (dort das Änderungsdatum).
+     *Vergleich nach Inhalt:* Schalter „Nach Inhalt“ in der Vergleichsleiste (im Entwurf nicht vorgesehen):
+     gleich große Dateien werden im Hintergrund Byte für Byte verglichen (statt Prüfsumme: bricht beim ersten
+     Unterschied ab und liest nichts doppelt); gleicher Inhalt gilt als „gleich“ auch bei anderer Zeit, anderer
+     Inhalt bei gleicher Zeit als „anders“. Fortschritt im Schalter („Nach Inhalt · 12/40“), Ergebnisse gemerkt,
+     solange Größe und Zeiten gleich bleiben. Die Zähler der Leiste werden bei schmalem Fenster abgeschnitten,
+     statt das Fenster zu verbreitern (bei 1280 px mit Seitenleiste trifft das den letzten Zähler).
+     Geprüft mit Prüfhilfen (3 Dateien mit 644/600/755 → alle „Nur lesen“ für Gruppe und Andere, Ausführen
+     blieb; Test-JPEGs mit EXIF → Datum samt „(2)“, Textdatei mit Änderungsdatum; Vergleich mit gleichem
+     Inhalt bei anderer Zeit, anderem Inhalt bei gleicher Zeit, 150 MB). Neue Prüfhilfen: `DM_UMBENENNEN=
+     "datum|QUELLE|FORM|STELLE"`, `DM_NACH_INHALT=1`.
    - 4b.3 **Netz:** eigener Passwort-Dialog für Server, gefundene Server in der Seitenleiste, Knopf
      „Netz absuchen“. Dafür gibt es keinen Entwurf: vorher eine Skizze zur Abnahme.
    - 4b.4 **Inhaltssuche:** Text in Dateien finden (eigener Index). Vorher klären: welche Dateiarten (Text,
      Code, PDF, Office), Größe des Index, nur persönlicher Ordner oder mehr, Darstellung in der Sofortsuche.
-   Nicht gewählt: Abschnitt „Lesezeichen“ in der Seitenleiste. Weiter offen: Name, Abnahme des ergänzten
-   Ordnerbaum-Entwurfs.
+   Nicht gewählt: Abschnitt „Lesezeichen“ in der Seitenleiste. Weiter offen: Abnahme des ergänzten
+   Ordnerbaum-Entwurfs. **Name** entschieden (Nutzer, 2026-12-11): **openfileman**; die Umbenennung
+     (Programm, Paket, App-ID, Repo, Ordner) ist ein eigener Schritt nach Absprache.
 5. **Vorschau:** Leertaste wie Quick Look (Bilder, Text/Code, Markdown, PDF, Archive), Vorschaubilder nach
    freedesktop-Standard (auch in der Symbolansicht und im Vorschaubereich).
 6. **Einbindung und Paket:** als Standard-Dateimanager eintragen (`inode/directory`), D-Bus

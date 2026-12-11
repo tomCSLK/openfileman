@@ -1,6 +1,6 @@
 # CLAUDE.md – Dateimanager (Arbeitstitel)
 
-Sprache: Deutsch. Stand: 2026-12-11 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); Phase 1 umgesetzt, Test durch den Nutzer offen; **Phase 2 umgesetzt** (Dateioperationen, Schritte in `PLAN.md`), 2.1 (Neu, Umbenennen, Papierkorb, Löschen, Rückgängig), 2.2 (Zwischenablage, Kopieren, Verschieben, Übertragungen mit Konfliktfrage), 2.3 (Ziehen und Ablegen), 2.4 (Kontextmenü, Öffnen mit, Terminal, Komprimieren), 2.5 (Mehrere umbenennen, Eigenschaften und Rechte) und 2.6 (Ordnervergleich) umgesetzt, damit Phase 2 vollständig; Test durch den Nutzer offen; **Phase 3** (Netz und Server) umgesetzt: 3.1 (Verbinden, schnelles Scheitern, Statuspunkte, „Mit Server verbinden …“), 3.2 (Einbinden, Auswerfen, Trennen, Kontextmenü der Seitenleiste) und 3.3 (Server im Netz finden) umgesetzt, damit Phase 3 vollständig; Test durch den Nutzer offen; **Phase 4** (Sofortsuche) begonnen: 4.1 (Index im Kern), 4.2 (Oberfläche der Sofortsuche, Strg+Umschalt+F) und 4.3 (Index aktuell halten, „+ Netzlaufwerke“) umgesetzt, damit Phase 4 vollständig; Test durch den Nutzer offen; **Zwischenphase 4b** (offene Punkte vor Phase 5): 4b.1 (Tabs ziehen, Strg+Umschalt+T, Ablegen auf Tabs, Verweilen beim Ziehen) umgesetzt; Repo privat).
+Sprache: Deutsch. Stand: 2026-12-11 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); Phase 1 umgesetzt, Test durch den Nutzer offen; **Phase 2 umgesetzt** (Dateioperationen, Schritte in `PLAN.md`), 2.1 (Neu, Umbenennen, Papierkorb, Löschen, Rückgängig), 2.2 (Zwischenablage, Kopieren, Verschieben, Übertragungen mit Konfliktfrage), 2.3 (Ziehen und Ablegen), 2.4 (Kontextmenü, Öffnen mit, Terminal, Komprimieren), 2.5 (Mehrere umbenennen, Eigenschaften und Rechte) und 2.6 (Ordnervergleich) umgesetzt, damit Phase 2 vollständig; Test durch den Nutzer offen; **Phase 3** (Netz und Server) umgesetzt: 3.1 (Verbinden, schnelles Scheitern, Statuspunkte, „Mit Server verbinden …“), 3.2 (Einbinden, Auswerfen, Trennen, Kontextmenü der Seitenleiste) und 3.3 (Server im Netz finden) umgesetzt, damit Phase 3 vollständig; Test durch den Nutzer offen; **Phase 4** (Sofortsuche) begonnen: 4.1 (Index im Kern), 4.2 (Oberfläche der Sofortsuche, Strg+Umschalt+F) und 4.3 (Index aktuell halten, „+ Netzlaufwerke“) umgesetzt, damit Phase 4 vollständig; Test durch den Nutzer offen; **Zwischenphase 4b** (offene Punkte vor Phase 5): 4b.1 (Tabs ziehen, Strg+Umschalt+T, Ablegen auf Tabs, Verweilen beim Ziehen) und 4b.2 (Rechte für mehrere, Umbenennen nach Datum/EXIF, Vergleich nach Inhalt) umgesetzt; Repo privat).
 
 ## Ziel
 
@@ -39,10 +39,11 @@ DM_SCHNAPPSCHUSS=/pfad/bild.png [DM_SCHNAPPSCHUSS_MS=3000] [DM_MARKIEREN=name] \
   # DM_ABLEGEN_AN="x,y": Ablegeziel an der Stelle zeigen; DM_ABLEGEN="QUELLE|…>ZIEL[,verschieben]": ablegen
   # Aktion context-menu öffnet das Kontextmenü, DM_MENUSEITE=apps gleich „Öffnen mit“; DM_TERMINAL=PROGRAMM
   # DM_MARKIEREN="a|b|c" markiert mehrere; DM_UMBENENNEN="ersetzen|SUCHEN|DURCH" bzw. "nummer|VORLAGE|START"
-  # bzw. "gross|klein|GROSS|wort" füllt „Mehrere umbenennen“ (DM_ANTWORT=rename bestätigt);
+  # bzw. "gross|klein|GROSS|wort" bzw. "datum|QUELLE|FORM|STELLE" (je ab 0) füllt „Mehrere umbenennen“
+  # (DM_ANTWORT=rename bestätigt);
   # DM_RECHTE="g0,o1,x1" stellt im Eigenschaften-Dialog Rechte um (u/g/o Stufe 0–2, x Ausführbar)
   # DM_RECHTS=ORDNER: Ort des rechten Bereichs beim Teilen; Aktion compare (Strg+F3) vergleicht,
-  # DM_NUR_UNTERSCHIEDE=1 hakt „Nur Unterschiede zeigen“ an; compare-copy kopiert die Unterschiede
+  # DM_NUR_UNTERSCHIEDE=1 hakt „Nur Unterschiede zeigen“ an, DM_NACH_INHALT=1 „Nach Inhalt“; compare-copy kopiert die Unterschiede
   # DM_SEITENMENUE="Name" bzw. "Name>Eintrag": Kontextmenü einer Zeile der Seitenleiste öffnen bzw. wählen
   # DM_LESEZEICHEN=DATEI: Netz-Lesezeichen aus/in diese Datei; Aktion connect-server, DM_ADRESSE=URI füllt die
   # Adresse, DM_ANTWORT=connect verbindet
@@ -80,7 +81,9 @@ Aufbau: `crates/dm-core` (Einträge, Ordner lesen im Hintergrund, Sortieren, Unt
 Entschieden (Nutzer, 2026-12-09): **MIT OR Apache-2.0**; Repo `tomCSLK/dateimanager`, **privat** bis zum ersten
 Release (Name des Repos folgt dem späteren Programmnamen).
 Entschieden (Nutzer, 2026-12-09): **GTK4 + libadwaita + GIO in Rust** (nach beiden Prüfsteinen, `PLAN.md`
-Abschnitt 2). Offen: **Name** (Arbeitstitel „Dateimanager“, App-ID vorläufig `io.github.tomcslk.Dateimanager`).
+Abschnitt 2). Entschieden (Nutzer, 2026-12-11): **Name „openfileman“** (bisher Arbeitstitel „Dateimanager“,
+App-ID vorläufig `io.github.tomcslk.Dateimanager`); Umbenennen von Programm, Paket, App-ID, Repo und Ordner ist
+ein eigener Schritt nach Absprache.
 
 ## Nebenbei: Arke-Probe
 

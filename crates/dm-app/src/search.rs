@@ -3,7 +3,7 @@
 //! „238 Treffer in 9 ms · Index aktuell (vor 2 Min.) · 1,2 Mio. Dateien“ und Tastenhinweisen.
 //!
 //! Der Index (Kern `index.rs`) gehört dem ganzen Programm: beim Start aus dem Zwischenspeicher geladen
-//! (`~/.cache/dateimanager/index.bin`), ist er älter als 15 Minuten, wird im Hintergrund neu eingelesen.
+//! (`~/.cache/openfileman/index.bin`), ist er älter als 15 Minuten, wird im Hintergrund neu eingelesen.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -91,7 +91,13 @@ fn cache_path() -> Option<PathBuf> {
     if std::env::var_os("DM_SCHNAPPSCHUSS").is_some() {
         return None;
     }
-    Some(glib::user_cache_dir().join("dateimanager").join("index.bin"))
+    let cache = glib::user_cache_dir();
+    // Zwischenspeicher unter dem früheren Namen (Testpaket 0.1.0) wegräumen, er wird neu angelegt
+    let old = cache.join("dateimanager");
+    if std::fs::remove_file(old.join("index.bin")).is_ok() {
+        let _ = std::fs::remove_dir(&old);
+    }
+    Some(cache.join("openfileman").join("index.bin"))
 }
 
 fn roots() -> Vec<PathBuf> {

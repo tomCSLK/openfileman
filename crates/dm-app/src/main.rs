@@ -1,7 +1,7 @@
-//! Dateimanager (Arbeitstitel): GTK4 + libadwaita. Phase 1 (`PLAN.md`), Oberfläche nach dem Entwurf
+//! openfileman: Dateimanager mit GTK4 + libadwaita. Phase 1 (`PLAN.md`), Oberfläche nach dem Entwurf
 //! (`PLAN.md` Abschnitt 5).
 //!
-//! Aufruf: `dateimanager [ORDNER|URI …]` – je Angabe ein Fenster, ohne Angabe der Home-Ordner.
+//! Aufruf: `openfileman [ORDNER|URI …]` – je Angabe ein Fenster, ohne Angabe der Home-Ordner.
 
 mod compare;
 mod connect;
@@ -29,7 +29,7 @@ mod window;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 
-const APP_ID: &str = "io.github.tomcslk.Dateimanager";
+const APP_ID: &str = "io.github.tomcslk.openfileman";
 
 fn main() -> glib::ExitCode {
     let mut flags = gio::ApplicationFlags::HANDLES_OPEN;

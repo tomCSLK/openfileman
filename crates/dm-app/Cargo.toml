@@ -1,13 +1,13 @@
 [package]
 name = "dm-app"
-description = "Dateimanager (Arbeitstitel): GTK4-Oberfläche"
+description = "openfileman: GTK4-Oberfläche"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "dateimanager"
+name = "openfileman"
 path = "src/main.rs"
 
 [dependencies]
@@ -22,14 +22,14 @@ tempfile.workspace = true
 
 # Testpaket: cargo deb -p dm-app (Ergebnis in target/debian/)
 [package.metadata.deb]
-name = "dateimanager"
+name = "openfileman"
 maintainer = "tomCSLK <tomCSLK@users.noreply.github.com>"
 copyright = "tomCSLK"
 section = "utils"
 priority = "optional"
 # Langbeschreibung hier und nicht als Datei: extended-description-file wertet cargo-deb vom aktuellen Ordner aus
 extended-description = """\
-Eigener Dateimanager für Linux (Arbeitstitel), GTK4 und libadwaita.
+Eigener Dateimanager für Linux, GTK4 und libadwaita.
 Ansichten mit Tabs und geteilter Ansicht, Ordnerbaum und Vorschau,
 Dateioperationen mit Warteschlange, Ordnervergleich, SMB, SFTP und
 WebDAV mit schnellem Scheitern, wenn ein Server offline ist, und eine
@@ -41,10 +41,13 @@ Testfassung: noch nicht als Standard-Dateimanager eingetragen.
 # gvfs, die Netzlaufwerke in der Suche über gvfs-fuse; auf Zorin ist beides dabei.
 depends = "$auto"
 recommends = "gvfs-backends, gvfs-fuse"
+# Früherer Name der Testpakete: wird beim Einspielen ersetzt
+conflicts = "dateimanager"
+replaces = "dateimanager"
 assets = [
-    ["target/release/dateimanager", "usr/bin/", "755"],
-    ["../../packaging/linux/io.github.tomcslk.Dateimanager.desktop", "usr/share/applications/", "644"],
-    ["../../README.md", "usr/share/doc/dateimanager/", "644"],
-    ["../../LICENSE-MIT", "usr/share/doc/dateimanager/", "644"],
-    ["../../LICENSE-APACHE", "usr/share/doc/dateimanager/", "644"],
+    ["target/release/openfileman", "usr/bin/", "755"],
+    ["../../packaging/linux/io.github.tomcslk.openfileman.desktop", "usr/share/applications/", "644"],
+    ["../../README.md", "usr/share/doc/openfileman/", "644"],
+    ["../../LICENSE-MIT", "usr/share/doc/openfileman/", "644"],
+    ["../../LICENSE-APACHE", "usr/share/doc/openfileman/", "644"],
 ]

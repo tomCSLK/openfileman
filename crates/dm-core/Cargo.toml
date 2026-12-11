@@ -1,6 +1,6 @@
 [package]
 name = "dm-core"
-description = "Kern des Dateimanagers ohne Oberfläche: Einträge, Ordner lesen, Sortieren"
+description = "Kern von openfileman ohne Oberfläche: Einträge, Ordner lesen, Sortieren"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

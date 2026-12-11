@@ -1,4 +1,4 @@
-# CLAUDE.md – Dateimanager (Arbeitstitel)
+# CLAUDE.md – openfileman (bis 2026-12-11 Arbeitstitel „Dateimanager“)
 
 Sprache: Deutsch. Stand: 2026-12-11 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); Phase 1 umgesetzt, Test durch den Nutzer offen; **Phase 2 umgesetzt** (Dateioperationen, Schritte in `PLAN.md`), 2.1 (Neu, Umbenennen, Papierkorb, Löschen, Rückgängig), 2.2 (Zwischenablage, Kopieren, Verschieben, Übertragungen mit Konfliktfrage), 2.3 (Ziehen und Ablegen), 2.4 (Kontextmenü, Öffnen mit, Terminal, Komprimieren), 2.5 (Mehrere umbenennen, Eigenschaften und Rechte) und 2.6 (Ordnervergleich) umgesetzt, damit Phase 2 vollständig; Test durch den Nutzer offen; **Phase 3** (Netz und Server) umgesetzt: 3.1 (Verbinden, schnelles Scheitern, Statuspunkte, „Mit Server verbinden …“), 3.2 (Einbinden, Auswerfen, Trennen, Kontextmenü der Seitenleiste) und 3.3 (Server im Netz finden) umgesetzt, damit Phase 3 vollständig; Test durch den Nutzer offen; **Phase 4** (Sofortsuche) begonnen: 4.1 (Index im Kern), 4.2 (Oberfläche der Sofortsuche, Strg+Umschalt+F) und 4.3 (Index aktuell halten, „+ Netzlaufwerke“) umgesetzt, damit Phase 4 vollständig; Test durch den Nutzer offen; **Zwischenphase 4b** (offene Punkte vor Phase 5): 4b.1 (Tabs ziehen, Strg+Umschalt+T, Ablegen auf Tabs, Verweilen beim Ziehen) und 4b.2 (Rechte für mehrere, Umbenennen nach Datum/EXIF, Vergleich nach Inhalt) umgesetzt; Repo privat).
 
@@ -22,17 +22,17 @@ mit COSMIC) ist nur eine Überlegung, keine Festlegung und kein Vorhaben (Nutzer
 ## Bauen und starten
 
 ```
-cargo build --release -p dm-app          # Programm: target/release/dateimanager [ORDNER|URI …] (je Angabe ein Tab)
+cargo build --release -p dm-app          # Programm: target/release/openfileman [ORDNER|URI …] (je Angabe ein Tab)
 cargo test --workspace                   # Tests (Kern)
 cargo clippy --workspace --all-targets   # ohne Warnungen halten
-cargo deb -p dm-app                      # Testpaket target/debian/dateimanager_<version>-1_amd64.deb (nur Programm und
+cargo deb -p dm-app                      # Testpaket target/debian/openfileman_<version>-1_amd64.deb (nur Programm und
                                          # Menüeintrag packaging/linux/…desktop, nicht als Standard eingetragen)
-DM_ZEIT=1 target/release/dateimanager …  # Lade- und Live-Zeiten zusätzlich im Terminal
+DM_ZEIT=1 target/release/openfileman …  # Lade- und Live-Zeiten zusätzlich im Terminal
 DM_SCHNAPPSCHUSS=/pfad/bild.png [DM_SCHNAPPSCHUSS_MS=3000] [DM_MARKIEREN=name] \
-  [ADW_DEBUG_COLOR_SCHEME=prefer-dark] target/release/dateimanager ORDNER   # Fenster als PNG, zum Abgleich mit dem Entwurf
+  [ADW_DEBUG_COLOR_SCHEME=prefer-dark] target/release/openfileman ORDNER   # Fenster als PNG, zum Abgleich mit dem Entwurf
   # dazu optional DM_AKTIONEN="new-tab,next-tab,select-tab(0)": Fensteraktionen vor dem Schnappschuss
   # DM_SCHNAPPSCHUSS_DIALOG=1: eigenes Fenster statt Hauptfenster; DM_EINSTELLUNGEN=datei.ini: Einstellungen
-  # aus/in diese Datei (sonst im Prüfmodus weder gelesen noch geschrieben; echte: ~/.config/dateimanager/)
+  # aus/in diese Datei (sonst im Prüfmodus weder gelesen noch geschrieben; echte: ~/.config/openfileman/)
   # DM_EINGABE="Name": Text ins nächste Namensfeld und bestätigen; DM_ANTWORT=delete: nächste Rückfrage
   # beantworten; ein offenes Popover kommt zusätzlich als bild-popover.png
   # DM_KONFLIKT=ersetzen|beide|ueberspringen[,alle]: Konfliktfragen beim Kopieren beantworten
@@ -50,7 +50,7 @@ DM_SCHNAPPSCHUSS=/pfad/bild.png [DM_SCHNAPPSCHUSS_MS=3000] [DM_MARKIEREN=name] \
   # Aktion search-everywhere (Strg+Umschalt+F) öffnet die Sofortsuche; DM_SUCHE="Text" füllt sie,
   # DM_SUCHBEREICH=ordner|persoenlich, DM_SUCHORT=N wählt den N-ten Ort, DM_ANTWORT=open|folder öffnet den
   # ersten Treffer; DM_INDEX_WURZEL=ORDNER[:…] und DM_INDEX_HOME=ORDNER: Index nur über diese Ordner
-  # (im Prüfmodus wird der Zwischenspeicher ~/.cache/dateimanager/index.bin weder gelesen noch geschrieben)
+  # (im Prüfmodus wird der Zwischenspeicher ~/.cache/openfileman/index.bin weder gelesen noch geschrieben)
   # DM_SUCHNETZ=1 schaltet „+ Netzlaufwerke“ ein, DM_INDEX_NETZ=ORDNER[:…] ersetzt die Netzorte
   # DM_TAB_ZIEHEN="VON>NACH" zieht einen Tab (ab 0) über die Mitte eines anderen; DM_ABLEGEN mit ZIEL tab:N
   # legt in den Ordner des N-ten Tabs; DM_ABLEGEN_AN mit DM_VERWEILEN=1 verweilt dort (Ordner öffnet sich)
@@ -78,12 +78,15 @@ Aufbau: `crates/dm-core` (Einträge, Ordner lesen im Hintergrund, Sortieren, Unt
 
 ## Entscheidungen
 
-Entschieden (Nutzer, 2026-12-09): **MIT OR Apache-2.0**; Repo `tomCSLK/dateimanager`, **privat** bis zum ersten
-Release (Name des Repos folgt dem späteren Programmnamen).
+Entschieden (Nutzer, 2026-12-09): **MIT OR Apache-2.0**; Repo **privat** bis zum ersten Release; seit 2026-12-11
+`tomCSLK/openfileman` (vorher `tomCSLK/dateimanager`, GitHub leitet weiter).
 Entschieden (Nutzer, 2026-12-09): **GTK4 + libadwaita + GIO in Rust** (nach beiden Prüfsteinen, `PLAN.md`
-Abschnitt 2). Entschieden (Nutzer, 2026-12-11): **Name „openfileman“** (bisher Arbeitstitel „Dateimanager“,
-App-ID vorläufig `io.github.tomcslk.Dateimanager`); Umbenennen von Programm, Paket, App-ID, Repo und Ordner ist
-ein eigener Schritt nach Absprache.
+Abschnitt 2). Entschieden (Nutzer, 2026-12-11): **Name „openfileman“** (bisher Arbeitstitel „Dateimanager“),
+umbenannt am selben Tag: Programm und Paket `openfileman`, App-ID und Menüeintrag `io.github.tomcslk.openfileman`,
+Einstellungen `~/.config/openfileman/` (die unter `~/.config/dateimanager/` übernimmt das Programm beim ersten
+Start), Zwischenspeicher `~/.cache/openfileman/` (der alte wird gelöscht), Ordner `~/Claude/Projekte/openfileman`.
+Das Paket ersetzt das frühere Testpaket `dateimanager` (Conflicts/Replaces). Intern unverändert: die Crates
+`dm-core`/`dm-app`, die Prüfhilfen `DM_*`, die CSS-Klassen `dm-*`, die Entwurfskopien in `docs/entwurf/`.
 
 ## Nebenbei: Arke-Probe
 

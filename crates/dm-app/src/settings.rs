@@ -1,6 +1,6 @@
 //! Gemerkte Einstellungen (Schritt 1.10): Fenstergröße, Seitenleiste, Vorschau, versteckte Dateien, Ansicht
 //! und Sortierung.
-//! Gespeichert als Schlüsseldatei `~/.config/dateimanager/einstellungen.ini` (GLib-KeyFile; GSettings bräuchte
+//! Gespeichert als Schlüsseldatei `~/.config/openfileman/einstellungen.ini` (GLib-KeyFile; GSettings bräuchte
 //! ein installiertes Schema, das kommt erst mit dem Paket in Phase 6). Es gilt, was zuletzt gewählt wurde:
 //! neue Fenster, Tabs und Bereiche starten damit. Geschrieben wird gesammelt kurz nach einer Änderung.
 //!
@@ -56,7 +56,10 @@ thread_local! {
     static SAVE_PENDING: Cell<bool> = const { Cell::new(false) };
 }
 
-const GROUP: &str = "Dateimanager";
+const GROUP: &str = "openfileman";
+/// Gruppe und Ordner unter dem früheren Namen (Testpaket 0.1.0): werden noch gelesen bzw. übernommen
+const OLD_GROUP: &str = "Dateimanager";
+const OLD_DIR: &str = "dateimanager";
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
 fn enabled() -> bool {
@@ -66,7 +69,25 @@ fn enabled() -> bool {
 fn path() -> PathBuf {
     match std::env::var_os("DM_EINSTELLUNGEN") {
         Some(p) => PathBuf::from(p),
-        None => glib::user_config_dir().join("dateimanager").join("einstellungen.ini"),
+        None => glib::user_config_dir().join("openfileman").join("einstellungen.ini"),
+    }
+}
+
+/// Einstellungen unter dem früheren Namen einmalig in den neuen Ordner verschieben.
+fn migrate(new: &std::path::Path) {
+    if std::env::var_os("DM_EINSTELLUNGEN").is_some() || new.exists() {
+        return;
+    }
+    let old_dir = glib::user_config_dir().join(OLD_DIR);
+    let old = old_dir.join("einstellungen.ini");
+    if !old.exists() {
+        return;
+    }
+    if let Some(dir) = new.parent()
+        && std::fs::create_dir_all(dir).is_ok()
+        && std::fs::rename(&old, new).is_ok()
+    {
+        let _ = std::fs::remove_dir(&old_dir);
     }
 }
 
@@ -105,12 +126,15 @@ fn load() -> Settings {
         return s;
     }
     let kf = glib::KeyFile::new();
-    if kf.load_from_file(path(), glib::KeyFileFlags::NONE).is_err() {
+    let file = path();
+    migrate(&file);
+    if kf.load_from_file(&file, glib::KeyFileFlags::NONE).is_err() {
         return s;
     }
-    let int = |k: &str| kf.integer(GROUP, k).ok();
-    let boolean = |k: &str| kf.boolean(GROUP, k).ok();
-    let text = |k: &str| kf.string(GROUP, k).ok().map(|v| v.to_string());
+    let group = if kf.has_group(GROUP) { GROUP } else { OLD_GROUP };
+    let int = |k: &str| kf.integer(group, k).ok();
+    let boolean = |k: &str| kf.boolean(group, k).ok();
+    let text = |k: &str| kf.string(group, k).ok().map(|v| v.to_string());
     if let Some(v) = int("breite").filter(|v| *v >= 400) {
         s.width = v;
     }
@@ -150,7 +174,7 @@ fn load() -> Settings {
 fn save() {
     let s = get();
     let kf = glib::KeyFile::new();
-    kf.set_comment(None, None, " Dateimanager: zuletzt gewählte Einstellungen (wird vom Programm geschrieben)").ok();
+    kf.set_comment(None, None, " openfileman: zuletzt gewählte Einstellungen (wird vom Programm geschrieben)").ok();
     kf.set_integer(GROUP, "breite", s.width);
     kf.set_integer(GROUP, "hoehe", s.height);
     kf.set_boolean(GROUP, "maximiert", s.maximized);

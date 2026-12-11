@@ -137,7 +137,7 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     menu.append(Some("Mit Server verbinden …"), Some("win.connect-server"));
     let about = gio::Menu::new();
     about.append(Some("Tastenkürzel"), Some("win.shortcuts"));
-    about.append(Some("Über Dateimanager"), Some("win.about"));
+    about.append(Some("Über openfileman"), Some("win.about"));
     menu.append_section(None, &about);
     let menu_btn = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
@@ -229,7 +229,7 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
-        .title("Dateimanager")
+        .title("openfileman")
         .default_width(crate::settings::get().width)
         .default_height(crate::settings::get().height)
         .maximized(crate::settings::get().maximized)
@@ -1260,8 +1260,8 @@ fn add_actions(win: &Rc<Win>) {
     add("shortcuts", |w| crate::shortcuts::show(&w.window));
     add("about", |w| {
         adw::AboutDialog::builder()
-            .application_name("Dateimanager")
-            .comments("Arbeitstitel. Dateimanager für Zorin OS, GTK4 und libadwaita.")
+            .application_name("openfileman")
+            .comments("Dateimanager für Zorin OS, GTK4 und libadwaita.")
             .version(env!("CARGO_PKG_VERSION"))
             .license_type(gtk::License::Custom)
             .license("MIT OR Apache-2.0")

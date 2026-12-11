@@ -1,4 +1,4 @@
-# PLAN.md – Dateimanager (Entwurf)
+# PLAN.md – openfileman (bis 2026-12-11 Arbeitstitel „Dateimanager“)
 
 Stand: 2026-12-09. Entwurf zur Abstimmung, nichts davon ist entschieden oder freigegeben.
 
@@ -76,9 +76,9 @@ in COSMIC Files abgeschaltet (stürzt ab), libcosmic nur über Git. Ergebnis: GT
 
 ## 3. Weitere Entscheidungen
 
-- **Name** (Arbeitstitel „Dateimanager“): offen, später.
+- **Name:** entschieden **openfileman** (Nutzer, 2026-12-11; vorher Arbeitstitel „Dateimanager“).
 - **Lizenz:** entschieden MIT OR Apache-2.0 (Nutzer, 2026-12-09).
-- **Repo:** entschieden `tomCSLK/dateimanager`, privat bis zum ersten Release; Umbenennung mit dem Namen.
+- **Repo:** `tomCSLK/openfileman` (bis 2026-12-11 `tomCSLK/dateimanager`), privat bis zum ersten Release.
 - **Toolkit:** entschieden **GTK4 + libadwaita + GIO in Rust** (Nutzer, 2026-12-09), nach beiden Prüfsteinen;
   Zielsystem Zorin OS 18 (GNOME, Wayland). Lokale Ordner mit `std::fs` lesen (schneller), GIO für alles andere.
 - **Paket:** `.deb` für Zorin/Debian; Flatpak eher nicht (die Abschottung behindert einen Dateimanager).
@@ -600,8 +600,12 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
    - 4b.4 **Inhaltssuche:** Text in Dateien finden (eigener Index). Vorher klären: welche Dateiarten (Text,
      Code, PDF, Office), Größe des Index, nur persönlicher Ordner oder mehr, Darstellung in der Sofortsuche.
    Nicht gewählt: Abschnitt „Lesezeichen“ in der Seitenleiste. Weiter offen: Abnahme des ergänzten
-   Ordnerbaum-Entwurfs. **Name** entschieden (Nutzer, 2026-12-11): **openfileman**; die Umbenennung
-     (Programm, Paket, App-ID, Repo, Ordner) ist ein eigener Schritt nach Absprache.
+   Ordnerbaum-Entwurfs. **Name** entschieden (Nutzer, 2026-12-11): **openfileman**.
+   - **Umbenennung in openfileman** (umgesetzt 2026-12-11, nach „go“): Programm, Paket und Menüeintrag
+     `openfileman` (App-ID `io.github.tomcslk.openfileman`), Fenstertitel und „Über openfileman“, Einstellungen
+     und Zwischenspeicher unter dem neuen Namen (alte Einstellungen werden übernommen, der alte Index gelöscht),
+     Testpaket `openfileman_0.1.0-1` mit Conflicts/Replaces auf `dateimanager`, Repo `tomCSLK/openfileman`,
+     Ordner `~/Claude/Projekte/openfileman`. Ältere Einträge in diesem Plan nennen noch die alten Namen.
 5. **Vorschau:** Leertaste wie Quick Look (Bilder, Text/Code, Markdown, PDF, Archive), Vorschaubilder nach
    freedesktop-Standard (auch in der Symbolansicht und im Vorschaubereich).
 6. **Einbindung und Paket:** als Standard-Dateimanager eintragen (`inode/directory`), D-Bus

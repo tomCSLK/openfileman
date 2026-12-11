@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=Dateimanager
+Name=openfileman
 GenericName=Dateimanager
 Comment=Dateien und Ordner verwalten, überall sofort suchen
-Exec=dateimanager %U
+Exec=openfileman %U
 Icon=system-file-manager
 Terminal=false
 StartupNotify=true
 Categories=GTK;GNOME;System;FileTools;FileManager;Core;
-Keywords=Ordner;Dateien;Suche;Netzwerk;SMB;SFTP;folder;files;search;
+Keywords=Dateimanager;Ordner;Dateien;Suche;Netzwerk;SMB;SFTP;folder;files;search;
 # Kein MimeType=inode/directory: als Standard-Dateimanager eintragen kommt erst mit Phase 6

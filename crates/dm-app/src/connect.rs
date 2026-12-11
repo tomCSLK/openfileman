@@ -148,6 +148,79 @@ pub fn dialog(window: &impl IsA<gtk::Widget>, saved: Vec<(String, Option<String>
         page.add(&g);
     }
 
+    // Im Netzwerk gefunden (3.3): Suche im Hintergrund, Treffer erscheinen, sobald sie da sind
+    let found = adw::PreferencesGroup::builder()
+        .title("Im Netzwerk gefunden")
+        .description("Server, die sich im Netz melden (WS-Discovery wie bei Windows, mDNS)")
+        .build();
+    let again = gtk::Button::from_icon_name("view-refresh-symbolic");
+    again.add_css_class("flat");
+    again.set_valign(gtk::Align::Center);
+    again.set_tooltip_text(Some("Erneut suchen"));
+    let spinner = gtk::Spinner::new();
+    let suffix = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    suffix.append(&spinner);
+    suffix.append(&again);
+    found.set_header_suffix(Some(&suffix));
+    let found_list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
+    found_list.add_css_class("boxed-list");
+    found.add(&found_list);
+    page.add(&found);
+    let search = {
+        let (list, spinner, again, address, name) =
+            (found_list.downgrade(), spinner.downgrade(), again.downgrade(), address.downgrade(), name.downgrade());
+        move || {
+            let (Some(list), Some(spinner), Some(again)) = (list.upgrade(), spinner.upgrade(), again.upgrade()) else { return };
+            list.remove_all();
+            let waiting = adw::ActionRow::builder().title("Suche im Netzwerk …").build();
+            waiting.add_css_class("dim-label");
+            list.append(&waiting);
+            spinner.start();
+            again.set_sensitive(false);
+            let (tx, rx) = async_channel::unbounded::<dm_core::discover::Found>();
+            gio::spawn_blocking(move || dm_core::discover::discover(|f| {
+                let _ = tx.send_blocking(f);
+            }));
+            let (address, name) = (address.clone(), name.clone());
+            glib::spawn_future_local(async move {
+                let mut n = 0;
+                while let Ok(f) = rx.recv().await {
+                    n += 1;
+                    if n == 1 {
+                        list.remove(&waiting);
+                    }
+                    let uri = f.uri();
+                    let row = adw::ActionRow::builder()
+                        .title(glib::markup_escape_text(&f.name))
+                        .subtitle(glib::markup_escape_text(&format!("{} · {uri}", f.scheme.to_uppercase())))
+                        .activatable(true)
+                        .build();
+                    row.add_prefix(&gtk::Image::from_icon_name("network-server-symbolic"));
+                    row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+                    let (a, nm, label) = (address.clone(), name.clone(), f.name.clone());
+                    row.connect_activated(move |_| {
+                        if let (Some(a), Some(nm)) = (a.upgrade(), nm.upgrade()) {
+                            a.set_text(&uri);
+                            nm.set_text(&label);
+                            a.grab_focus();
+                            a.set_position(-1);
+                        }
+                    });
+                    list.append(&row);
+                }
+                if n == 0 {
+                    waiting.set_title("Nichts gefunden");
+                    waiting.set_subtitle("Adresse oben selbst eingeben, z. B. smb://rechner/");
+                }
+                spinner.stop();
+                again.set_sensitive(true);
+            });
+        }
+    };
+    let s2 = search.clone();
+    again.connect_clicked(move |_| s2());
+    search();
+
     let hint = gtk::Label::builder()
         .label("Benutzer und Passwort werden beim Verbinden abgefragt; gemerkte Passwörter liegen im Schlüsselbund.")
         .wrap(true)

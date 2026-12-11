@@ -458,7 +458,26 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Google-Kontos nicht geprüft (kein Stick angesteckt; das Konto ist echt). Prüfhilfe
      `DM_SEITENMENUE="Name"` bzw. `"Name>Eintrag"` (Menü einer Zeile öffnen bzw. Eintrag wählen), mit
      `DM_EINGABE` für den neuen Namen. Nicht im Entwurf: Knopf ⏏ und Kontextmenü der Seitenleiste.
-   - 3.3 **Netzwerk durchsuchen** (Rechner und Freigaben im LAN über `smb://` bzw. `network:///`), wenn gewünscht.
+   - 3.3 **Netzwerk durchsuchen:** Server im lokalen Netz finden.
+     **Umgesetzt 2026-12-11, Test durch den Nutzer offen** (Kern `discover.rs`, `connect.rs`). gvfs findet
+     hier nichts (`network:///` leer: für WS-Discovery fehlt das Paket `wsdd`, NetBIOS antwortet nicht mehr,
+     über mDNS kündigt kein Gerät Dateidienste an); daher eine eigene Suche ohne Zusatzpakete:
+     WS-Discovery (wie Windows: Probe an 239.255.255.250:3702, nur Rechner `pub:Computer`, keine Drucker;
+     ohne Adresse in der Antwort ein „Resolve“, dann der Rechnername per „Get“ an die gemeldete Adresse) und
+     mDNS/DNS-SD (Frage nach `_smb`, `_sftp-ssh`, `_ssh`, `_webdav(s)`, `_ftp`, `_nfs`, `_afpovertcp` mit
+     Antwort direkt an uns, fehlende SRV-Angaben werden nachgefragt). Alles im Hintergrund, 2 s Zuhören, je
+     Name höchstens 1 s; als Adresse dient der Name, wenn er sich zur selben IP auflöst, sonst die IP.
+     Anzeige im Dialog „Mit Server verbinden …“ als Gruppe „Im Netzwerk gefunden“ (Treffer erscheinen
+     sofort, Kreisel während der Suche, „Erneut suchen“, „Nichts gefunden“ mit Hinweis); Klick setzt
+     Adresse und Namen. Im Heimnetz geprüft: zwei SMB-Server gefunden (Samba mit wsdd und ein Windows-PC,
+     dieser über „Resolve“), erster Treffer nach rund 50 ms, Drucker ausgefiltert. Ein Server, der sich
+     weder per WS-Discovery noch per mDNS meldet, wird nicht gefunden (bei OpenMediaVault z. B. WSDD bzw.
+     Zeroconf in den Einstellungen; Änderungen am Server nur nach OK). 3 Unit-Tests mit nachgebauten Antworten
+     (WS-Discovery, Drucker, Resolve, mDNS-Paket mit Zeigern, kaputte Pakete), dazu ein Handtest
+     `cargo test -p dm-core suche_im_netz -- --ignored --nocapture` (gibt keine Namen aus). Nicht im Entwurf:
+     die Gruppe „Im Netzwerk gefunden“. Vorschläge: gefundene Server auch in der Seitenleiste; Freigaben eines
+     gefundenen Rechners gleich aufklappen; auf Wunsch „Netz absuchen“ (Port 445/22 im eigenen Subnetz) für
+     Geräte, die sich nicht melden.
 4. **Suche** nach Entwurf „Sofortsuche“: Index über die ganze Platte (erster Lauf parallel, danach Änderungen über
    fanotify bzw. inotify), Bereich, Kurzsyntax, Filter-Chips, Spalte zum Eingrenzen, markierte Fundstelle;
    Inhaltssuche später.

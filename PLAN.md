@@ -554,6 +554,19 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      `cargo deb -p dm-app`, enthält `/usr/bin/dateimanager`, den Menüeintrag (ohne `MimeType`, ersetzt Nautilus
      also nicht) und die Lizenzen; Abhängigkeiten automatisch (GTK 4, libadwaita ≥ 1.5, glibc ≥ 2.39),
      empfohlen gvfs-backends und gvfs-fuse. Symbol vorerst das des Systems (`system-file-manager`).
+4b. **Offene Punkte vor Phase 5** (Entscheidung Nutzer 2026-12-11: alle Vorschläge bis auf den Abschnitt
+   „Lesezeichen“ umsetzen, und zwar vor Phase 5; parallel testet der Nutzer das Testpaket auf einem zweiten
+   Laptop). Vorgeschlagene Schritte, je nach „go“:
+   - 4b.1 **Tabs und Ziehen:** Tabs per Ziehen verschieben, zuletzt geschlossenen Tab wiederherstellen
+     (Strg+Umschalt+T), Ablegen auf Tabs, Ordner und Tabs öffnen sich beim Verweilen während des Ziehens.
+   - 4b.2 **Dateien:** Rechte für mehrere Dateien auf einmal, Datum bzw. EXIF-Aufnahmedatum beim Umbenennen,
+     Ordnervergleich auf Wunsch nach Inhalt (Prüfsumme).
+   - 4b.3 **Netz:** eigener Passwort-Dialog für Server, gefundene Server in der Seitenleiste, Knopf
+     „Netz absuchen“. Dafür gibt es keinen Entwurf: vorher eine Skizze zur Abnahme.
+   - 4b.4 **Inhaltssuche:** Text in Dateien finden (eigener Index). Vorher klären: welche Dateiarten (Text,
+     Code, PDF, Office), Größe des Index, nur persönlicher Ordner oder mehr, Darstellung in der Sofortsuche.
+   Nicht gewählt: Abschnitt „Lesezeichen“ in der Seitenleiste. Weiter offen: Name, Abnahme des ergänzten
+   Ordnerbaum-Entwurfs.
 5. **Vorschau:** Leertaste wie Quick Look (Bilder, Text/Code, Markdown, PDF, Archive), Vorschaubilder nach
    freedesktop-Standard (auch in der Symbolansicht und im Vorschaubereich).
 6. **Einbindung und Paket:** als Standard-Dateimanager eintragen (`inode/directory`), D-Bus

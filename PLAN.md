@@ -390,6 +390,25 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      mehrere zugleich und rekursiv für Ordnerinhalte, Besitzer/Gruppe ändern (braucht root), Muster mit
      Datum/EXIF beim Umbenennen; auf Wunsch später.
    - 2.6 **Ordnervergleich** in der geteilten Ansicht.
+     **Umgesetzt 2026-12-11, Test durch den Nutzer offen** (`compare.rs`, Kern `compare.rs`). Strg+F3 oder
+     Hauptmenü „Ordner vergleichen“ (schaltet die geteilte Ansicht mit ein; Strg+F3, das × der Leiste oder F3
+     beenden ihn). Leiste nach Entwurf über beiden Bereichen: Symbol, „Ordner vergleichen“, Zähler (gleich,
+     nur links, neuer links, nur rechts, dazu neuer rechts und anders, wenn vorhanden), „Nur Unterschiede
+     zeigen“, „N Unterschiede nach rechts kopieren“ (Richtung vom aktiven Bereich aus, bei rechts aktiv „nach
+     links“), ×. In „Details“ die Spalte „Vergleich“ mit Abzeichen (gleich, nur links/rechts, neuer, älter,
+     anders), in „Symbole“ das Abzeichen oben rechts auf dem Symbol (ohne „gleich“, wie im Entwurf), in
+     „Liste“ hinter dem Namen. Verglichen wird nach Namen, Größe und Änderungszeit (bis 2 Sekunden Abstand
+     gilt als gleich, wegen FAT/exFAT/SMB); gleiche Zeit bei anderer Größe oder Datei gegen Ordner ist
+     „anders“; Ordner auf beiden Seiten werden nicht hineinverfolgt und bekommen kein Abzeichen; versteckte
+     Dateien zählen nur, wenn sie gezeigt werden. Neu verglichen wird nach jeder Änderung in einem der
+     Bereiche (gebündelt), auch nach dem Kopieren. „Unterschiede kopieren“ kopiert, was nur im aktiven Bereich
+     liegt oder dort neuer ist, über die Übertragung aus 2.2; ältere Dateien drüben werden erst nach der
+     Konfliktfrage ersetzt (Zeitstempel bleiben), „anders“ wird nie kopiert. Prüfhilfen `DM_RECHTS=ORDNER`
+     (Ort des rechten Bereichs) und `DM_NUR_UNTERSCHIEDE=1`; 1 Unit-Test für die Regeln. Abweichungen und
+     Ergänzungen: Abzeichen „älter“ und „anders“ sowie die Zähler „neuer rechts“ und „anders“ stehen nicht im
+     Entwurf; das Starten des Vergleichs zeigt der Entwurf nicht (hier Strg+F3 und Hauptmenü). Noch nicht
+     (Vorschläge): Inhalt vergleichen (Prüfsumme) bei gleicher Größe und Zeit, Unterordner mitvergleichen,
+     bei „anders“ fragen, welche Seite gilt.
 3. **Netz und Server:** SMB und SFTP über gvfs, „Mit Server verbinden …“, gespeicherte Verbindungen, Lesezeichen,
    Laufwerke einbinden und auswerfen, Statuspunkte in der Seitenleiste, schnelles Scheitern bei offline (Zeitlimits,
    nie im Oberflächen-Thread, Hinweis mit „Erneut versuchen“ wie im Entwurf).

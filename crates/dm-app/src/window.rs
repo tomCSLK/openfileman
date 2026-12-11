@@ -114,6 +114,7 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     menu.append(Some("Neuer Tab"), Some("win.new-tab"));
     menu.append(Some("Neues Fenster"), Some("win.new-window"));
     menu.append(Some("Versteckte Dateien anzeigen"), Some("win.hidden"));
+    menu.append(Some("Ordner vergleichen"), Some("win.compare"));
     let about = gio::Menu::new();
     about.append(Some("Tastenkürzel"), Some("win.shortcuts"));
     about.append(Some("Über Dateimanager"), Some("win.about"));
@@ -561,7 +562,9 @@ impl Win {
         }
         if on {
             let current = self.pane();
-            let panel = self.new_panel(tab.next_location());
+            // Prüfhilfe DM_RECHTS: Ort des rechten Bereichs
+            let at = crate::fileops::test_env("DM_RECHTS").map(|p| gio::File::for_commandline_arg(&p));
+            let panel = self.new_panel(at.unwrap_or_else(|| tab.next_location()));
             panel.pane.set_show_hidden(current.show_hidden());
             let (col, desc) = current.sort_state();
             panel.pane.set_sort(col, desc);
@@ -603,6 +606,7 @@ impl Win {
 
     fn pane_changed(&self, pane: &Rc<Pane>) {
         let Some(tab) = self.tabs.borrow().iter().find(|t| t.contains(pane).is_some()).cloned() else { return };
+        tab.compare.schedule();
         for p in tab.panels() {
             p.sync();
         }
@@ -716,6 +720,7 @@ impl Win {
         set_state(&self.window, "hidden", pane.show_hidden().to_variant());
         set_state(&self.window, "kind", pane.kind_filter().id().to_variant());
         set_state(&self.window, "split", self.tab().is_split().to_variant());
+        set_state(&self.window, "compare", self.tab().compare.is_on().to_variant());
         set_state(&self.window, "view", pane.view_mode().id().to_variant());
         self.update_file_actions();
     }
@@ -1077,6 +1082,24 @@ fn add_actions(win: &Rc<Win>) {
         w.pane().set_view_mode(ViewMode::from_id(v.str().unwrap_or("")));
     });
     window.add_action(&action);
+    // Strg+F3: Ordnervergleich (2.6); schaltet die geteilte Ansicht mit ein
+    let action = gio::SimpleAction::new_stateful("compare", None, &false.to_variant());
+    let weak = Rc::downgrade(win);
+    action.connect_change_state(move |a, v| {
+        let (Some(w), Some(v)) = (weak.upgrade(), v) else { return };
+        let on = v.get::<bool>().unwrap_or(false);
+        if on {
+            w.set_split(true);
+        }
+        w.tab().set_compare(on);
+        a.set_state(&w.tab().compare.is_on().to_variant());
+    });
+    window.add_action(&action);
+    add("compare-copy", |w| {
+        let tab = w.tab();
+        let (Some(other), names) = (w.other_pane(), tab.compare.pending()) else { return };
+        crate::fileops::copy_names(&w.ops, &w.pane(), &other, &names);
+    });
     // F3: geteilte Ansicht im aktiven Tab
     let action = gio::SimpleAction::new_stateful("split", None, &false.to_variant());
     let weak = Rc::downgrade(win);

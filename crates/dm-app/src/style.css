@@ -470,3 +470,25 @@ checkbutton.dm-menu-check { min-height: 34px; padding: 0 6px; }
 /* Eigenschaften (2.5): Schlüssel klein und gedämpft, Wert in normaler Schrift */
 row.dm-prop > box.header > box.title > label.title { font-size: 0.85em; opacity: 0.65; }
 row.dm-prop > box.header > box.title > label.subtitle { font-size: 1em; opacity: 1; }
+
+/* Ordnervergleich (2.6): Leiste über beiden Bereichen, Zähler und Abzeichen (Farben wie im Entwurf) */
+.dm-compare-bar {
+  padding: 6px 14px;
+  background-color: alpha(@accent_bg_color, 0.08);
+  border-bottom: 1px solid alpha(@accent_bg_color, 0.25);
+}
+.dm-compare-bar button { min-height: 28px; }
+.dm-cmp, .dm-cmp-pill {
+  border-radius: 10px;
+  font-weight: 600;
+}
+.dm-cmp { padding: 1px 8px; font-size: 0.85em; }
+.dm-cmp-pill { padding: 3px 10px; font-size: 0.92em; }
+.dm-cmp.same, .dm-cmp.older { background-color: alpha(currentColor, 0.08); color: alpha(currentColor, 0.7); }
+.dm-cmp-pill.same { background-color: @view_bg_color; color: alpha(currentColor, 0.75); }
+.dm-cmp.only-l, .dm-cmp-pill.only-l { background-color: alpha(@blue_3, 0.22); color: mix(@blue_5, currentColor, 0.6); }
+.dm-cmp.only-r, .dm-cmp-pill.only-r { background-color: alpha(@green_3, 0.22); color: mix(@green_5, currentColor, 0.6); }
+.dm-cmp.newer, .dm-cmp-pill.newer { background-color: alpha(@orange_3, 0.25); color: mix(@orange_5, currentColor, 0.6); }
+.dm-cmp.differs, .dm-cmp-pill.differs { background-color: alpha(@red_3, 0.2); color: mix(@red_4, currentColor, 0.6); }
+/* Kachel: Abzeichen oben rechts auf dem Symbol, etwas kleiner */
+.dm-icons .dm-cmp { font-size: 0.75em; padding: 0 6px; font-weight: 700; }

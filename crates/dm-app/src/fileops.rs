@@ -396,6 +396,15 @@ async fn read_clipboard(clipboard: &gtk::gdk::Clipboard) -> Option<(bool, Vec<St
 }
 
 /// Umschalt+F5 / Umschalt+F6: Auswahl in den anderen Bereich kopieren bzw. verschieben.
+/// Ordnervergleich (2.6): diese Namen aus `from` in den Ordner von `to` kopieren.
+pub fn copy_names(ctx: &Ctx, from: &Rc<Pane>, to: &Rc<Pane>, names: &[OsString]) {
+    let dir = from.location();
+    let sources: Vec<String> = names.iter().map(|n| dir.child(n).uri().to_string()).collect();
+    if !sources.is_empty() {
+        start_transfer(ctx, to, sources, &to.location(), false, vec![from.clone()]);
+    }
+}
+
 pub fn to_other(ctx: &Ctx, from: &Rc<Pane>, to: &Rc<Pane>, moving: bool) {
     let sel = pane_uris(from);
     if !sel.is_empty() {

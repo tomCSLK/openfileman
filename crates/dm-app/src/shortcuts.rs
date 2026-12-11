@@ -65,6 +65,7 @@ const RIGHT: &[Group] = &[
         "Geteilte Ansicht",
         &[
             ("F3", "Geteilt an/aus"),
+            ("Strg+F3", "Ordner vergleichen"),
             ("Tab", "Anderer Bereich"),
             ("Umschalt+F5", "Nach drüben kopieren"),
             ("Umschalt+F6", "Nach drüben verschieben"),

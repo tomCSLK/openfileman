@@ -109,9 +109,12 @@ impl Panel {
     }
 }
 
-/// Ein Tab: ein Bereich oder zwei nebeneinander (gleich breit wie im Entwurf).
+/// Ein Tab: ein Bereich oder zwei nebeneinander (gleich breit wie im Entwurf), darüber die Leiste des
+/// Ordnervergleichs (2.6).
 pub struct Tab {
     pub root: gtk::Box,
+    row: gtk::Box,
+    pub compare: Rc<crate::compare::Bar>,
     panels: RefCell<Vec<Rc<Panel>>>,
     active: Cell<usize>,
     /// Ort des zuletzt geschlossenen rechten Bereichs; F3 öffnet ihn dort wieder
@@ -120,18 +123,31 @@ pub struct Tab {
 
 impl Tab {
     pub fn new(first: Rc<Panel>) -> Rc<Self> {
-        let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        root.set_homogeneous(true);
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        row.set_homogeneous(true);
+        row.set_vexpand(true);
+        row.append(&first.root);
+        let compare = crate::compare::Bar::new();
+        let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
         root.add_css_class("dm-tab-view");
-        root.append(&first.root);
+        root.append(&compare.root);
+        root.append(&row);
         let this = Rc::new(Self {
             root,
+            row,
+            compare,
             panels: RefCell::new(vec![first]),
             active: Cell::new(0),
             closed: RefCell::new(None),
         });
         this.restyle();
         this
+    }
+
+    /// Ordnervergleich an oder aus (nur geteilt).
+    pub fn set_compare(&self, on: bool) {
+        let panes: Vec<Rc<Pane>> = if on && self.is_split() { self.panels().iter().map(|p| p.pane.clone()).collect() } else { Vec::new() };
+        self.compare.set(&panes, self.active.get() == 1);
     }
 
     pub fn is_split(&self) -> bool {
@@ -161,6 +177,7 @@ impl Tab {
         }
         self.active.set(index);
         self.restyle();
+        self.compare.set_active_right(index == 1);
         true
     }
 
@@ -174,7 +191,7 @@ impl Tab {
         if self.is_split() {
             return;
         }
-        self.root.append(&right.root);
+        self.row.append(&right.root);
         self.panels.borrow_mut().push(right);
         self.restyle();
     }
@@ -184,9 +201,10 @@ impl Tab {
         if !self.is_split() {
             return;
         }
+        self.compare.set(&[], false);
         let keep = self.active.get();
         let other = self.panels.borrow_mut().remove(1 - keep);
-        self.root.remove(&other.root);
+        self.row.remove(&other.root);
         self.closed.replace(Some(other.pane.location()));
         self.active.set(0);
         self.restyle();

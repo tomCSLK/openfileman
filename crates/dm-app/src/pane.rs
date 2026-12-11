@@ -12,6 +12,7 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use adw::prelude::*;
+use dm_core::compare::Mark;
 use dm_core::{Category, Cancel, Event, KindFilter, SortColumn, Source, sort};
 use gtk::{gdk, gio, glib};
 
@@ -20,6 +21,65 @@ use crate::icons;
 use crate::item::{Item, entry_of};
 
 type OpenFn = Rc<dyn Fn(gio::File)>;
+
+/// Ordnervergleich (2.6): Zeichen je Name und ob dieser Bereich rechts steht („nur rechts“).
+#[derive(Clone)]
+pub struct CompareMarks {
+    pub marks: Rc<HashMap<OsString, Mark>>,
+    pub right: bool,
+}
+
+/// Name der Abzeichen-Widgets; in den Kacheln mit Zusatz, dort ohne „gleich“ (Entwurf)
+const BADGE: &str = "dm-cmp";
+const BADGE_TILE: &str = "dm-cmp-tile";
+
+fn new_badge(tile: bool) -> gtk::Label {
+    let b = gtk::Label::builder().visible(false).build();
+    b.set_widget_name(if tile { BADGE_TILE } else { BADGE });
+    b.add_css_class("dm-cmp");
+    b
+}
+
+/// Abzeichen nach dem Zeichen setzen (oder ausblenden).
+fn paint_badge(badge: &gtk::Label, cmp: Option<&CompareMarks>, name: &std::ffi::OsStr) {
+    let mark = cmp.and_then(|c| c.marks.get(name).copied());
+    let tile = badge.widget_name() == BADGE_TILE;
+    let (text, class) = match mark {
+        Some(Mark::Same) if !tile => ("gleich", "same"),
+        Some(Mark::Only) if cmp.is_some_and(|c| c.right) => ("nur rechts", "only-r"),
+        Some(Mark::Only) => ("nur links", "only-l"),
+        Some(Mark::Newer) => ("neuer", "newer"),
+        Some(Mark::Older) => ("älter", "older"),
+        Some(Mark::Differs) => ("anders", "differs"),
+        _ => ("", ""),
+    };
+    for c in ["same", "only-r", "only-l", "newer", "older", "differs"] {
+        badge.remove_css_class(c);
+    }
+    badge.set_visible(!text.is_empty());
+    if !text.is_empty() {
+        badge.set_text(text);
+        badge.add_css_class(class);
+    }
+}
+
+/// Das Abzeichen in einer Zelle suchen (höchstens drei Ebenen tief).
+fn find_badge(w: &gtk::Widget, depth: u32) -> Option<gtk::Label> {
+    if w.widget_name() == BADGE || w.widget_name() == BADGE_TILE {
+        return w.clone().downcast::<gtk::Label>().ok();
+    }
+    if depth == 0 {
+        return None;
+    }
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        if let Some(b) = find_badge(&c, depth - 1) {
+            return Some(b);
+        }
+        child = c.next_sibling();
+    }
+    None
+}
 
 /// Ansicht der Liste (Strg+1/2/3). Alle drei zeigen dasselbe Modell: Auswahl und Sortierung bleiben beim
 /// Wechsel erhalten.
@@ -104,6 +164,10 @@ pub struct Pane {
     cells: RefCell<HashMap<usize, CellRef>>,
     /// Rechtsklick (setzt das Fenster): Widget, Stelle darin, auf einem Eintrag?
     on_context: RefCell<Option<ContextFn>>,
+    /// Ordnervergleich (2.6): Zeichen, Spalte „Vergleich“, nur Unterschiede zeigen
+    compare: RefCell<Option<CompareMarks>>,
+    compare_col: RefCell<Option<gtk::ColumnViewColumn>>,
+    only_diff: Cell<bool>,
 }
 
 type ContextFn = Rc<dyn Fn(&gtk::Widget, f64, f64, bool)>;
@@ -243,6 +307,9 @@ impl Pane {
             on_open_tab: RefCell::new(None),
             cells: RefCell::new(HashMap::new()),
             on_context: RefCell::new(None),
+            compare: RefCell::new(None),
+            compare_col: RefCell::new(None),
+            only_diff: Cell::new(false),
         });
 
         pane.add_columns();
@@ -317,6 +384,32 @@ impl Pane {
         self.text_column("Geändert", 150, 0.0, SortColumn::Modified, |e| format::modified(e.mtime));
         self.text_column("Größe", 100, 1.0, SortColumn::Size, format::size);
         self.text_column("Typ", 180, 0.0, SortColumn::Type, format::kind);
+
+        // „Vergleich“ (2.6): nur im Ordnervergleich sichtbar
+        let factory = gtk::SignalListItemFactory::new();
+        let weak = Rc::downgrade(self);
+        factory.connect_setup(move |_, obj| {
+            let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
+            let cell = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            let badge = new_badge(false);
+            badge.set_valign(gtk::Align::Center);
+            cell.append(&badge);
+            Self::setup_cell(&weak, &cell, li);
+            li.set_child(Some(&cell));
+        });
+        let weak = Rc::downgrade(self);
+        factory.connect_bind(move |_, obj| {
+            let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
+            let (Some(p), Some(item)) = (weak.upgrade(), li.item().and_downcast::<Item>()) else { return };
+            if let Some(b) = li.child().and_then(|c| c.first_child()).and_downcast::<gtk::Label>() {
+                paint_badge(&b, p.compare.borrow().as_ref(), &item.entry().name);
+            }
+        });
+        let col = gtk::ColumnViewColumn::new(Some("Vergleich"), Some(factory));
+        col.set_fixed_width(100);
+        col.set_visible(false);
+        self.view.append_column(&col);
+        self.compare_col.replace(Some(col));
     }
 
     /// Zellen für „Liste“ (kleines Symbol, Name) und „Symbole“ (großes Symbol, Name darunter).
@@ -347,24 +440,47 @@ impl Pane {
                     let label = gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build();
                     (cell, image, label)
                 };
-                cell.append(&image);
-                cell.append(&label);
+                if big {
+                    // Abzeichen oben rechts auf dem Symbol (Entwurf)
+                    let overlay = gtk::Overlay::new();
+                    overlay.set_child(Some(&image));
+                    let badge = new_badge(true);
+                    badge.set_halign(gtk::Align::End);
+                    badge.set_valign(gtk::Align::Start);
+                    overlay.add_overlay(&badge);
+                    cell.append(&overlay);
+                    cell.append(&label);
+                } else {
+                    cell.append(&image);
+                    cell.append(&label);
+                    let badge = new_badge(false);
+                    badge.set_valign(gtk::Align::Center);
+                    cell.append(&badge);
+                }
                 Self::setup_cell(&weak, &cell, li);
                 li.set_child(Some(&cell));
             });
+            let weak = Rc::downgrade(self);
             factory.connect_bind(move |_, obj| {
                 let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
                 let item = li.item().and_downcast::<Item>().expect("Item");
                 let e = item.entry();
                 let cell = li.child().and_downcast::<gtk::Box>().expect("Box");
-                let image = cell.first_child().and_downcast::<gtk::Image>().expect("Image");
+                let first = cell.first_child().expect("Symbol");
+                let image = match first.clone().downcast::<gtk::Overlay>() {
+                    Ok(o) => o.child().and_downcast::<gtk::Image>().expect("Image"),
+                    Err(w) => w.downcast::<gtk::Image>().expect("Image"),
+                };
+                if let (Some(p), Some(b)) = (weak.upgrade(), find_badge(cell.upcast_ref(), 2)) {
+                    paint_badge(&b, p.compare.borrow().as_ref(), &e.name);
+                }
                 let dark = adw::StyleManager::default().is_dark();
                 let texture = if big { icons::file_sized(Category::of(&e), dark, 128) } else { icons::file(Category::of(&e), dark) };
                 match texture {
                     Some(t) => image.set_paintable(Some(&t)),
                     None => image.set_from_gicon(&gio::content_type_get_symbolic_icon(&e.content_type)),
                 }
-                cell.last_child().and_downcast::<gtk::Label>().expect("Label").set_text(&e.display);
+                first.next_sibling().and_downcast::<gtk::Label>().expect("Label").set_text(&e.display);
                 if e.hidden {
                     cell.add_css_class("dim-label");
                 } else {
@@ -436,6 +552,13 @@ impl Pane {
                 return false;
             }
             if !pane.kind.get().matches(&e) {
+                return false;
+            }
+            // Nur Unterschiede: „gleich“ und Ordner auf beiden Seiten weg
+            if pane.only_diff.get()
+                && let Some(c) = pane.compare.borrow().as_ref()
+                && !matches!(c.marks.get(&e.name), Some(m) if *m != Mark::Same)
+            {
                 return false;
             }
             let st = pane.state.borrow();
@@ -1356,6 +1479,48 @@ impl Pane {
         if self.show_hidden.replace(on) != on {
             self.filter.changed(if on { gtk::FilterChange::LessStrict } else { gtk::FilterChange::MoreStrict });
             self.emit_changed();
+        }
+    }
+
+    // ─── Ordnervergleich (2.6) ────────────────────────────────────────────────
+
+    /// Einträge für den Vergleich: alles Geladene, versteckte nur, wenn sie gezeigt werden.
+    pub fn compare_entries(&self) -> Vec<dm_core::Entry> {
+        let hidden = self.show_hidden.get();
+        (0..self.store.n_items())
+            .filter_map(|i| self.store.item(i))
+            .map(|o| entry_of(&o).clone())
+            .filter(|e| hidden || !e.hidden)
+            .collect()
+    }
+
+    pub fn is_loading(&self) -> bool {
+        self.state.borrow().loading
+    }
+
+    /// Zeichen setzen (oder mit `None` den Vergleich beenden): Spalte, Abzeichen, Filter.
+    pub fn set_compare(&self, cmp: Option<CompareMarks>) {
+        let on = cmp.is_some();
+        self.compare.replace(cmp);
+        if let Some(col) = self.compare_col.borrow().as_ref() {
+            col.set_visible(on);
+        }
+        // Sichtbare Zellen neu bemalen (ein Neubinden würde die Auswahl verlieren)
+        let cmp = self.compare.borrow();
+        for (w, li) in self.cells.borrow().values() {
+            let (Some(w), Some(li)) = (w.upgrade(), li.upgrade()) else { continue };
+            let (Some(item), Some(b)) = (li.item().and_downcast::<Item>(), find_badge(&w, 2)) else { continue };
+            paint_badge(&b, cmp.as_ref(), &item.entry().name);
+        }
+        drop(cmp);
+        if self.only_diff.get() {
+            self.filter.changed(gtk::FilterChange::Different);
+        }
+    }
+
+    pub fn set_only_diff(&self, on: bool) {
+        if self.only_diff.replace(on) != on && self.compare.borrow().is_some() {
+            self.filter.changed(if on { gtk::FilterChange::MoreStrict } else { gtk::FilterChange::LessStrict });
         }
     }
 

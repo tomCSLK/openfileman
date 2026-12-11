@@ -1,6 +1,6 @@
 # CLAUDE.md – Dateimanager (Arbeitstitel)
 
-Sprache: Deutsch. Stand: 2026-12-10 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); Phase 1 umgesetzt, Test durch den Nutzer offen; **Phase 2 läuft** (Dateioperationen, Schritte in `PLAN.md`), 2.1 (Neu, Umbenennen, Papierkorb, Löschen, Rückgängig), 2.2 (Zwischenablage, Kopieren, Verschieben, Übertragungen mit Konfliktfrage), 2.3 (Ziehen und Ablegen) und 2.4 (Kontextmenü, Öffnen mit, Terminal, Komprimieren) und 2.5 (Mehrere umbenennen, Eigenschaften und Rechte) umgesetzt, als Nächstes 2.6 Ordnervergleich; Repo privat).
+Sprache: Deutsch. Stand: 2026-12-11 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); Phase 1 umgesetzt, Test durch den Nutzer offen; **Phase 2 umgesetzt** (Dateioperationen, Schritte in `PLAN.md`), 2.1 (Neu, Umbenennen, Papierkorb, Löschen, Rückgängig), 2.2 (Zwischenablage, Kopieren, Verschieben, Übertragungen mit Konfliktfrage), 2.3 (Ziehen und Ablegen), 2.4 (Kontextmenü, Öffnen mit, Terminal, Komprimieren), 2.5 (Mehrere umbenennen, Eigenschaften und Rechte) und 2.6 (Ordnervergleich) umgesetzt, damit Phase 2 vollständig; Test durch den Nutzer offen; Repo privat).
 
 ## Ziel
 
@@ -39,11 +39,13 @@ DM_SCHNAPPSCHUSS=/pfad/bild.png [DM_SCHNAPPSCHUSS_MS=3000] [DM_MARKIEREN=name] \
   # DM_MARKIEREN="a|b|c" markiert mehrere; DM_UMBENENNEN="ersetzen|SUCHEN|DURCH" bzw. "nummer|VORLAGE|START"
   # bzw. "gross|klein|GROSS|wort" füllt „Mehrere umbenennen“ (DM_ANTWORT=rename bestätigt);
   # DM_RECHTE="g0,o1,x1" stellt im Eigenschaften-Dialog Rechte um (u/g/o Stufe 0–2, x Ausführbar)
+  # DM_RECHTS=ORDNER: Ort des rechten Bereichs beim Teilen; Aktion compare (Strg+F3) vergleicht,
+  # DM_NUR_UNTERSCHIEDE=1 hakt „Nur Unterschiede zeigen“ an; compare-copy kopiert die Unterschiede
   # Aktionen u. a.: copy, cut, paste, copy-to-other, move-to-other, transfers (Karte öffnen), split, undo
 ```
-Aufbau: `crates/dm-core` (Einträge, Ordner lesen im Hintergrund, Sortieren, Unterordner für den Baum in `tree.rs`, Dateiaufträge in `ops.rs`, Kopieren/Verschieben in `transfer.rs`, Komprimieren in `archive.rs`, Mehrfach-Umbenennen in `rename.rs`, Ordnergröße in `usage.rs`; kein GTK), `crates/dm-app`
+Aufbau: `crates/dm-core` (Einträge, Ordner lesen im Hintergrund, Sortieren, Unterordner für den Baum in `tree.rs`, Dateiaufträge in `ops.rs`, Kopieren/Verschieben in `transfer.rs`, Komprimieren in `archive.rs`, Mehrfach-Umbenennen in `rename.rs`, Ordnergröße in `usage.rs`, Ordnervergleich in `compare.rs`; kein GTK), `crates/dm-app`
 (GTK4/libadwaita; `window.rs` Fenster mit Kopf-, Befehls- und Statusleiste, `pathbar.rs` Brotkrumen-Pfadleiste,
-`pane.rs` Ansichtsbereich (Details, Liste, Symbole), `sidebar.rs` Seitenleiste mit Ordnerbaum, `tabs.rs` Tableiste, `preview.rs` Vorschaubereich, `split.rs` geteilte Ansicht (Bereiche je Tab), `settings.rs` gemerkte Einstellungen, `fileops.rs` Dateioperationen und Zwischenablage, `transfers.rs` Übertragungen (Knopf und Karte), `dnd.rs` Ziehen und Ablegen, `contextmenu.rs` Kontextmenü, `launch.rs` Terminal und „Öffnen mit“, `renamemany.rs` Mehrere umbenennen, `properties.rs` Eigenschaften, `shortcuts.rs` Kürzel-Übersicht, `icons.rs` farbige Dateisymbole, `style.css`). `prototyp/` und
+`pane.rs` Ansichtsbereich (Details, Liste, Symbole), `sidebar.rs` Seitenleiste mit Ordnerbaum, `tabs.rs` Tableiste, `preview.rs` Vorschaubereich, `split.rs` geteilte Ansicht (Bereiche je Tab), `settings.rs` gemerkte Einstellungen, `fileops.rs` Dateioperationen und Zwischenablage, `transfers.rs` Übertragungen (Knopf und Karte), `dnd.rs` Ziehen und Ablegen, `contextmenu.rs` Kontextmenü, `launch.rs` Terminal und „Öffnen mit“, `renamemany.rs` Mehrere umbenennen, `properties.rs` Eigenschaften, `compare.rs` Ordnervergleich (Leiste), `shortcuts.rs` Kürzel-Übersicht, `icons.rs` farbige Dateisymbole, `style.css`). `prototyp/` und
 `prototyp-cosmic/` sind Wegwerfcode aus Phase 0 und nicht Teil des Workspace. Gebraucht: `libgtk-4-dev`,
 `libadwaita-1-dev` (Zorin 18: GTK 4.14, libadwaita 1.5).
 

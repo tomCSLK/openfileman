@@ -3,6 +3,7 @@
 
 pub mod archive;
 pub mod category;
+pub mod compare;
 pub mod entry;
 pub mod listing;
 pub mod ops;

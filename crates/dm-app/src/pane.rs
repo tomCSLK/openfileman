@@ -164,6 +164,8 @@ pub struct Pane {
     cells: RefCell<HashMap<usize, CellRef>>,
     /// Rechtsklick (setzt das Fenster): Widget, Stelle darin, auf einem Eintrag?
     on_context: RefCell<Option<ContextFn>>,
+    /// Netzort nicht erreichbar (setzt das Fenster: Hinweis mit „Erneut versuchen“)
+    on_offline: RefCell<Option<TextFn>>,
     /// Ordnervergleich (2.6): Zeichen, Spalte „Vergleich“, nur Unterschiede zeigen
     compare: RefCell<Option<CompareMarks>>,
     compare_col: RefCell<Option<gtk::ColumnViewColumn>>,
@@ -229,7 +231,14 @@ struct State {
     elapsed: Option<Duration>,
     error: Option<String>,
     free: Option<u64>,
+    /// Netzort (Phase 3): „smb · 4 ms“ nach der Probe; `false` = nicht erreichbar
+    net: Option<(String, bool)>,
 }
+
+type TextFn = Rc<dyn Fn(&str)>;
+
+/// Wie lange ein Netzort ohne Antwort lesen darf, bis er als „antwortet nicht“ gemeldet wird.
+const NET_STALL: Duration = Duration::from_secs(8);
 
 impl Pane {
     pub fn new(start: gio::File, notify: impl Fn(&str) + 'static) -> Rc<Self> {
@@ -291,6 +300,7 @@ impl Pane {
                 elapsed: None,
                 error: None,
                 free: None,
+                net: None,
             }),
             // Versteckte Dateien wie zuletzt gewählt (1.10)
             show_hidden: Cell::new(crate::settings::get().hidden),
@@ -307,6 +317,7 @@ impl Pane {
             on_open_tab: RefCell::new(None),
             cells: RefCell::new(HashMap::new()),
             on_context: RefCell::new(None),
+            on_offline: RefCell::new(None),
             compare: RefCell::new(None),
             compare_col: RefCell::new(None),
             only_diff: Cell::new(false),
@@ -916,6 +927,7 @@ impl Pane {
             st.elapsed = None;
             st.error = None;
             st.free = None;
+            st.net = None;
             st.needle.clear();
             st.needle_raw.clear();
             let cancel = Cancel::default();
@@ -926,6 +938,118 @@ impl Pane {
         self.index.borrow_mut().clear();
         self.filter.changed(gtk::FilterChange::LessStrict);
         self.emit_changed();
+        // Netzort (Phase 3): erst prüfen, ob der Server antwortet, dann bei Bedarf einbinden, dann lesen
+        if let Some(target) = dm_core::net::target_of(&location.uri()) {
+            self.connect_then_list(location, generation, cancel, target);
+            return;
+        }
+        self.list(location, generation, cancel);
+    }
+
+    /// Netzort: Probe (Hintergrund, Zeitlimit), Einbinden mit Passwortabfrage (gvfs), dann Lesen.
+    fn connect_then_list(self: &Rc<Self>, location: gio::File, generation: u64, cancel: Cancel, target: dm_core::net::Target) {
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let t = target.clone();
+            let probed = gio::spawn_blocking(move || dm_core::net::probe(&t)).await;
+            let Some(pane) = weak.upgrade() else { return };
+            if pane.state.borrow().generation != generation {
+                return;
+            }
+            let latency = match probed {
+                Ok(Ok(d)) => d,
+                Ok(Err(e)) => {
+                    pane.net_failed(&target, &e.describe());
+                    return;
+                }
+                Err(_) => {
+                    pane.net_failed(&target, "nicht erreichbar");
+                    return;
+                }
+            };
+            pane.state.borrow_mut().net = Some((format!("{} · {} ms", target.scheme, latency.as_millis().max(1)), true));
+            pane.emit_changed();
+            // Schon eingebunden? Sonst einbinden (fragt bei Bedarf nach Benutzer und Passwort)
+            // Aus dem Verzeichnis der Einbindungen (schon im Speicher, fragt kein Netz)
+            let mounted = gio::VolumeMonitor::get()
+                .mounts()
+                .iter()
+                .any(|m| { let r = m.root(); location.equal(&r) || location.has_prefix(&r) });
+            if !mounted {
+                let parent = pane.root.root().and_downcast::<gtk::Window>();
+                let op = gtk::MountOperation::new(parent.as_ref());
+                let result = location.mount_enclosing_volume_future(gio::MountMountFlags::NONE, Some(&op)).await;
+                let Some(pane) = weak.upgrade() else { return };
+                if pane.state.borrow().generation != generation {
+                    return;
+                }
+                if let Err(e) = result {
+                    // Schon eingebunden (z. B. gleichzeitig von anderswo) ist kein Fehler
+                    if !e.matches(gio::IOErrorEnum::AlreadyMounted) {
+                        let text = if e.matches(gio::IOErrorEnum::FailedHandled) || e.matches(gio::IOErrorEnum::Cancelled) {
+                            "Verbinden abgebrochen".to_string()
+                        } else {
+                            format!("Verbinden mit „{}“ ging nicht: {}", target.host, e.message())
+                        };
+                        pane.fail(&text, false);
+                        return;
+                    }
+                }
+            }
+            let Some(pane) = weak.upgrade() else { return };
+            if pane.state.borrow().generation != generation {
+                return;
+            }
+            pane.list(location.clone(), generation, cancel);
+            // Antwortet der Server beim Lesen nicht mehr, nicht ewig „lädt …“ ohne Hinweis
+            let weak = Rc::downgrade(&pane);
+            glib::timeout_add_local_once(NET_STALL, move || {
+                let Some(p) = weak.upgrade() else { return };
+                let st = p.state.borrow();
+                if st.generation == generation && st.loading && p.store.n_items() == 0 {
+                    drop(st);
+                    let text = format!("„{}“ antwortet nicht (seit {})", target.host, dm_core::net::seconds(NET_STALL));
+                    let cb = p.on_offline.borrow().clone();
+                    if let Some(cb) = cb {
+                        cb(&text);
+                    }
+                }
+            });
+        });
+    }
+
+    fn net_failed(self: &Rc<Self>, target: &dm_core::net::Target, why: &str) {
+        self.state.borrow_mut().net = Some((target.scheme.clone(), false));
+        self.fail(&format!("„{}“ {why}", target.host), true);
+    }
+
+    /// Laden gescheitert: Zustand, Statuszeile, Hinweis (bei Netzorten mit „Erneut versuchen“).
+    fn fail(self: &Rc<Self>, text: &str, retry: bool) {
+        {
+            let mut st = self.state.borrow_mut();
+            st.loading = false;
+            st.error = Some(text.to_string());
+        }
+        let cb = self.on_offline.borrow().clone();
+        match cb {
+            Some(cb) if retry => cb(text),
+            _ => (self.notify)(text),
+        }
+        self.emit_changed();
+    }
+
+    /// Netzort nicht erreichbar: das Fenster zeigt den Hinweis mit „Erneut versuchen“.
+    pub fn connect_offline(&self, f: impl Fn(&str) + 'static) {
+        self.on_offline.replace(Some(Rc::new(f)));
+    }
+
+    /// „smb · 4 ms“ bzw. (Schema, false) für nicht erreichbar; `None` bei lokalen Orten.
+    pub fn net_status(&self) -> Option<(String, bool)> {
+        self.state.borrow().net.clone()
+    }
+
+    /// Ordner lesen (Hintergrund) und überwachen.
+    fn list(self: &Rc<Self>, location: gio::File, generation: u64, cancel: Cancel) {
         // Überwachung vor dem Lesen starten, damit keine Änderung dazwischen verloren geht
         self.watch(&location, generation);
 
@@ -969,13 +1093,9 @@ impl Pane {
                     }
                     Event::Failed(msg) => {
                         let text = format!("Kann {} nicht öffnen: {msg}", loc.parse_name());
-                        {
-                            let mut st = pane.state.borrow_mut();
-                            st.loading = false;
-                            st.error = Some(text.clone());
-                        }
-                        (pane.notify)(&text);
-                        pane.emit_changed();
+                        // Netzort: mit „Erneut versuchen“ (Verbindung kann abgerissen sein)
+                        let net = dm_core::net::target_of(&loc.uri()).is_some();
+                        pane.fail(&text, net);
                     }
                 }
             }

@@ -492,3 +492,8 @@ row.dm-prop > box.header > box.title > label.subtitle { font-size: 1em; opacity:
 .dm-cmp.differs, .dm-cmp-pill.differs { background-color: alpha(@red_3, 0.2); color: mix(@red_4, currentColor, 0.6); }
 /* Kachel: Abzeichen oben rechts auf dem Symbol, etwas kleiner */
 .dm-icons .dm-cmp { font-size: 0.75em; padding: 0 6px; font-weight: 700; }
+
+/* Netzort in der Kopfzeile des Bereichs (Phase 3, Entwurf „smb · 4 ms“) */
+.dm-net-state { font-size: 0.85em; color: alpha(currentColor, 0.68); padding: 0 6px; }
+.dm-net-check { font-size: 0.9em; padding: 0 2px; }
+button.dm-kind { padding: 2px 12px; min-height: 24px; font-size: 0.9em; }

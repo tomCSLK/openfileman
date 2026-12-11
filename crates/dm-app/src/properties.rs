@@ -100,7 +100,7 @@ fn build(ctx: &Ctx, infos: Vec<(gio::File, gio::FileInfo)>, changed: Rc<dyn Fn()
     let parent = first.parent().unwrap_or_else(|| first.clone());
     general.add(&prop("Ort", &place_of(&parent)));
     if single {
-        if info.is_symlink() {
+        if info.has_attribute("standard::is-symlink") && info.is_symlink() {
             let target = info.symlink_target().map(|p| p.display().to_string()).unwrap_or_default();
             general.add(&prop("Verknüpfung auf", &target));
         }
@@ -154,8 +154,8 @@ fn entry_like(info: &gio::FileInfo) -> dm_core::Entry {
     dm_core::Entry::new(
         info.name().into_os_string(),
         dm_core::Kind::File,
-        info.is_symlink(),
-        info.size().max(0) as u64,
+        info.has_attribute("standard::is-symlink") && info.is_symlink(),
+        info.attribute_uint64("standard::size"),
         0,
         false,
         info.content_type().map(|c| c.to_string()),
@@ -200,7 +200,7 @@ fn count_sizes(infos: &[(gio::File, gio::FileInfo)], size_row: &adw::ActionRow, 
     let top_dirs =
         if single_dir { 0 } else { infos.iter().filter(|(_, i)| i.file_type() == gio::FileType::Directory).count() as u64 };
     if !infos.iter().any(|(_, i)| i.file_type() == gio::FileType::Directory) {
-        let bytes: u64 = infos.iter().map(|(_, i)| i.size().max(0) as u64).sum();
+        let bytes: u64 = infos.iter().map(|(_, i)| i.attribute_uint64("standard::size")).sum();
         size_row.set_subtitle(&size_text(bytes));
         return;
     }

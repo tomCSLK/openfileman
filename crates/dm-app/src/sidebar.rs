@@ -114,6 +114,8 @@ pub struct Data {
     usage: Option<f64>,
     tip: Option<String>,
     connected: bool,
+    /// Netz (Phase 3): Ergebnis der letzten Probe; `None` = noch nicht geprüft
+    reachable: Option<bool>,
 }
 
 mod node_imp {
@@ -254,10 +256,18 @@ pub struct Sidebar {
     show_hidden: Cell<bool>,
     on_navigate: RefCell<Option<NavigateFn>>,
     on_open_tab: RefCell<Option<NavigateFn>>,
+    /// „Mit Server verbinden …“ (setzt das Fenster)
+    on_connect: RefCell<Option<Rc<dyn Fn()>>>,
+    bookmarks_monitor: RefCell<Option<gio::FileMonitor>>,
     volumes: gio::VolumeMonitor,
     trash_monitor: RefCell<Option<gio::FileMonitor>>,
     bookmarks: RefCell<Vec<(String, Option<String>)>>,
+    /// Netzorte der Seitenleiste, für die regelmäßige Probe
+    net_nodes: RefCell<Vec<SideNode>>,
 }
+
+/// Wie oft die Netzorte der Seitenleiste geprüft werden.
+const NET_PROBE_EVERY: u32 = 60;
 
 /// Position der ersten Zeile, die beim Neuaufbau von Laufwerken und Netz ersetzt wird
 /// (Kacheln, Persönlicher Ordner, Zuletzt verwendet, Papierkorb, „Laufwerke“).
@@ -330,9 +340,12 @@ impl Sidebar {
                 show_hidden: Cell::new(crate::settings::get().hidden),
                 on_navigate: RefCell::new(None),
                 on_open_tab: RefCell::new(None),
+                on_connect: RefCell::new(None),
+                bookmarks_monitor: RefCell::new(None),
                 volumes: gio::VolumeMonitor::get(),
                 trash_monitor: RefCell::new(None),
                 bookmarks: RefCell::new(Vec::new()),
+                net_nodes: RefCell::new(Vec::new()),
             }
         });
 
@@ -353,6 +366,18 @@ impl Sidebar {
         }
         this.load_bookmarks();
         this.rebuild_mounts();
+        // Netzorte regelmäßig prüfen (Statuspunkt), im Hintergrund
+        let w = Rc::downgrade(&this);
+        glib::timeout_add_seconds_local(NET_PROBE_EVERY, move || match w.upgrade() {
+            Some(s) => {
+                // nur im aktiven Fenster: kein ständiges Anklopfen beim NAS, wenn niemand hinsieht
+                if s.root.root().and_downcast::<gtk::Window>().is_some_and(|w| w.is_active()) {
+                    s.probe_net();
+                }
+                glib::ControlFlow::Continue
+            }
+            None => glib::ControlFlow::Break,
+        });
 
         // Papierkorb: Anzahl jetzt und bei Änderungen
         this.update_trash_count();
@@ -380,6 +405,15 @@ impl Sidebar {
     }
 
     /// Mittelklick auf einen Ort: in neuem Tab öffnen.
+    pub fn connect_connect(&self, f: impl Fn() + 'static) {
+        *self.on_connect.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Gespeicherte Netzverbindungen (Netz-Lesezeichen) für „Mit Server verbinden …“.
+    pub fn saved_connections(&self) -> Vec<(String, Option<String>)> {
+        self.bookmarks.borrow().clone()
+    }
+
     pub fn connect_open_tab(&self, f: impl Fn(gio::File) + 'static) {
         *self.on_open_tab.borrow_mut() = Some(Rc::new(f));
     }
@@ -769,8 +803,7 @@ impl Sidebar {
                 b.add_css_class("dm-connect");
                 b.append(&self.painter.image(PLUS, Some(("#1c71d8", "#78aeed")), 16));
                 b.append(&gtk::Label::new(Some(&d.label)));
-                b.set_tooltip_text(Some("Kommt mit Phase 3 (SMB, SFTP)"));
-                b.set_sensitive(false);
+                b.set_tooltip_text(Some("SMB-Freigabe, SFTP-, WebDAV- oder FTP-Server öffnen"));
                 b.upcast()
             }
             Kind::Drive => {
@@ -815,17 +848,30 @@ impl Sidebar {
                 b.append(&name_label(&d.label));
                 let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
                 dot.add_css_class("dm-dot");
-                if d.connected {
-                    dot.add_css_class("ok");
-                } else {
-                    b.add_css_class("dm-offline");
-                }
                 dot.set_valign(gtk::Align::Center);
                 b.append(&dot);
                 let l = gtk::Label::new(Some(&d.extra));
                 l.add_css_class("dm-count");
                 b.append(&l);
-                b.set_tooltip_text(d.tip.as_deref());
+                // Punkt: grün = antwortet (Probe) bzw. eingebunden, grau und blass = offline
+                let apply = {
+                    let (b, dot, l) = (b.downgrade(), dot.downgrade(), l.downgrade());
+                    move |d: &Data| {
+                        let (Some(b), Some(dot), Some(l)) = (b.upgrade(), dot.upgrade(), l.upgrade()) else { return };
+                        let ok = d.reachable.unwrap_or(d.connected);
+                        if ok {
+                            dot.add_css_class("ok");
+                            b.remove_css_class("dm-offline");
+                        } else {
+                            dot.remove_css_class("ok");
+                            b.add_css_class("dm-offline");
+                        }
+                        l.set_text(&d.extra);
+                        b.set_tooltip_text(d.tip.as_deref());
+                    }
+                };
+                apply(&d);
+                node.imp().updater.replace(Some(Box::new(apply)));
                 b.upcast()
             }
             Kind::Place | Kind::Folder => {
@@ -853,13 +899,19 @@ impl Sidebar {
         let w = Rc::downgrade(self);
         self.view.connect_activate(move |_, pos| {
             let Some(s) = w.upgrade() else { return };
-            let file = s
-                .tree
-                .item(pos)
-                .and_downcast::<gtk::TreeListRow>()
-                .and_then(|r| r.item())
-                .and_downcast::<SideNode>()
-                .and_then(|n| n.data().file.clone());
+            let Some(node) =
+                s.tree.item(pos).and_downcast::<gtk::TreeListRow>().and_then(|r| r.item()).and_downcast::<SideNode>()
+            else {
+                return;
+            };
+            if node.data().kind == Kind::Connect {
+                let cb = s.on_connect.borrow().clone();
+                if let Some(cb) = cb {
+                    cb();
+                }
+                return;
+            }
+            let file = node.data().file.clone();
             if let Some(f) = file {
                 s.navigate(f);
             }
@@ -922,19 +974,30 @@ impl Sidebar {
     fn load_bookmarks(self: &Rc<Self>) {
         let w = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let file = gio::File::for_path(glib::user_config_dir().join("gtk-3.0").join("bookmarks"));
-            let Ok((bytes, _)) = file.load_contents_future().await else { return };
+            let file = gio::File::for_path(crate::connect::bookmarks_path());
+            // Änderungen (auch von Nautilus oder „Mit Server verbinden …“) sofort übernehmen
+            if let Some(s) = w.upgrade()
+                && s.bookmarks_monitor.borrow().is_none()
+                && let Ok(m) = file.monitor_file(gio::FileMonitorFlags::WATCH_MOVES, None::<&gio::Cancellable>)
+            {
+                let w2 = w.clone();
+                m.connect_changed(move |_, _, _, ev| {
+                    if matches!(ev, gio::FileMonitorEvent::ChangesDoneHint | gio::FileMonitorEvent::Created | gio::FileMonitorEvent::Deleted | gio::FileMonitorEvent::MovedIn | gio::FileMonitorEvent::Renamed)
+                        && let Some(s) = w2.upgrade()
+                    {
+                        s.load_bookmarks();
+                    }
+                });
+                s.bookmarks_monitor.replace(Some(m));
+            }
+            let text = match file.load_contents_future().await {
+                Ok((bytes, _)) => String::from_utf8_lossy(&bytes).into_owned(),
+                Err(_) => String::new(),
+            };
             let Some(s) = w.upgrade() else { return };
-            let text = String::from_utf8_lossy(&bytes);
-            let marks = text
-                .lines()
-                .filter_map(|l| {
-                    let mut it = l.splitn(2, ' ');
-                    let uri = it.next()?.trim().to_string();
-                    let label = it.next().map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
-                    let scheme = uri.split(':').next().unwrap_or("");
-                    NET_SCHEMES.contains(&scheme).then_some((uri, label))
-                })
+            let marks = dm_core::net::parse_bookmarks(&text)
+                .into_iter()
+                .filter(|(uri, _)| NET_SCHEMES.contains(&uri.split(':').next().unwrap_or("")))
                 .collect();
             *s.bookmarks.borrow_mut() = marks;
             s.rebuild_mounts();
@@ -952,8 +1015,16 @@ impl Sidebar {
             let r = m.root();
             let scheme = r.uri_scheme().map(|s| s.to_string()).unwrap_or_default();
             if NET_SCHEMES.contains(&scheme.as_str()) {
+                // gemerkter Name, wenn es für diesen Ort ein Lesezeichen gibt
+                let label = self
+                    .bookmarks
+                    .borrow()
+                    .iter()
+                    .find(|(u, _)| gio::File::for_uri(u).equal(&r))
+                    .and_then(|(_, l)| l.clone())
+                    .unwrap_or_else(|| m.name().to_string());
                 net_roots.push(r.clone());
-                net.push(net_node(&m.name(), &scheme, true, r));
+                net.push(net_node(&label, &scheme, true, r));
             } else {
                 items.push(self.drive_node(&m.name(), r));
             }
@@ -976,6 +1047,7 @@ impl Sidebar {
         if net.is_empty() {
             items.push(node(Kind::Empty, "Keine Netzlaufwerke", "", None));
         }
+        self.net_nodes.replace(net.clone());
         items.extend(net);
         items.push(node(Kind::Connect, "Mit Server verbinden …", "", None));
         let n = self.roots.n_items().saturating_sub(DYNAMIC_START);
@@ -984,6 +1056,41 @@ impl Sidebar {
             *self.reveal.borrow_mut() = Some(loc);
         }
         self.continue_reveal();
+        self.probe_net();
+    }
+
+    /// Jeden Netzort antesten (Hintergrund, Zeitlimit) und Punkt, Beschriftung und Hinweis setzen.
+    fn probe_net(&self) {
+        for n in self.net_nodes.borrow().iter() {
+            let Some(file) = n.data().file.clone() else { continue };
+            let Some(target) = dm_core::net::target_of(&file.uri()) else { continue };
+            let weak = n.downgrade();
+            glib::spawn_future_local(async move {
+                let t = target.clone();
+                let Ok(result) = gio::spawn_blocking(move || dm_core::net::probe(&t)).await else { return };
+                let Some(n) = weak.upgrade() else { return };
+                n.update(|d| {
+                    let scheme = target.scheme.to_uppercase();
+                    match &result {
+                        Ok(lat) => {
+                            d.reachable = Some(true);
+                            d.extra = scheme;
+                            let ms = lat.as_millis().max(1);
+                            d.tip = Some(if d.connected {
+                                format!("verbunden · {ms} ms")
+                            } else {
+                                format!("erreichbar ({ms} ms), Klick verbindet")
+                            });
+                        }
+                        Err(e) => {
+                            d.reachable = Some(false);
+                            d.extra = "offline".into();
+                            d.tip = Some(format!("„{}“ {}", target.host, e.describe()));
+                        }
+                    }
+                });
+            });
+        }
     }
 
     fn drive_node(self: &Rc<Self>, name: &str, root: gio::File) -> SideNode {
@@ -1028,7 +1135,7 @@ fn net_node(name: &str, scheme: &str, connected: bool, target: gio::File) -> Sid
         expandable: connected,
         extra: scheme.to_uppercase(),
         connected,
-        tip: Some(if connected { "verbunden".into() } else { "nicht verbunden (Verbinden kommt mit Phase 3)".into() }),
+        tip: Some(if connected { "verbunden".into() } else { "nicht verbunden, Klick verbindet".into() }),
         ..Default::default()
     })
 }

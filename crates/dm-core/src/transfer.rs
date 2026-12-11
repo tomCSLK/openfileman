@@ -44,7 +44,7 @@ fn cancelled() -> glib::Error {
 fn stat(f: &gio::File) -> Option<Stat> {
     let info = f.query_info(ATTRS, gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, None::<&gio::Cancellable>).ok()?;
     Some(Stat {
-        size: info.size().max(0) as u64,
+        size: info.attribute_uint64("standard::size"),
         mtime: info.modification_date_time().map(|d| d.to_unix()).unwrap_or(0),
         dir: info.file_type() == gio::FileType::Directory,
     })

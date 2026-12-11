@@ -4,6 +4,7 @@
 //! Aufruf: `dateimanager [ORDNER|URI …]` – je Angabe ein Fenster, ohne Angabe der Home-Ordner.
 
 mod compare;
+mod connect;
 mod contextmenu;
 mod dnd;
 mod fileops;

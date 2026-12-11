@@ -362,7 +362,7 @@ impl Preview {
                 if let Some(t) = info.creation_date_time() {
                     f.created = format::modified(t.to_unix());
                 }
-                if info.is_symlink() {
+                if info.has_attribute("standard::is-symlink") && info.is_symlink() {
                     f.target = info.symlink_target().map(|p| p.display().to_string()).unwrap_or_default();
                 }
                 if info.has_attribute("unix::mode") {

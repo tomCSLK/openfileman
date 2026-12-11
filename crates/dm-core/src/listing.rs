@@ -162,8 +162,8 @@ fn gio_entry(info: &gio::FileInfo) -> Entry {
     let e = Entry::new(
         info.name().into_os_string(),
         kind,
-        info.is_symlink(),
-        u64::try_from(info.size()).unwrap_or(0),
+        info.has_attribute("standard::is-symlink") && info.is_symlink(),
+        info.attribute_uint64("standard::size"),
         mtime,
         false,
         ct,

@@ -412,6 +412,37 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
 3. **Netz und Server:** SMB und SFTP über gvfs, „Mit Server verbinden …“, gespeicherte Verbindungen, Lesezeichen,
    Laufwerke einbinden und auswerfen, Statuspunkte in der Seitenleiste, schnelles Scheitern bei offline (Zeitlimits,
    nie im Oberflächen-Thread, Hinweis mit „Erneut versuchen“ wie im Entwurf).
+   Schritte (Freigabe „go für Phase 3“ am 2026-12-11; je Schritt umsetzen, dann abstimmen):
+   - 3.1 **Verbinden und schnelles Scheitern:** Netzorte öffnen (Probe, Einbinden mit Anmeldung, Lesen),
+     Hinweis „nicht erreichbar – nach 0,8 s abgebrochen“ mit „Erneut versuchen“, Statuspunkte in der
+     Seitenleiste, „smb · 4 ms“ im Bereichskopf, „Mit Server verbinden …“ mit gespeicherten Verbindungen.
+     **Umgesetzt 2026-12-11, Test durch den Nutzer offen** (Kern `net.rs`, `connect.rs`, `pane.rs`,
+     `sidebar.rs`). Vor jedem Öffnen eines Netzorts (smb, sftp, ftp, dav, afp, nfs) prüft ein Hintergrund-Faden,
+     ob der Server antwortet: Namensauflösung höchstens 1,5 s, TCP-Verbindung zum Dienst-Port höchstens 0,8 s
+     (IPv4 zuerst). Erst danach wird gvfs gefragt; ist der Ort noch nicht eingebunden, bindet der Bereich ihn
+     ein (Benutzer/Passwort fragt der GTK-Dialog, Merken im Schlüsselbund). Scheitert die Probe, kommt sofort
+     der Hinweis mit Grund („nicht erreichbar – nach 0,8 s abgebrochen“, „nicht gefunden (Name unbekannt)“,
+     „erreichbar, aber der Dienst antwortet nicht“) und „Erneut versuchen“; liest ein eingebundener Ort nach
+     8 s noch nichts, kommt „antwortet nicht“ (ebenfalls mit „Erneut versuchen“). Kopf des Bereichs in der
+     geteilten Ansicht: Punkt und „smb · 4 ms“ bzw. „offline“. Seitenleiste: jeder Netzort (eingebunden oder
+     Lesezeichen) wird beim Start, bei Änderungen und jede Minute angetestet (nur solange das Fenster aktiv
+     ist), grüner Punkt mit Art bzw. grauer Punkt mit „offline“, Hinweis mit Antwortzeit; eingebundene Orte
+     tragen den Namen ihres Lesezeichens. Wurzel einer Freigabe heißt „fotos auf nas“ (Pfadleiste, Tab).
+     „Mit Server verbinden …“ (Seitenleiste und Hauptmenü): Adresse mit Knöpfen SMB/SFTP/WebDAV/FTP, Probe
+     schon beim Tippen („antwortet (3 ms)“ bzw. Grund), Prüfung der Adresse, „In der Seitenleiste merken“ mit
+     Namen (Lesezeichen in `~/.config/gtk-3.0/bookmarks`, wie Nautilus; die Seitenleiste folgt Änderungen
+     der Datei sofort), Liste „Gespeichert“ (Klick setzt die Adresse, Papierkorb entfernt das Lesezeichen).
+     Nebenbei: GIO-Warnungen bei Orten ohne `is-symlink` oder `size` (z. B. „Zuletzt verwendet“, WebDAV)
+     behoben. Geprüft mit Dokumentations-Adressen (RFC 5737) und lokalen Testservern auf 127.0.0.1 (WebDAV mit
+     und ohne Passwort), nicht mit NAS oder Server. Prüfhilfen `DM_LESEZEICHEN=DATEI` (statt der echten
+     Lesezeichen), `DM_ADRESSE`, `DM_ANTWORT=connect`, Aktion `connect-server`; 6 Unit-Tests im Kern.
+     Abweichungen und Ergänzungen: Den Dialog „Mit Server verbinden“ zeigt der Entwurf nicht (Aufbau nach
+     GNOME-Art); „smb · 4 ms“ erscheint wie im Entwurf nur im Kopf der geteilten Ansicht, in der einfachen
+     Ansicht nur über den Punkt in der Seitenleiste; die Passwortabfrage ist der GTK-Standarddialog (bei
+     manchen Servern ohne Bereichsnamen steht dort „für »«“; eigener Dialog wäre ein Vorschlag).
+   - 3.2 **Laufwerke einbinden und auswerfen:** nicht eingebundene Datenträger zeigen und per Klick einbinden,
+     Auswerfen/Trennen (Knopf und Kontextmenü der Seitenleiste), Lesezeichen umbenennen und entfernen dort.
+   - 3.3 **Netzwerk durchsuchen** (Rechner und Freigaben im LAN über `smb://` bzw. `network:///`), wenn gewünscht.
 4. **Suche** nach Entwurf „Sofortsuche“: Index über die ganze Platte (erster Lauf parallel, danach Änderungen über
    fanotify bzw. inotify), Bereich, Kurzsyntax, Filter-Chips, Spalte zum Eingrenzen, markierte Fundstelle;
    Inhaltssuche später.

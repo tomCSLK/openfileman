@@ -19,6 +19,9 @@ pub struct Panel {
     up: gtk::Button,
     pub pathbar: Rc<PathBar>,
     badge: gtk::Label,
+    /// Netzort: Punkt und „smb · 4 ms“ (Entwurf), sonst leer
+    net: gtk::Box,
+    net_label: gtk::Label,
     pub pane: Rc<Pane>,
     /// Ort, den die Pfadleiste gerade zeigt
     shown: RefCell<Option<gio::File>>,
@@ -38,6 +41,16 @@ impl Panel {
         head.add_css_class("dm-panel-head");
         head.append(&up);
         head.append(&pathbar.root);
+        let net = gtk::Box::new(gtk::Orientation::Horizontal, 5);
+        net.add_css_class("dm-net-state");
+        let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        dot.add_css_class("dm-dot");
+        dot.set_valign(gtk::Align::Center);
+        let net_label = gtk::Label::new(None);
+        net.append(&dot);
+        net.append(&net_label);
+        net.set_visible(false);
+        head.append(&net);
         head.append(&badge);
         head.set_visible(false);
 
@@ -67,13 +80,27 @@ impl Panel {
             }
         });
 
-        let this = Rc::new(Self { root, head, up, pathbar, badge, pane, shown: RefCell::new(None) });
+        let this = Rc::new(Self { root, head, up, pathbar, badge, net, net_label, pane, shown: RefCell::new(None) });
         this.sync();
         this
     }
 
     /// Pfadleiste und „Hoch“ an den Ort des Bereichs angleichen (nur wenn er sich geändert hat).
     pub fn sync(&self) {
+        match self.pane.net_status() {
+            Some((text, ok)) => {
+                self.net_label.set_text(if ok { &text } else { "offline" });
+                if let Some(dot) = self.net.first_child() {
+                    if ok {
+                        dot.add_css_class("ok");
+                    } else {
+                        dot.remove_css_class("ok");
+                    }
+                }
+                self.net.set_visible(true);
+            }
+            None => self.net.set_visible(false),
+        }
         let loc = self.pane.location();
         if self.shown.borrow().as_ref().is_some_and(|l| l.equal(&loc)) {
             return;

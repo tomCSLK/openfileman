@@ -6,6 +6,7 @@ pub mod category;
 pub mod compare;
 pub mod entry;
 pub mod listing;
+pub mod net;
 pub mod ops;
 pub mod rename;
 pub mod sort;

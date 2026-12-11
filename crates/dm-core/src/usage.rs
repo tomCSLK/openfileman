@@ -36,7 +36,7 @@ pub fn count(files: &[gio::File], cancel: &AtomicBool, mut report: impl FnMut(&U
         };
         if info.file_type() != gio::FileType::Directory {
             u.files += 1;
-            u.bytes += info.size().max(0) as u64;
+            u.bytes += info.attribute_uint64("standard::size");
             continue;
         }
         if !top {

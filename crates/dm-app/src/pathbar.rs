@@ -241,10 +241,7 @@ fn segments(file: &gio::File) -> (&'static str, Vec<(String, gio::File)>) {
         }
         let label = match &parent {
             None if local => "Rechner".to_string(),
-            None => glib::Uri::parse(&f.uri(), glib::UriFlags::NONE)
-                .ok()
-                .and_then(|u| u.host().map(|h| h.to_string()))
-                .unwrap_or_else(|| f.uri().to_string()),
+            None => net_root_label(&f),
             Some(_) => f.basename().map(|b| b.to_string_lossy().into_owned()).unwrap_or_default(),
         };
         chain.push((label, f));
@@ -252,6 +249,15 @@ fn segments(file: &gio::File) -> (&'static str, Vec<(String, gio::File)>) {
     }
     chain.reverse();
     (icon, chain)
+}
+
+/// Wurzel eines Netzorts: „fotos auf nas“ (Freigabe, wie Nautilus), sonst der Rechner.
+pub fn net_root_label(f: &gio::File) -> String {
+    let Ok(u) = glib::Uri::parse(&f.uri(), glib::UriFlags::NONE) else { return f.uri().to_string() };
+    let Some(host) = u.host().map(|h| h.to_string()).filter(|h| !h.is_empty()) else { return f.uri().to_string() };
+    let path = u.path();
+    let share = glib::Uri::unescape_string(path.trim_matches('/'), None::<&str>).map(|s| s.to_string()).unwrap_or_default();
+    if share.is_empty() { host } else { format!("{share} auf {host}") }
 }
 
 /// Besondere Orte ohne Pfad: Beschriftung und Symbol.

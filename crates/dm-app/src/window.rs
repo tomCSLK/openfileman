@@ -115,6 +115,7 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     menu.append(Some("Neues Fenster"), Some("win.new-window"));
     menu.append(Some("Versteckte Dateien anzeigen"), Some("win.hidden"));
     menu.append(Some("Ordner vergleichen"), Some("win.compare"));
+    menu.append(Some("Mit Server verbinden …"), Some("win.connect-server"));
     let about = gio::Menu::new();
     about.append(Some("Tastenkürzel"), Some("win.shortcuts"));
     about.append(Some("Über Dateimanager"), Some("win.about"));
@@ -340,6 +341,12 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
         }
     });
     let w = Rc::downgrade(&win);
+    sidebar.connect_connect(move || {
+        if let Some(w) = w.upgrade() {
+            gio::prelude::ActionGroupExt::activate_action(&w.window, "connect-server", None);
+        }
+    });
+    let w = Rc::downgrade(&win);
     sidebar.connect_open_tab(move |target| {
         if let Some(w) = w.upgrade() {
             w.add_tab(target, w.active.get() + 1, false);
@@ -452,6 +459,18 @@ impl Win {
                 w.update_file_actions();
                 crate::contextmenu::popup(&w.ops, &p, widget, x, y, on_item);
             }
+        });
+        // Netzort nicht erreichbar (Phase 3): Hinweis wie im Entwurf, mit „Erneut versuchen“
+        let (t, p) = (self.toasts.clone(), Rc::downgrade(&pane));
+        pane.connect_offline(move |text| {
+            let toast = adw::Toast::builder().title(text).button_label("Erneut versuchen").timeout(10).build();
+            let p = p.clone();
+            toast.connect_button_clicked(move |_| {
+                if let Some(p) = p.upgrade() {
+                    p.reload();
+                }
+            });
+            t.add_toast(toast);
         });
         let w = Rc::downgrade(self);
         pane.connect_open_tab(move |f| {
@@ -823,7 +842,7 @@ fn folder_name(f: &gio::File) -> String {
     f.basename()
         .map(|b| b.to_string_lossy().into_owned())
         .filter(|b| b != "/")
-        .unwrap_or_else(|| if f.has_uri_scheme("file") { "Rechner".into() } else { f.uri().to_string() })
+        .unwrap_or_else(|| if f.has_uri_scheme("file") { "Rechner".into() } else { crate::pathbar::net_root_label(f) })
 }
 
 fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
@@ -1165,6 +1184,16 @@ fn add_actions(win: &Rc<Win>) {
         });
     });
     window.add_action(&action);
+    // Mit Server verbinden (Phase 3): öffnet die Adresse im aktiven Bereich
+    add("connect-server", |w| {
+        let weak = Rc::downgrade(&w.pane());
+        crate::connect::dialog(&w.window, w.sidebar.saved_connections(), move |file| {
+            if let Some(p) = weak.upgrade() {
+                p.navigate(file);
+                p.focus_list();
+            }
+        });
+    });
     // Öffnen aus dem Menü: ein Eintrag wie Doppelklick, mehrere Ordner in neuen Tabs
     for (name, tabs_only) in [("open", false), ("open-tab", true)] {
         let action = gio::SimpleAction::new(name, None);

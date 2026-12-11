@@ -1,6 +1,6 @@
 # CLAUDE.md – Dateimanager (Arbeitstitel)
 
-Sprache: Deutsch. Stand: 2026-12-11 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); Phase 1 umgesetzt, Test durch den Nutzer offen; **Phase 2 umgesetzt** (Dateioperationen, Schritte in `PLAN.md`), 2.1 (Neu, Umbenennen, Papierkorb, Löschen, Rückgängig), 2.2 (Zwischenablage, Kopieren, Verschieben, Übertragungen mit Konfliktfrage), 2.3 (Ziehen und Ablegen), 2.4 (Kontextmenü, Öffnen mit, Terminal, Komprimieren), 2.5 (Mehrere umbenennen, Eigenschaften und Rechte) und 2.6 (Ordnervergleich) umgesetzt, damit Phase 2 vollständig; Test durch den Nutzer offen; **Phase 3** (Netz und Server) begonnen: 3.1 (Verbinden, schnelles Scheitern, Statuspunkte, „Mit Server verbinden …“) umgesetzt, Test durch den Nutzer offen; Repo privat).
+Sprache: Deutsch. Stand: 2026-12-11 (**Entwurf**, noch nicht abgenommen; Toolkit GTK4 festgelegt; UI-Entwurf abgenommen und verbindlich (`PLAN.md` Abschnitt 5); Phase 1 umgesetzt, Test durch den Nutzer offen; **Phase 2 umgesetzt** (Dateioperationen, Schritte in `PLAN.md`), 2.1 (Neu, Umbenennen, Papierkorb, Löschen, Rückgängig), 2.2 (Zwischenablage, Kopieren, Verschieben, Übertragungen mit Konfliktfrage), 2.3 (Ziehen und Ablegen), 2.4 (Kontextmenü, Öffnen mit, Terminal, Komprimieren), 2.5 (Mehrere umbenennen, Eigenschaften und Rechte) und 2.6 (Ordnervergleich) umgesetzt, damit Phase 2 vollständig; Test durch den Nutzer offen; **Phase 3** (Netz und Server) begonnen: 3.1 (Verbinden, schnelles Scheitern, Statuspunkte, „Mit Server verbinden …“) und 3.2 (Einbinden, Auswerfen, Trennen, Kontextmenü der Seitenleiste) umgesetzt, Test durch den Nutzer offen; Repo privat).
 
 ## Ziel
 
@@ -41,6 +41,7 @@ DM_SCHNAPPSCHUSS=/pfad/bild.png [DM_SCHNAPPSCHUSS_MS=3000] [DM_MARKIEREN=name] \
   # DM_RECHTE="g0,o1,x1" stellt im Eigenschaften-Dialog Rechte um (u/g/o Stufe 0–2, x Ausführbar)
   # DM_RECHTS=ORDNER: Ort des rechten Bereichs beim Teilen; Aktion compare (Strg+F3) vergleicht,
   # DM_NUR_UNTERSCHIEDE=1 hakt „Nur Unterschiede zeigen“ an; compare-copy kopiert die Unterschiede
+  # DM_SEITENMENUE="Name" bzw. "Name>Eintrag": Kontextmenü einer Zeile der Seitenleiste öffnen bzw. wählen
   # DM_LESEZEICHEN=DATEI: Netz-Lesezeichen aus/in diese Datei; Aktion connect-server, DM_ADRESSE=URI füllt die
   # Adresse, DM_ANTWORT=connect verbindet
   # Aktionen u. a.: copy, cut, paste, copy-to-other, move-to-other, transfers (Karte öffnen), split, undo

@@ -497,3 +497,6 @@ row.dm-prop > box.header > box.title > label.subtitle { font-size: 1em; opacity:
 .dm-net-state { font-size: 0.85em; color: alpha(currentColor, 0.68); padding: 0 6px; }
 .dm-net-check { font-size: 0.9em; padding: 0 2px; }
 button.dm-kind { padding: 2px 12px; min-height: 24px; font-size: 0.9em; }
+/* Auswerfen/Trennen in der Seitenleiste (3.2) */
+button.dm-eject { min-width: 22px; min-height: 22px; padding: 0; margin: -4px -4px -4px 0; opacity: 0.7; }
+button.dm-eject:hover { opacity: 1; }

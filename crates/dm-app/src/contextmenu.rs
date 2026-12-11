@@ -13,7 +13,7 @@ use gtk::{gdk, gio, glib};
 use crate::pane::Pane;
 
 /// Eine Zeile: Symbol, Text, Kürzel rechts.
-fn item(icon: &str, label: &str, key: &str) -> gtk::Button {
+pub(crate) fn item(icon: &str, label: &str, key: &str) -> gtk::Button {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     b.append(&gtk::Image::from_icon_name(icon));
     b.append(&gtk::Label::builder().label(label).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build());
@@ -29,7 +29,7 @@ fn item(icon: &str, label: &str, key: &str) -> gtk::Button {
 }
 
 /// Das Menü schließen, in dem `w` steckt.
-fn close_menu(w: &impl IsA<gtk::Widget>) {
+pub(crate) fn close_menu(w: &impl IsA<gtk::Widget>) {
     if let Some(p) = w.ancestor(gtk::Popover::static_type()).and_downcast::<gtk::Popover>() {
         p.popdown();
     }
@@ -42,7 +42,7 @@ fn action_item(icon: &str, label: &str, key: &str, action: &str) -> gtk::Button 
     b
 }
 
-fn separator() -> gtk::Separator {
+pub(crate) fn separator() -> gtk::Separator {
     let s = gtk::Separator::new(gtk::Orientation::Horizontal);
     s.add_css_class("dm-menu-sep");
     s
@@ -151,7 +151,7 @@ pub fn popup(ctx: &crate::fileops::Ctx, pane: &Rc<Pane>, anchor: &gtk::Widget, x
 }
 
 /// Ein Popover mit `child` an `rect` von `parent` öffnen; nach dem Schließen wird es abgehängt.
-fn open_at(parent: &gtk::Widget, rect: &gdk::Rectangle, child: &gtk::Box) -> gtk::Popover {
+pub(crate) fn open_at(parent: &gtk::Widget, rect: &gdk::Rectangle, child: &gtk::Box) -> gtk::Popover {
     let popover = gtk::Popover::new();
     popover.add_css_class("dm-context");
     popover.set_has_arrow(false);

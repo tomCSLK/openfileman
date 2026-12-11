@@ -341,6 +341,23 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
         }
     });
     let w = Rc::downgrade(&win);
+    sidebar.connect_notify(move |text| {
+        if let Some(w) = w.upgrade() {
+            w.ops.toast(text);
+        }
+    });
+    // Ort wird ausgehängt (oder ist weg): Bereiche dort in den persönlichen Ordner
+    let w = Rc::downgrade(&win);
+    sidebar.connect_leave(move |root| {
+        let Some(w) = w.upgrade() else { return };
+        for p in w.all_panes() {
+            let loc = p.location();
+            if loc.equal(root) || loc.has_prefix(root) {
+                p.navigate(gio::File::for_path(glib::home_dir()));
+            }
+        }
+    });
+    let w = Rc::downgrade(&win);
     sidebar.connect_connect(move || {
         if let Some(w) = w.upgrade() {
             gio::prelude::ActionGroupExt::activate_action(&w.window, "connect-server", None);

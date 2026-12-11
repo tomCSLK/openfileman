@@ -442,6 +442,22 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      manchen Servern ohne Bereichsnamen steht dort „für »«“; eigener Dialog wäre ein Vorschlag).
    - 3.2 **Laufwerke einbinden und auswerfen:** nicht eingebundene Datenträger zeigen und per Klick einbinden,
      Auswerfen/Trennen (Knopf und Kontextmenü der Seitenleiste), Lesezeichen umbenennen und entfernen dort.
+     **Umgesetzt 2026-12-11, Test durch den Nutzer offen** (`sidebar.rs`). Nicht eingebundene Datenträger
+     stehen blass unter „Laufwerke“ („nicht eingebunden“), nicht verbundene Online-Konten (z. B. Google aus
+     den GNOME-Online-Konten) blass unter „Netzwerk“; Klick oder Enter bindet ein (Anmeldung über GTK) und
+     öffnet. Eingebundene Orte, die sich aushängen lassen, haben rechts ⏏: „Auswerfen“ bei
+     Wechseldatenträgern (danach „kann jetzt entfernt werden“), sonst „Aushängen“, bei Netzorten „Trennen“;
+     „wird noch benutzt“ als eigene Meldung. Bereiche, die in dem Ort stehen, wechseln vorher in den
+     persönlichen Ordner, ebenso wenn ein Ort von außen ausgehängt oder ein Stick gezogen wird.
+     Kontextmenü der Seitenleiste (Rechtsklick, Menü-Taste, Umschalt+F10), Aufbau wie das Kontextmenü der
+     Liste: Öffnen, In neuem Tab öffnen (bzw. Einbinden/Verbinden), Auswerfen/Aushängen/Trennen, bei
+     Netz-Lesezeichen „Umbenennen …“ und „Aus der Seitenleiste entfernen“, bei eingebundenen Netzorten ohne
+     Lesezeichen „In der Seitenleiste merken“ (alles in der Lesezeichen-Datei wie bei Nautilus).
+     Geprüft mit einem lokalen WebDAV-Testserver auf 127.0.0.1 (Menü, Umbenennen, Merken, Trennen aus einem
+     geöffneten Ordner, Entfernen) und mit Test-Lesezeichen; USB-Datenträger und das Einbinden des
+     Google-Kontos nicht geprüft (kein Stick angesteckt; das Konto ist echt). Prüfhilfe
+     `DM_SEITENMENUE="Name"` bzw. `"Name>Eintrag"` (Menü einer Zeile öffnen bzw. Eintrag wählen), mit
+     `DM_EINGABE` für den neuen Namen. Nicht im Entwurf: Knopf ⏏ und Kontextmenü der Seitenleiste.
    - 3.3 **Netzwerk durchsuchen** (Rechner und Freigaben im LAN über `smb://` bzw. `network:///`), wenn gewünscht.
 4. **Suche** nach Entwurf „Sofortsuche“: Index über die ganze Platte (erster Lauf parallel, danach Änderungen über
    fanotify bzw. inotify), Bereich, Kurzsyntax, Filter-Chips, Spalte zum Eingrenzen, markierte Fundstelle;

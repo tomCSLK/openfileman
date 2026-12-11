@@ -550,6 +550,10 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Überwachungen, 284 MB Speicher. Bekannt: Änderungen tiefer im persönlichen Ordner (jenseits der 8 000) und
      außerhalb davon kommen erst beim regelmäßigen Einlesen; Netzlaufwerke werden nicht überwacht.
      Damit ist Phase 4 umgesetzt (Inhaltssuche bleibt für später).
+   - **Testpaket 0.1.0-1** (2026-12-11, auf Wunsch des Nutzers zum Test auf einem zweiten Laptop mit Zorin OS):
+     `cargo deb -p dm-app`, enthält `/usr/bin/dateimanager`, den Menüeintrag (ohne `MimeType`, ersetzt Nautilus
+     also nicht) und die Lizenzen; Abhängigkeiten automatisch (GTK 4, libadwaita ≥ 1.5, glibc ≥ 2.39),
+     empfohlen gvfs-backends und gvfs-fuse. Symbol vorerst das des Systems (`system-file-manager`).
 5. **Vorschau:** Leertaste wie Quick Look (Bilder, Text/Code, Markdown, PDF, Archive), Vorschaubilder nach
    freedesktop-Standard (auch in der Symbolansicht und im Vorschaubereich).
 6. **Einbindung und Paket:** als Standard-Dateimanager eintragen (`inode/directory`), D-Bus

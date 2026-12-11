@@ -25,6 +25,8 @@ mit COSMIC) ist nur eine Überlegung, keine Festlegung und kein Vorhaben (Nutzer
 cargo build --release -p dm-app          # Programm: target/release/dateimanager [ORDNER|URI …] (je Angabe ein Tab)
 cargo test --workspace                   # Tests (Kern)
 cargo clippy --workspace --all-targets   # ohne Warnungen halten
+cargo deb -p dm-app                      # Testpaket target/debian/dateimanager_<version>-1_amd64.deb (nur Programm und
+                                         # Menüeintrag packaging/linux/…desktop, nicht als Standard eingetragen)
 DM_ZEIT=1 target/release/dateimanager …  # Lade- und Live-Zeiten zusätzlich im Terminal
 DM_SCHNAPPSCHUSS=/pfad/bild.png [DM_SCHNAPPSCHUSS_MS=3000] [DM_MARKIEREN=name] \
   [ADW_DEBUG_COLOR_SCHEME=prefer-dark] target/release/dateimanager ORDNER   # Fenster als PNG, zum Abgleich mit dem Entwurf

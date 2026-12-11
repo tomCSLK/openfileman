@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>openfileman – Netz: Anmelden, gefundene Server, Netz absuchen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px; box-sizing: border-box; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; font-size: 13px; color: {{c.fg}}; background: {{c.win}}; color-scheme: {{c.scheme}}; overflow: hidden; position: relative">
+
+<header style="display: flex; align-items: center; gap: 6px; padding: 7px 10px; background: {{c.head}}; border-bottom: 1px solid {{c.border}}">
+<sc-for list="{{nav}}" as="b" hint-placeholder-count="4">
+<button aria-label="{{b.label}}" title="{{b.label}}" style="width: 34px; height: 34px; border: 0; border-radius: 6px; background: transparent; color: {{b.color}}; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{b.d}}"></path></svg>
+</button>
+</sc-for>
+<div style="flex: 1 1 380px; min-width: 0; display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 10px; border-radius: 8px; background: {{c.btn}}">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="{{c.dim}}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"></path></svg>
+<span style="padding: 4px 6px; color: {{c.dim}}">NAS</span>
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="{{c.dim}}" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+<span style="padding: 4px 6px; font-weight: 600">Fotos</span>
+</div>
+<label style="flex: 0 1 290px; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 8px; background: {{c.btn}}; color: {{c.dim}}; box-sizing: border-box">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"></path></svg>
+<input type="search" aria-label="Suchen" placeholder="In „Fotos“ suchen (Strg+F)" style="border: 0; background: transparent; outline: none; font: inherit; color: {{c.fg}}; width: 100%">
+</label>
+<button aria-label="Hauptmenü" style="width: 34px; height: 34px; border: 0; border-radius: 6px; background: transparent; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+</button>
+</header>
+
+<div style="flex: 1; min-height: 0; display: flex">
+<nav aria-label="Seitenleiste" style="flex: 0 0 256px; box-sizing: border-box; background: {{c.side}}; border-right: 1px solid {{c.border}}; padding: 12px 6px 12px 10px; display: flex; flex-direction: column; gap: 14px; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 1px">
+<sc-for list="{{places}}" as="p" hint-placeholder-count="3">
+<button style="display: flex; align-items: center; gap: 10px; height: 27px; padding: 0 8px 0 22px; border: 0; border-radius: 6px; background: transparent; color: {{p.c.fg}}; font: inherit; text-align: left">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{p.d}}"></path></svg>{{p.name}}
+</button>
+</sc-for>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 1px">
+<div style="font-size: 11px; font-weight: 600; color: {{c.dim}}; padding: 0 6px 3px">Netzwerk</div>
+<sc-for list="{{saved}}" as="n" hint-placeholder-count="3">
+<button style="display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px 0 4px; border: 0; border-radius: 6px; background: {{n.bg}}; color: {{n.color}}; font: inherit; font-weight: {{n.weight}}; text-align: left">
+<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="{{n.c.dim}}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; visibility: {{n.vis}}"><path d="M9 6l6 6-6 6"></path></svg>
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"></path></svg>
+<span style="flex: 1; margin-left: 4px">{{n.name}}</span>
+<span style="display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 400; color: {{n.c.dim}}"><span style="width: 7px; height: 7px; border-radius: 4px; background: {{n.dot}}"></span>{{n.state}}</span>
+</button>
+</sc-for>
+
+<div style="display: flex; align-items: center; gap: 6px; padding: 10px 6px 3px">
+<span style="flex: 1; font-size: 11px; font-weight: 600; color: {{c.dim}}">Im Netz gefunden</span>
+<span style="font-size: 11px; color: {{c.dim}}">{{foundCount}}</span>
+</div>
+<sc-for list="{{found}}" as="f" hint-placeholder-count="5">
+<div style="display: flex; align-items: center; border-radius: 6px; background: {{f.bg}}">
+<button aria-expanded="{{f.expanded}}" style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 {{f.indent}}; border: 0; background: transparent; color: {{f.c.fg}}; font: inherit; text-align: left">
+<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="{{f.c.dim}}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; transform: rotate({{f.rot}}); visibility: {{f.vis}}"><path d="M9 6l6 6-6 6"></path></svg>
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{f.iconColor}}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{f.d}}"></path></svg>
+<span style="flex: 1; min-width: 0; margin-left: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.name}}</span>
+<span style="font-size: 11px; color: {{f.c.dim}}">{{f.kind}}</span>
+</button>
+<sc-if value="{{f.hover}}">
+<button aria-label="In der Seitenleiste merken" title="In der Seitenleiste merken" style="width: 24px; height: 24px; margin-right: 4px; border: 0; border-radius: 5px; background: {{f.c.btn}}; color: {{f.c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+</button>
+</sc-if>
+</div>
+</sc-for>
+
+<sc-if value="{{scanning}}">
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 6px 22px">
+<div style="display: flex; align-items: center; gap: 8px; color: {{c.fg}}">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{c.accentFg}}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12l6-6M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5"></path></svg>
+<span style="flex: 1">Netz wird abgesucht …</span>
+<button style="border: 0; background: transparent; color: {{c.accentFg}}; font: inherit; padding: 2px 4px">Abbrechen</button>
+</div>
+<span style="display: block; height: 4px; border-radius: 2px; background: {{c.track}}"><span style="display: block; height: 4px; border-radius: 2px; width: 38%; background: {{c.accent}}"></span></span>
+<span style="font-size: 11px; color: {{c.dim}}">97 von 254 Adressen · noch etwa 2 s</span>
+</div>
+</sc-if>
+<sc-if value="{{idle}}">
+<button style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 8px 0 22px; border: 0; border-radius: 6px; background: transparent; color: {{c.accentFg}}; font: inherit; text-align: left">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12l6-6M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5"></path></svg>Netz absuchen
+</button>
+</sc-if>
+<button style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 8px 0 22px; border: 0; border-radius: 6px; background: transparent; color: {{c.accentFg}}; font: inherit; text-align: left">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Mit Server verbinden …
+</button>
+</div>
+<div style="flex: 1"></div>
+<button style="display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: {{c.fg}}; font: inherit; text-align: left">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"></path></svg>Einstellungen
+</button>
+</nav>
+
+<main style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: {{c.view}}; color: {{c.dim}}">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>
+<span>Verbinde mit NAS …</span>
+</main>
+</div>
+
+<footer style="display: flex; align-items: center; gap: 16px; height: 30px; padding: 0 14px; background: {{c.head}}; border-top: 1px solid {{c.border}}; font-size: 12px; color: {{c.dim}}">
+<span>smb://nas/Fotos</span>
+<div style="flex: 1"></div>
+<span>Anmeldung nötig</span>
+</footer>
+
+<div style="position: absolute; inset: 0; background: {{c.scrim}}; display: flex; align-items: center; justify-content: center; padding-left: 256px">
+<div role="dialog" aria-modal="true" aria-labelledby="anmelden-titel" style="width: 440px; border-radius: 14px; background: {{c.dialog}}; box-shadow: 0 12px 40px rgba(0,0,0,0.28), 0 0 0 1px {{c.border}}; overflow: hidden">
+<div style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid {{c.border}}">
+<button style="height: 32px; padding: 0 14px; border: 0; border-radius: 6px; background: {{c.btn}}; color: {{c.fg}}; font: inherit; font-weight: 600">Abbrechen</button>
+<h2 id="anmelden-titel" style="flex: 1; margin: 0; text-align: center; font-size: 14px; font-weight: 700">Anmelden</h2>
+<button style="height: 32px; padding: 0 14px; border: 0; border-radius: 6px; background: {{c.accent}}; color: #ffffff; font: inherit; font-weight: 600">Verbinden</button>
+</div>
+<div style="padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; gap: 12px">
+<span style="width: 44px; height: 44px; border-radius: 12px; background: {{c.chip}}; color: {{c.accentFg}}; display: flex; align-items: center; justify-content: center; flex: none">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"></path></svg>
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 600">NAS</span>
+<span style="color: {{c.dim}}">Freigabe „Fotos“ · SMB · smb://nas/Fotos</span>
+</span>
+</div>
+
+<div role="radiogroup" aria-label="Anmeldeart" style="display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: {{c.btn}}">
+<button role="radio" aria-checked="true" style="flex: 1; height: 30px; border: 0; border-radius: 6px; background: {{c.view}}; color: {{c.fg}}; font: inherit; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.15)">Mit Benutzerkonto</button>
+<button role="radio" aria-checked="false" style="flex: 1; height: 30px; border: 0; border-radius: 6px; background: transparent; color: {{c.dim}}; font: inherit">Als Gast</button>
+</div>
+
+<div style="display: flex; flex-direction: column; border-radius: 10px; background: {{c.view}}; box-shadow: 0 0 0 1px {{c.border}}">
+<label style="display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-bottom: 1px solid {{c.border}}">
+<span style="font-size: 11px; color: {{c.dim}}">Benutzer</span>
+<input type="text" value="fotos" style="border: 0; background: transparent; outline: none; font: inherit; font-size: 14px; color: {{c.fg}}; padding: 0">
+</label>
+<label style="display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-bottom: 1px solid {{c.border}}">
+<span style="font-size: 11px; color: {{c.dim}}">Domäne (meist leer lassen)</span>
+<input type="text" placeholder="WORKGROUP" style="border: 0; background: transparent; outline: none; font: inherit; font-size: 14px; color: {{c.fg}}; padding: 0">
+</label>
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; box-shadow: {{pwRing}}; border-radius: 0 0 10px 10px">
+<label style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 11px; color: {{c.dim}}">Passwort</span>
+<input type="password" value="geheimgeheim" style="border: 0; background: transparent; outline: none; font: inherit; font-size: 14px; color: {{c.fg}}; padding: 0">
+</label>
+<button aria-label="Passwort zeigen" title="Passwort zeigen" style="width: 30px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: {{c.dim}}; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"></path></svg>
+</button>
+</div>
+</div>
+
+<sc-if value="{{error}}">
+<div role="alert" style="display: flex; gap: 10px; padding: 10px 12px; border-radius: 8px; background: {{c.errBg}}; color: {{c.errFg}}">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 1px"><path d="M12 8v5M12 16h.01M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg>
+<span style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">Benutzer oder Passwort falsch</span><span>Der Server hat die Anmeldung abgelehnt. Eingaben bleiben stehen, nur das Passwort ist markiert.</span></span>
+</div>
+</sc-if>
+
+<label style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: {{c.view}}; box-shadow: 0 0 0 1px {{c.border}}">
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span>Passwort merken</span><span style="font-size: 11px; color: {{c.dim}}">im Schlüsselbund von Zorin (GNOME)</span></span>
+<select style="font: inherit; color: {{c.fg}}; background: {{c.btn}}; border: 0; border-radius: 6px; height: 30px; padding: 0 8px">
+<option>Nicht merken</option>
+<option>Bis zum Abmelden</option>
+<option selected="selected">Dauerhaft</option>
+</select>
+</label>
+
+<span style="font-size: 11px; color: {{c.dim}}">Enter verbindet, Esc bricht ab. Antwortet der Server nicht, kommt die Meldung nach wenigen Sekunden statt nach einer Minute.</span>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"fehler":{"editor":"boolean","default":false},"suche":{"editor":"boolean","default":true},"accent":{"editor":"color","default":"#3584e4","options":["#3584e4","#2190a4","#3a944a","#9141ac"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dark = !!this.props.dark;
+    const error = !!(this.props.fehler ?? false);
+    const scanning = !!(this.props.suche ?? true);
+    let accent = this.props.accent ?? '#3584e4';
+    if (!/^#[0-9a-fA-F]{6}$/.test(accent)) accent = '#3584e4';
+    const mix = (a, b, t) => {
+      const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+      const x = p(a), y = p(b);
+      return '#' + x.map((v, i) => Math.round(v * (1 - t) + y[i] * t).toString(16).padStart(2, '0')).join('');
+    };
+    const base = dark
+      ? { win: '#242428', head: '#2c2c30', side: '#303035', view: '#1e1e21', dialog: '#2c2c30', fg: '#f2f2f4', dim: '#a9a9ae', border: '#3d3d43', btn: '#3a3a40', track: '#45454b', folder: '#4f8fdc', scheme: 'dark', scrim: 'rgba(0,0,0,0.45)', errBg: '#4a2326', errFg: '#ffb3b8' }
+      : { win: '#fafafb', head: '#f3f3f5', side: '#ebebed', view: '#ffffff', dialog: '#f6f6f8', fg: '#1f1f23', dim: '#5c5c62', border: '#dadade', btn: '#e3e3e6', track: '#d4d4d8', folder: '#5294e2', scheme: 'light', scrim: 'rgba(0,0,0,0.28)', errBg: '#fbe3e4', errFg: '#8f1b22' };
+    const c = Object.assign(base, {
+      accent,
+      accentFg: dark ? mix(accent, '#ffffff', 0.4) : mix(accent, '#000000', 0.22),
+      sel: mix(base.view, accent, dark ? 0.28 : 0.16),
+      chip: mix(base.view, accent, dark ? 0.22 : 0.12),
+    });
+    const nav = [
+      { label: 'Seitenleiste (F9)', d: 'M3 4h18v16H3zM9 4v16', color: c.fg },
+      { label: 'Zurück (Alt+Links)', d: 'M15 18l-6-6 6-6', color: c.fg },
+      { label: 'Vor (Alt+Rechts)', d: 'M9 6l6 6-6 6', color: c.dim },
+      { label: 'Übergeordneter Ordner (Alt+Hoch)', d: 'M12 19V5M5 12l7-7 7 7', color: c.fg },
+    ];
+    const places = [
+      { name: 'Persönlicher Ordner', d: 'M3 11l9-7 9 7M5 10v10h14V10' },
+      { name: 'Zuletzt verwendet', d: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2' },
+      { name: 'Papierkorb', d: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13' },
+    ];
+    const green = '#2ec27e';
+    const grey = dark ? '#77767b' : '#9a9996';
+    const saved = [
+      { name: 'NAS', state: 'SMB', dot: '#e5a50a', color: c.fg, vis: 'visible', bg: c.sel, weight: 600 },
+      { name: 'Server', state: 'SFTP', dot: green, color: c.fg, vis: 'visible', bg: 'transparent', weight: 400 },
+      { name: 'Raspberry Pi', state: 'offline', dot: grey, color: c.dim, vis: 'hidden', bg: 'transparent', weight: 400 },
+    ];
+    const serverD = 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01';
+    const pcD = 'M3 4h18v12H3zM8 20h8M12 16v4';
+    const shareD = 'M3 6h6l2 2h10v11H3z';
+    const f = (name, kind, opts = {}) => ({
+      name, kind,
+      d: opts.d || serverD,
+      iconColor: opts.share ? c.folder : c.dim,
+      indent: opts.share ? '22px' : '4px',
+      rot: opts.open ? '90deg' : '0deg',
+      vis: opts.share ? 'hidden' : 'visible',
+      expanded: opts.share ? 'false' : (opts.open ? 'true' : 'false'),
+      bg: opts.hover ? c.btn : 'transparent',
+      hover: !!opts.hover,
+    });
+    const found = [
+      f('medienserver', 'SMB', { open: true }),
+      f('Filme', '', { share: true, d: shareD }),
+      f('Musik', '', { share: true, d: shareD }),
+      f('WIN-PC', 'SMB', { d: pcD, hover: true }),
+      f('backup-host', 'SFTP'),
+    ];
+    const w = a => a.map(x => Object.assign({}, x, { c }));
+    return {
+      c, nav: w(nav), places: w(places), saved: w(saved), found: w(found),
+      foundCount: scanning ? '3 bisher' : '3',
+      scanning, idle: !scanning, error,
+      pwRing: error ? 'inset 0 0 0 2px ' + (dark ? '#ff7b84' : '#c01c28') : 'none',
+    };
+  }
+}
+</script>
+</body>
+</html>

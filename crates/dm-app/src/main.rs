@@ -12,6 +12,8 @@ mod format;
 mod icons;
 mod item;
 mod launch;
+mod login;
+mod netfind;
 mod pane;
 mod pathbar;
 mod preview;

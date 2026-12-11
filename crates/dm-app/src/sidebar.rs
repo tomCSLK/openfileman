@@ -28,6 +28,8 @@ const DRIVE: &str = "M3 13h18v6H3zM5 13l2-8h10l2 8M17 16h.01";
 const SERVER: &str = "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01";
 const PLUS: &str = "M12 5v14M5 12h14";
 const SETTINGS: &str = "M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4";
+const PC: &str = "M3 4h18v12H3zM8 20h8M12 16v4";
+const RADAR: &str = "M12 12l6-6M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5";
 
 /// URI-Schemata, die als Netzwerk gelten (alles andere Eingebundene steht unter „Laufwerke“).
 const NET_SCHEMES: [&str; 9] = ["smb", "sftp", "ssh", "ftp", "ftps", "dav", "davs", "afp", "nfs"];
@@ -95,6 +97,10 @@ pub enum Kind {
     Empty,
     Connect,
     Folder,
+    /// Im Netz gefundener Server (4b.3)
+    Found,
+    /// „Netz absuchen“ bzw. „Netz wird abgesucht …“ (4b.3)
+    Scan,
 }
 
 /// Was eine Zeile zeigt und wohin sie führt.
@@ -113,6 +119,7 @@ pub struct Data {
     /// Belegung eines Laufwerks 0…1
     usage: Option<f64>,
     tip: Option<String>,
+    /// Netz: eingebunden; bei „Netz absuchen“: Suche läuft
     connected: bool,
     /// Netz (Phase 3): Ergebnis der letzten Probe; `None` = noch nicht geprüft
     reachable: Option<bool>,
@@ -141,6 +148,9 @@ mod node_imp {
         pub monitor: RefCell<Option<gio::FileMonitor>>,
         /// Beobachtung „aufgeklappt?“ der gebundenen Zeile (für den Winkel), wird beim Lösen getrennt
         pub expand_handler: RefCell<Option<(glib::WeakRef<gtk::TreeListRow>, glib::SignalHandlerId)>>,
+        /// Gefundener Server (4b.3): Freigaben erst beim Aufklappen lesen (GTK fragt schon beim Anzeigen)
+        pub found_handler: RefCell<Option<(glib::WeakRef<gtk::TreeListRow>, glib::SignalHandlerId)>>,
+        pub requested: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -273,12 +283,19 @@ pub struct Sidebar {
     on_leave: RefCell<Option<FileFn>>,
     /// Prüfhilfe DM_SEITENMENUE nur einmal
     test_menu_done: Cell<bool>,
+    /// Prüfhilfe DM_AUFKLAPPEN nur einmal
+    test_expand_done: Cell<bool>,
     bookmarks_monitor: RefCell<Option<gio::FileMonitor>>,
     volumes: gio::VolumeMonitor,
     trash_monitor: RefCell<Option<gio::FileMonitor>>,
     bookmarks: RefCell<Vec<(String, Option<String>)>>,
     /// Netzorte der Seitenleiste, für die regelmäßige Probe
     net_nodes: RefCell<Vec<SideNode>>,
+    /// Abschnitt „Im Netz gefunden“ (4b.3): Überschrift, Treffer, „Nichts gefunden“, „Netz absuchen“
+    found_caption: SideNode,
+    found_nodes: RefCell<Vec<SideNode>>,
+    found_empty: SideNode,
+    scan: SideNode,
 }
 
 /// Wie oft die Netzorte der Seitenleiste geprüft werden.
@@ -317,7 +334,10 @@ impl Sidebar {
                     return None;
                 }
                 let store = gio::ListStore::new::<SideNode>();
-                if let Some(s) = w.upgrade() {
+                if node.data().kind == Kind::Found {
+                    // Einbinden (ggf. mit Anmeldung) erst, wenn wirklich aufgeklappt wird (siehe `factory`)
+                    node.imp().requested.set(false);
+                } else if let Some(s) = w.upgrade() {
                     s.load_children(node, &store);
                 }
                 Some(store.upcast())
@@ -359,11 +379,16 @@ impl Sidebar {
                 on_notify: RefCell::new(None),
                 on_leave: RefCell::new(None),
                 test_menu_done: Cell::new(false),
+                test_expand_done: Cell::new(false),
                 bookmarks_monitor: RefCell::new(None),
                 volumes: gio::VolumeMonitor::get(),
                 trash_monitor: RefCell::new(None),
                 bookmarks: RefCell::new(Vec::new()),
                 net_nodes: RefCell::new(Vec::new()),
+                found_caption: node(Kind::Caption, "Im Netz gefunden", "", None),
+                found_nodes: RefCell::new(Vec::new()),
+                found_empty: node(Kind::Empty, "Nichts gefunden", "", None),
+                scan: node(Kind::Scan, "Netz absuchen", RADAR, None),
             }
         });
 
@@ -393,6 +418,16 @@ impl Sidebar {
         }
         this.load_bookmarks();
         this.rebuild_mounts();
+        // Server im Netz (4b.3): eine Suche für alle Fenster, beim ersten Fenster einmal von selbst
+        let w = Rc::downgrade(&this);
+        crate::netfind::subscribe(move || match w.upgrade() {
+            Some(s) => {
+                s.update_found();
+                true
+            }
+            None => false,
+        });
+        crate::netfind::start_once();
         // Netzorte regelmäßig prüfen (Statuspunkt), im Hintergrund
         let w = Rc::downgrade(&this);
         glib::timeout_add_seconds_local(NET_PROBE_EVERY, move || match w.upgrade() {
@@ -458,6 +493,10 @@ impl Sidebar {
             }
             return;
         }
+        if d.kind == Kind::Scan {
+            crate::netfind::start();
+            return;
+        }
         if let Some(v) = d.volume.filter(|v| v.get_mount().is_none()) {
             self.mount_volume(v, false);
             return;
@@ -470,11 +509,10 @@ impl Sidebar {
     /// Datenträger oder Konto einbinden (im Hintergrund, Anmeldung über GTK), danach öffnen.
     fn mount_volume(self: &Rc<Self>, v: gio::Volume, new_tab: bool) {
         let w = Rc::downgrade(self);
-        let parent = self.root.root().and_downcast::<gtk::Window>();
+        let parent = self.root.root().map(|r| r.upcast::<gtk::Widget>());
         glib::spawn_future_local(async move {
-            let op = gtk::MountOperation::new(parent.as_ref());
             let name = v.name().to_string();
-            let r = v.mount_future(gio::MountMountFlags::NONE, Some(&op)).await;
+            let r = crate::login::mount_volume(&v, parent).await;
             let Some(s) = w.upgrade() else { return };
             match r {
                 Ok(()) => {
@@ -482,7 +520,7 @@ impl Sidebar {
                         if new_tab { s.open_tab(root) } else { s.navigate(root) }
                     }
                 }
-                Err(e) if e.matches(gio::IOErrorEnum::FailedHandled) || e.matches(gio::IOErrorEnum::Cancelled) => {}
+                Err(e) if crate::login::quiet(&e) => {}
                 Err(e) => s.notify(&format!("„{name}“ ließ sich nicht einbinden: {}", e.message())),
             }
         });
@@ -612,6 +650,17 @@ impl Sidebar {
             add(&menu, &mut items, "media-eject-symbolic", label, Box::new(move || {
                 if let Some(s) = w2.upgrade() {
                     s.unmount(m.clone(), label2.clone());
+                }
+            }));
+        }
+        if d.kind == Kind::Found
+            && let Some(f) = d.file.clone()
+        {
+            menu.append(&separator());
+            let (w2, label) = (w.clone(), d.label.clone());
+            add(&menu, &mut items, "list-add-symbolic", "In der Seitenleiste merken", Box::new(move || {
+                if let Some(s) = w2.upgrade() {
+                    s.keep_found(&f, &label);
                 }
             }));
         }
@@ -808,12 +857,38 @@ impl Sidebar {
     fn load_children(self: &Rc<Self>, node: &SideNode, store: &gio::ListStore) {
         let Some(dir) = node.data().file.clone() else { return };
         node.imp().loaded.set(false);
-        let (tx, rx) = async_channel::bounded(1);
-        dm_core::tree::spawn_list_dirs(source_of(&dir), self.show_hidden.get(), tx);
+        let found = node.data().kind == Kind::Found;
+        let label = node.data().label.clone();
+        let show_hidden = self.show_hidden.get();
+        let parent = self.root.root().map(|r| r.upcast::<gtk::Widget>());
         let w = Rc::downgrade(self);
         let n = node.downgrade();
         let st = store.downgrade();
         glib::spawn_future_local(async move {
+            // Gefundener Server (4b.3): Freigaben zeigen; braucht der Server eine Anmeldung, kommt der Dialog
+            if found && !is_mounted(&dir) {
+                let header = crate::login::Header::of(&dir, Some(&label));
+                if let Err(e) = crate::login::mount_location(&dir, parent, header).await
+                    && !e.matches(gio::IOErrorEnum::AlreadyMounted)
+                {
+                    if !crate::login::quiet(&e)
+                        && let Some(s) = w.upgrade()
+                    {
+                        s.notify(&format!("„{label}“: {}", e.message()));
+                    }
+                    if let Some(node) = n.upgrade() {
+                        node.imp().loaded.set(true);
+                        // erneutes Aufklappen versucht es noch einmal
+                        node.imp().requested.set(false);
+                        if let Some(s) = w.upgrade() {
+                            s.collapse(&node);
+                        }
+                    }
+                    return;
+                }
+            }
+            let (tx, rx) = async_channel::bounded(1);
+            dm_core::tree::spawn_list_dirs(source_of(&dir), show_hidden, tx);
             let result = rx.recv().await;
             let (Some(s), Some(node), Some(store)) = (w.upgrade(), n.upgrade(), st.upgrade()) else { return };
             if let Ok(Ok(dirs)) = result {
@@ -988,19 +1063,39 @@ impl Sidebar {
             let node = row.item().and_downcast::<SideNode>().expect("SideNode");
             expander.set_list_row(Some(&row));
             let kind = node.data().kind;
-            let treeish = matches!(kind, Kind::Place | Kind::Drive | Kind::Net | Kind::Folder);
+            let treeish = matches!(kind, Kind::Place | Kind::Drive | Kind::Net | Kind::Folder | Kind::Found);
             // Eigener Winkel wie im Entwurf statt des Dreiecks aus dem Thema; der Expander rückt nur ein
             expander.set_hide_expander(true);
             expander.set_indent_for_icon(false);
             let navigable = treeish && (node.data().file.is_some() || node.data().volume.is_some());
             li.set_selectable(navigable);
             li.set_activatable(navigable);
-            li.set_focusable(navigable || kind == Kind::Tiles);
+            let button_like = matches!(kind, Kind::Connect | Kind::Scan);
+            li.set_activatable(navigable || button_like);
+            li.set_focusable(navigable || button_like || kind == Kind::Tiles);
             let child = s.row_widget(&node);
             if treeish && let Some(b) = child.downcast_ref::<gtk::Box>() {
                 b.prepend(&s.chevron(&row, &node));
             }
-            if navigable {
+            if kind == Kind::Found {
+                let (w2, n2) = (Rc::downgrade(&s), node.downgrade());
+                let load = move |r: &gtk::TreeListRow| {
+                    if let (true, Some(s), Some(n)) = (r.is_expanded(), w2.upgrade(), n2.upgrade())
+                        && !n.imp().requested.replace(true)
+                        && let Some(store) = r.children().and_downcast::<gio::ListStore>()
+                    {
+                        s.load_children(&n, &store);
+                    }
+                };
+                load(&row);
+                let id = row.connect_expanded_notify(load);
+                if let Some((old, old_id)) = node.imp().found_handler.replace(Some((row.downgrade(), id)))
+                    && let Some(old) = old.upgrade()
+                {
+                    old.disconnect(old_id);
+                }
+            }
+            if navigable || button_like {
                 let click = gtk::GestureClick::builder().button(1).build();
                 let w2 = Rc::downgrade(&s);
                 let n2 = node.downgrade();
@@ -1012,11 +1107,14 @@ impl Sidebar {
                     }
                 });
                 child.add_controller(click);
-                s.context_click(&child, &node);
+                if navigable {
+                    s.context_click(&child, &node);
+                }
             }
             if navigable && node.data().volume.is_none() && let Some(file) = node.data().file.clone() {
                 // Ablegen: in diesen Ort bzw. Ordner, auf den Papierkorb hineinwerfen (2.3)
-                if !file.has_uri_scheme("recent") {
+                // Server ohne Freigabe (gefunden) nimmt nichts auf
+                if !file.has_uri_scheme("recent") && kind != Kind::Found {
                     let w2 = Rc::downgrade(&s);
                     let n2 = node.downgrade();
                     crate::dnd::folder_target(&child, file.clone(), move || {
@@ -1037,10 +1135,12 @@ impl Sidebar {
             }
             if let Some(node) = li.item().and_downcast::<gtk::TreeListRow>().and_then(|r| r.item()).and_downcast::<SideNode>() {
                 node.imp().updater.replace(None);
-                if let Some((row, id)) = node.imp().expand_handler.take()
-                    && let Some(row) = row.upgrade()
-                {
-                    row.disconnect(id);
+                for slot in [&node.imp().expand_handler, &node.imp().found_handler] {
+                    if let Some((row, id)) = slot.take()
+                        && let Some(row) = row.upgrade()
+                    {
+                        row.disconnect(id);
+                    }
                 }
             }
         });
@@ -1192,6 +1292,55 @@ impl Sidebar {
                             b.add_css_class("dm-offline");
                         }
                         l.set_text(&d.extra);
+                        b.set_tooltip_text(d.tip.as_deref());
+                    }
+                };
+                apply(&d);
+                node.imp().updater.replace(Some(Box::new(apply)));
+                b.upcast()
+            }
+            Kind::Found => {
+                let b = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                b.add_css_class("dm-srow");
+                b.add_css_class("dm-found");
+                b.append(&self.painter.image(d.icon, Some(("#77767b", "#9a9996")), 16));
+                b.append(&name_label(&d.label));
+                let l = gtk::Label::new(Some(&d.extra));
+                l.add_css_class("dm-count");
+                b.append(&l);
+                let keep = gtk::Button::from_icon_name("list-add-symbolic");
+                keep.add_css_class("flat");
+                keep.add_css_class("dm-keep");
+                keep.set_valign(gtk::Align::Center);
+                keep.set_tooltip_text(Some("In der Seitenleiste merken"));
+                if let Some(f) = d.file.clone() {
+                    let (w, label) = (Rc::downgrade(self), d.label.clone());
+                    keep.connect_clicked(move |_| {
+                        if let Some(s) = w.upgrade() {
+                            s.keep_found(&f, &label);
+                        }
+                    });
+                }
+                b.append(&keep);
+                b.set_tooltip_text(d.tip.as_deref());
+                b.upcast()
+            }
+            Kind::Scan => {
+                let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                b.add_css_class("dm-srow");
+                b.add_css_class("dm-connect");
+                b.append(&self.painter.image(d.icon, Some(("#1c71d8", "#78aeed")), 16));
+                let l = gtk::Label::builder().xalign(0.0).hexpand(true).build();
+                b.append(&l);
+                let spinner = gtk::Spinner::new();
+                b.append(&spinner);
+                let apply = {
+                    let (b, l, spinner) = (b.downgrade(), l.downgrade(), spinner.downgrade());
+                    move |d: &Data| {
+                        let (Some(b), Some(l), Some(spinner)) = (b.upgrade(), l.upgrade(), spinner.upgrade()) else { return };
+                        l.set_text(&d.label);
+                        spinner.set_visible(d.connected);
+                        spinner.set_spinning(d.connected);
                         b.set_tooltip_text(d.tip.as_deref());
                     }
                 };
@@ -1408,9 +1557,20 @@ impl Sidebar {
         }
         self.net_nodes.replace(net.clone());
         items.extend(net);
-        items.push(node(Kind::Connect, "Mit Server verbinden …", "", None));
-        let n = self.roots.n_items().saturating_sub(DYNAMIC_START);
-        self.roots.splice(DYNAMIC_START, n, &items);
+        // Der Abschnitt „Im Netz gefunden“ bleibt stehen (samt Aufklappzustand), wenn es ihn schon gibt
+        let caption = (0..self.roots.n_items()).find(|&i| self.roots.item(i).is_some_and(|x| x == *self.found_caption.upcast_ref::<glib::Object>()));
+        match caption {
+            Some(end) => {
+                self.roots.splice(DYNAMIC_START, end - DYNAMIC_START, &items);
+                self.update_found();
+            }
+            None => {
+                items.extend(self.found_section());
+                items.push(node(Kind::Connect, "Mit Server verbinden …", "", None));
+                let n = self.roots.n_items().saturating_sub(DYNAMIC_START);
+                self.roots.splice(DYNAMIC_START, n, &items);
+            }
+        }
         if let Some(loc) = self.location.borrow().clone() {
             *self.reveal.borrow_mut() = Some(loc);
         }
@@ -1450,6 +1610,97 @@ impl Sidebar {
                 });
             });
         }
+    }
+
+    /// Abschnitt „Im Netz gefunden“: Überschrift, Treffer (ohne gemerkte Server), ggf.
+    /// „Nichts gefunden“, dann „Netz absuchen“. Vorhandene Zeilen bleiben (samt Aufklappzustand).
+    fn found_section(&self) -> Vec<SideNode> {
+        let running = crate::netfind::running();
+        // Gemerkte Server stehen schon oben; eingebundene nicht herausnehmen, sonst springt ein gerade
+        // aufgeklappter Server beim Einbinden weg
+        let known: Vec<String> = self
+            .bookmarks
+            .borrow()
+            .iter()
+            .filter_map(|(u, _)| dm_core::net::target_of(u).map(|t| t.host.to_lowercase()))
+            .collect();
+        let old = self.found_nodes.borrow().clone();
+        let nodes: Vec<SideNode> = crate::netfind::found()
+            .into_iter()
+            .filter(|f| !known.contains(&f.host.to_lowercase()))
+            .map(|f| {
+                let uri = f.uri();
+                old.iter()
+                    .find(|n| n.data().file.as_ref().is_some_and(|x| x.uri() == uri))
+                    .cloned()
+                    .unwrap_or_else(|| found_node(&f))
+            })
+            .collect();
+        self.found_nodes.replace(nodes.clone());
+        self.scan.update(|d| {
+            d.connected = running;
+            d.label = if running { "Netz wird abgesucht …".into() } else { "Netz absuchen".into() };
+            d.tip = Some("Server suchen, die sich im Netz melden (WS-Discovery wie bei Windows, mDNS)".into());
+        });
+        let mut items = vec![self.found_caption.clone()];
+        items.extend(nodes);
+        if crate::netfind::nothing() {
+            items.push(self.found_empty.clone());
+        }
+        items.push(self.scan.clone());
+        items
+    }
+
+    /// Neue Treffer bzw. Ende der Suche: nur den Abschnitt „Im Netz gefunden“ abgleichen.
+    fn update_found(&self) {
+        let wanted = self.found_section();
+        let pos = |n: &SideNode| (0..self.roots.n_items()).find(|&i| self.roots.item(i).is_some_and(|x| x == *n.upcast_ref::<glib::Object>()));
+        let (Some(start), Some(end)) = (pos(&self.found_caption), pos(&self.scan)) else { return };
+        // Weg, was nicht mehr dazugehört (von hinten), dann Neues an seiner Stelle einfügen
+        for i in (start..=end).rev() {
+            let keep = self.roots.item(i).and_downcast::<SideNode>().is_some_and(|n| wanted.contains(&n));
+            if !keep {
+                self.roots.remove(i);
+            }
+        }
+        for (k, n) in wanted.iter().enumerate() {
+            let i = start + k as u32;
+            if self.roots.item(i).and_downcast::<SideNode>().as_ref() != Some(n) {
+                self.roots.insert(i, n);
+            }
+        }
+        // Prüfhilfe DM_AUFKLAPPEN="Name": gefundenen Server einmal aufklappen
+        if let Some(want) = crate::fileops::test_env("DM_AUFKLAPPEN")
+            && !self.test_expand_done.get()
+            && let Some(row) = (0..self.tree.n_items()).filter_map(|i| self.tree.row(i)).find(|r| {
+                r.item().and_downcast::<SideNode>().is_some_and(|n| n.data().kind == Kind::Found && n.data().label == want)
+            })
+        {
+            self.test_expand_done.set(true);
+            row.set_expanded(true);
+        }
+    }
+
+    /// Zeile eines Knotens zuklappen (z. B. wenn das Einbinden scheiterte).
+    fn collapse(&self, node: &SideNode) {
+        if let Some(r) = (0..self.tree.n_items())
+            .filter_map(|i| self.tree.row(i))
+            .find(|r| r.item().and_downcast::<SideNode>().as_ref() == Some(node))
+        {
+            r.set_expanded(false);
+        }
+    }
+
+    /// Gefundenen Server als Netz-Lesezeichen merken; er steht dann oben bei den gemerkten.
+    fn keep_found(self: &Rc<Self>, file: &gio::File, label: &str) {
+        let (w, u, l) = (Rc::downgrade(self), file.uri().to_string(), label.to_string());
+        glib::spawn_future_local(async move {
+            if let Err(e) = crate::connect::change_bookmarks(move |t| dm_core::net::add_bookmark(t, &u, Some(&l))).await
+                && let Some(s) = w.upgrade()
+            {
+                s.notify(&e);
+            }
+        });
     }
 
     fn drive_node(self: &Rc<Self>, name: &str, root: gio::File) -> SideNode {
@@ -1496,6 +1747,28 @@ fn net_node(name: &str, scheme: &str, connected: bool, target: gio::File) -> Sid
         connected,
         tip: Some(if connected { "verbunden".into() } else { "nicht verbunden, Klick verbindet".into() }),
         ..Default::default()
+    })
+}
+
+fn found_node(f: &dm_core::discover::Found) -> SideNode {
+    // WS-Discovery meldet Rechner (meist Windows-PCs oder NAS), mDNS angekündigte Dienste
+    SideNode::new(Data {
+        kind: Kind::Found,
+        label: f.name.clone(),
+        icon: if f.scheme == "smb" { PC } else { SERVER },
+        file: Some(gio::File::for_uri(&f.uri())),
+        expandable: true,
+        extra: short_scheme(&f.scheme),
+        tip: Some(format!("{} · Klick öffnet, ▸ zeigt die Freigaben", f.uri())),
+        ..Default::default()
+    })
+}
+
+/// Ort liegt in einer bestehenden Einbindung (aus dem Speicher, fragt kein Netz).
+fn is_mounted(file: &gio::File) -> bool {
+    gio::VolumeMonitor::get().mounts().iter().any(|m| {
+        let r = m.root();
+        file.equal(&r) || file.has_prefix(&r)
     })
 }
 

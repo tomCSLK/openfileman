@@ -998,9 +998,10 @@ impl Pane {
                 .iter()
                 .any(|m| { let r = m.root(); location.equal(&r) || location.has_prefix(&r) });
             if !mounted {
-                let parent = pane.root.root().and_downcast::<gtk::Window>();
-                let op = gtk::MountOperation::new(parent.as_ref());
-                let result = location.mount_enclosing_volume_future(gio::MountMountFlags::NONE, Some(&op)).await;
+                let parent = pane.root.root().map(|r| r.upcast::<gtk::Widget>());
+                let header = crate::login::Header::of(&location, None);
+                drop(pane);
+                let result = crate::login::mount_location(&location, parent, header).await;
                 let Some(pane) = weak.upgrade() else { return };
                 if pane.state.borrow().generation != generation {
                     return;
@@ -1008,7 +1009,7 @@ impl Pane {
                 if let Err(e) = result {
                     // Schon eingebunden (z. B. gleichzeitig von anderswo) ist kein Fehler
                     if !e.matches(gio::IOErrorEnum::AlreadyMounted) {
-                        let text = if e.matches(gio::IOErrorEnum::FailedHandled) || e.matches(gio::IOErrorEnum::Cancelled) {
+                        let text = if crate::login::quiet(&e) {
                             "Verbinden abgebrochen".to_string()
                         } else {
                             format!("Verbinden mit „{}“ ging nicht: {}", target.host, e.message())

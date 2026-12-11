@@ -596,7 +596,39 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Inhalt bei anderer Zeit, anderem Inhalt bei gleicher Zeit, 150 MB). Neue Prüfhilfen: `DM_UMBENENNEN=
      "datum|QUELLE|FORM|STELLE"`, `DM_NACH_INHALT=1`.
    - 4b.3 **Netz:** eigener Passwort-Dialog für Server, gefundene Server in der Seitenleiste, Knopf
-     „Netz absuchen“. Dafür gibt es keinen Entwurf: vorher eine Skizze zur Abnahme.
+     „Netz absuchen“. Dafür gab es keinen Entwurf: Skizze auf der Entwurfs-Leinwand (Zeichenfläche „4b.3 Netz“),
+     abgenommen 2026-12-11 mit der Vorgabe, dass „Netz absuchen“ nur die bisherige Suche wiederholt (keine
+     Portprüfung im Subnetz). **Umgesetzt 2026-12-11, Test durch den Nutzer offen** (`login.rs`, `netfind.rs`,
+     `sidebar.rs`).
+     *Anmelden:* eigener Dialog statt des GTK-Standarddialogs für alle Einbindungen (Netzorte, gefundene Server,
+     Online-Konten und Datenträger). Kopf mit Name, Freigabe, Art und Adresse; die Felder richten sich nach dem,
+     was gvfs verlangt: Benutzer, Domäne (nur wenn verlangt, z. B. SMB), Passwort mit Auge, „Mit Benutzerkonto /
+     Als Gast“ nur wenn möglich, „Passwort merken“ (Nicht / Bis zum Abmelden / Dauerhaft, Vorgabe Dauerhaft,
+     Schlüsselbund) nur wenn möglich. Nach „Verbinden“ bleibt der Dialog mit „Verbinde …“ offen, bis das Einbinden
+     fertig ist; lehnt der Server ab, steht „Benutzer oder Passwort falsch“ im Dialog, Eingaben bleiben, das
+     Passwortfeld ist markiert (fragt gvfs nicht selbst neu, startet „Verbinden“ einen neuen Versuch). Abbrechen
+     und Esc sind still („Verbinden abgebrochen“). Rückfragen des Servers (z. B. unbekannter SSH-Schlüssel) kommen
+     als Rückfrage mit den Antworten des Servers. Technisch: `gio::MountOperation` mit eigenen Handlern; deren
+     Standard-Handler antwortet sonst sofort „nicht behandelt“.
+     *Im Netz gefunden:* eigener Abschnitt der Seitenleiste unter den gemerkten Servern, gleiche Suche wie im
+     Dialog „Mit Server verbinden …“ (WS-Discovery, mDNS), einmal beim Start im Hintergrund (für alle Fenster
+     gemeinsam), Treffer erscheinen sofort, „Nichts gefunden“ nach leerer Suche. Klick öffnet den Server, ▸ zeigt
+     die Freigaben (erst beim Aufklappen wird eingebunden, ggf. mit Anmeldung; scheitert es, Hinweis und die
+     Zeile klappt zu), „+“ beim Überfahren bzw. Kontextmenü „In der Seitenleiste merken“ legt ein Netz-Lesezeichen
+     an, der Server steht dann oben. Gemerkte Server erscheinen nicht doppelt; ein über „Im Netz gefunden“
+     eingebundener Server steht zusätzlich oben unter „Netzwerk“ (eingebunden), damit die aufgeklappte Zeile beim
+     Einbinden nicht wegspringt. *Netz absuchen:* letzte Zeile des Abschnitts, wiederholt die Suche; während der
+     Suche „Netz wird abgesucht …“ mit Kreisel (ohne Fortschrittsbalken und „Abbrechen“ der Skizze: die Suche
+     dauert nur rund 2 s, eine Portprüfung gibt es nicht).
+     Geprüft mit einem WebDAV-Testserver mit Passwort auf 127.0.0.1 (rclone): falsches Passwort → Meldung im
+     Dialog, dann richtiges → Dateiliste; falsch → Abbrechen → still; gefundenen Server (nachgebaut, zeigt auf den
+     Testserver) aufklappen → Anmeldung, Einbinden, Inhalt; Merken über das Kontextmenü (Test-Lesezeichendatei);
+     nur Anzeigen bindet nichts ein; echte Suche im Heimnetz (zwei SMB-Rechner wie in 3.3), hell und dunkel.
+     Beim Test nie gemerkt (kein Eintrag im echten Schlüsselbund). Nicht geprüft: SMB mit Domäne und „Als Gast“,
+     SFTP mit Schlüssel-Rückfrage (kein Testserver; Prüfung durch den Nutzer am NAS/Server). Neue Prüfhilfen:
+     `DM_ANMELDEN="benutzer|passwort[|domäne]"` (Versuche mit „;“, `gast`, `abbrechen`; `DM_ANMELDEN_MS`),
+     `DM_NETZFUND="name|art|rechner[|port];…"` (nachgebaute Treffer, `DM_NETZFUND_MS` hält die Suche offen),
+     `DM_AUFKLAPPEN="Name"` (gefundenen Server aufklappen).
    - 4b.4 **Inhaltssuche:** Text in Dateien finden (eigener Index). Vorher klären: welche Dateiarten (Text,
      Code, PDF, Office), Größe des Index, nur persönlicher Ordner oder mehr, Darstellung in der Sofortsuche.
    Nicht gewählt: Abschnitt „Lesezeichen“ in der Seitenleiste. Weiter offen: Abnahme des ergänzten

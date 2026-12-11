@@ -506,6 +506,24 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      aktuell“, Tasten Enter/Strg+Enter/Esc); Index beim Start aus dem Zwischenspeicher, danach im Hintergrund
      neu einlesen. Öffnen: Vorschlag Strg+Umschalt+F, Hauptmenü und Enter im Ordner-Suchfeld (der Entwurf
      zeigt den Einstieg nicht).
+     **Umgesetzt 2026-12-11** (`search.rs`, Freigabe „go für 4.2“): eigene Seite des Fensters (ohne
+     Seitenleiste, wie im Entwurf) mit Zurück, großem Suchfeld samt Hinweis, Bereich (Dieser Ordner /
+     Persönlicher Ordner / Ganzer Rechner; „+ Netzlaufwerke“ ausgegraut bis 4.3), Chips mit ×, „+ Filter“
+     (Typ, Größe, Geändert), Zählzeile „N Treffer in N ms · Index aktuell (vor N Min.) · 1,3 Mio. Dateien“,
+     Spalte „Eingrenzen“ (Typ, Ort, Geändert; je Gruppe ohne ihren eigenen Filter gezählt, damit man
+     umschalten kann; Klick setzt bzw. entfernt den Filter), Trefferliste Name mit gelb markierter
+     Fundstelle, Ordner (mit `~`, Kennzeichen USB), Größe, Geändert; Fußzeile mit Tasten. Enter öffnet
+     (Ordner im aktiven Bereich, Datei mit ihrem Programm), Strg+Enter öffnet den Ordner mit markiertem
+     Treffer, ↑↓/Bild↑↓ aus dem Suchfeld, Esc schließt. Einstieg: Strg+Umschalt+F, Hauptmenü „Überall
+     suchen …“, Enter im Ordner-Suchfeld (übernimmt den Text). Solange die Suche offen ist, sind die
+     Fensteraktionen (Entf, F2, Strg+X …) gesperrt, damit sie nicht unsichtbar auf den Ordner dahinter
+     wirken. Index: beim Programmstart aus `~/.cache/dateimanager/index.bin` (55 MB), älter als 15 Minuten
+     → im Hintergrund mit halber Kernzahl neu einlesen und speichern; während des Einlesens sucht die
+     Ansicht im alten Stand. Versteckte Dateien nach der Einstellung des aktiven Bereichs. Geprüft mit
+     Testbaum (hell, dunkel, Typ-Filter, Bereich „Dieser Ordner“ mit Ort, Strg+Enter) und auf dem echten
+     Index (1,3 Mio. Einträge, Suche 14 ms). Abweichungen vom Entwurf: Ort-Kennzeichen „NAS“ erst mit
+     4.3; die Spalte zeigt die 8 häufigsten Orte; die Ordnung der Treffer folgt der Güte (gleich, beginnt
+     mit, Wortanfang, irgendwo), nicht dem Beispiel im Entwurf.
    - 4.3 **Aktuell halten und Netzlaufwerke:** Änderungen nachziehen; inotify erlaubt hier nur 65 536
      überwachte Ordner, allein der persönliche Ordner hat rund 89 000 (fanotify für ganze Dateisysteme braucht
      root). Vorschlag: inotify für die häufig benutzten Orte, sonst regelmäßig neu einlesen (unter 2 s);

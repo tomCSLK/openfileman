@@ -1,0 +1,1064 @@
+//! Sofortsuche (Schritt 4.2) nach Entwurf „Sofortsuche“: eigene Ansicht im Fenster mit großem Suchfeld,
+//! Bereich, Filter-Chips, Spalte „Eingrenzen“, Treffern mit markierter Fundstelle und Ordner, Zeile
+//! „238 Treffer in 9 ms · Index aktuell (vor 2 Min.) · 1,2 Mio. Dateien“ und Tastenhinweisen.
+//!
+//! Der Index (Kern `index.rs`) gehört dem ganzen Programm: beim Start aus dem Zwischenspeicher geladen
+//! (`~/.cache/dateimanager/index.bin`), ist er älter als 15 Minuten, wird im Hintergrund neu eingelesen.
+
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
+
+use adw::prelude::*;
+use dm_core::index::{Index, Options, Periods, Results, Scope};
+use dm_core::query::{self, Query, TypeGroup};
+use gtk::{gio, glib};
+
+use crate::fileops::test_env;
+
+/// Ab diesem Alter wird der Index beim Start bzw. beim Öffnen der Suche neu eingelesen.
+const STALE: i64 = 15 * 60;
+/// So viele Treffer zeigt die Liste (gezählt werden alle).
+const LIMIT: usize = 1000;
+
+// ─── Index-Dienst ──────────────────────────────────────────────────────────────────────────────────
+
+#[derive(Default)]
+struct Service {
+    started: bool,
+    index: Option<Arc<Index>>,
+    /// Läuft gerade ein Einlesen? Dann die Zahl der bisher gelesenen Einträge.
+    scanning: Option<usize>,
+    listeners: Vec<Weak<dyn Fn()>>,
+}
+
+thread_local! {
+    static SERVICE: RefCell<Service> = RefCell::new(Service::default());
+}
+
+enum Msg {
+    Loaded(Arc<Index>),
+    Progress(usize),
+    Built(Arc<Index>),
+    Done,
+}
+
+fn cache_path() -> Option<PathBuf> {
+    // Prüfmodus: nie den echten Zwischenspeicher lesen oder schreiben
+    if std::env::var_os("DM_SCHNAPPSCHUSS").is_some() {
+        return None;
+    }
+    Some(glib::user_cache_dir().join("dateimanager").join("index.bin"))
+}
+
+fn roots() -> Vec<PathBuf> {
+    match test_env("DM_INDEX_WURZEL") {
+        Some(r) => r.split(':').map(PathBuf::from).collect(),
+        None => dm_core::index::local_roots(),
+    }
+}
+
+fn notify_listeners() {
+    let listeners: Vec<Rc<dyn Fn()>> =
+        SERVICE.with(|s| s.borrow().listeners.iter().filter_map(|w| w.upgrade()).collect());
+    for l in listeners {
+        l();
+    }
+    SERVICE.with(|s| s.borrow_mut().listeners.retain(|w| w.strong_count() > 0));
+}
+
+/// Index laden bzw. aufbauen (einmal je Programm); `refresh`: auch neu einlesen, wenn er veraltet ist.
+pub fn start(refresh: bool) {
+    let (started, scanning, stale) = SERVICE.with(|s| {
+        let s = s.borrow();
+        let stale = s.index.as_ref().is_none_or(|i| now() - i.built > STALE);
+        (s.started, s.scanning.is_some(), stale)
+    });
+    if started && (scanning || !refresh || !stale) {
+        return;
+    }
+    let first = !started;
+    SERVICE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.started = true;
+        s.scanning = Some(0);
+    });
+    let (tx, rx) = async_channel::unbounded::<Msg>();
+    std::thread::Builder::new()
+        .name("dm-index".into())
+        .spawn(move || {
+            let cache = cache_path();
+            if first
+                && let Some(c) = &cache
+                && let Some(i) = Index::load(c)
+            {
+                let fresh = now() - i.built <= STALE;
+                let _ = tx.send_blocking(Msg::Loaded(Arc::new(i)));
+                if fresh {
+                    let _ = tx.send_blocking(Msg::Done);
+                    return;
+                }
+            }
+            // halbe Kernzahl: der Rechner bleibt bedienbar
+            let threads = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).max(2));
+            let last = AtomicUsize::new(0);
+            let t2 = tx.clone();
+            let progress = move |n: usize| {
+                if n / 50_000 != last.swap(n / 50_000, Ordering::Relaxed) {
+                    let _ = t2.send_blocking(Msg::Progress(n));
+                }
+            };
+            if let Some(i) = dm_core::index::build(&roots(), threads, &AtomicBool::new(false), &progress) {
+                let i = Arc::new(i);
+                let _ = tx.send_blocking(Msg::Built(i.clone()));
+                if let Some(c) = cache
+                    && let Err(e) = i.save(&c)
+                {
+                    eprintln!("Suchindex nicht gespeichert: {e}");
+                }
+            }
+            let _ = tx.send_blocking(Msg::Done);
+        })
+        .expect("Faden für den Suchindex");
+    glib::spawn_future_local(async move {
+        while let Ok(m) = rx.recv().await {
+            SERVICE.with(|s| {
+                let mut s = s.borrow_mut();
+                match m {
+                    Msg::Loaded(i) | Msg::Built(i) => s.index = Some(i),
+                    Msg::Progress(n) => s.scanning = Some(n),
+                    Msg::Done => s.scanning = None,
+                }
+            });
+            notify_listeners();
+        }
+    });
+}
+
+fn now() -> i64 {
+    glib::real_time() / 1_000_000
+}
+
+fn subscribe(f: &Rc<dyn Fn()>) {
+    SERVICE.with(|s| s.borrow_mut().listeners.push(Rc::downgrade(f)));
+}
+
+fn current() -> (Option<Arc<Index>>, Option<usize>) {
+    SERVICE.with(|s| {
+        let s = s.borrow();
+        (s.index.clone(), s.scanning)
+    })
+}
+
+// ─── Anzeige-Helfer ────────────────────────────────────────────────────────────────────────────────
+
+/// „1,2 Mio. Dateien“, „852.533 Dateien“
+fn count_text(n: usize) -> String {
+    if n >= 1_000_000 {
+        format!("{} Mio. Dateien", format!("{:.1}", n as f64 / 1e6).replace('.', ","))
+    } else {
+        format!("{} Dateien", thousands(n))
+    }
+}
+
+fn thousands(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push('.');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// „vor 2 Min.“, „gerade eben“
+fn age_text(secs: i64) -> String {
+    match secs {
+        ..60 => "gerade eben".into(),
+        60..3600 => format!("vor {} Min.", secs / 60),
+        3600..86_400 => format!("vor {} Std.", secs / 3600),
+        _ => format!("vor {} Tagen", secs / 86_400),
+    }
+}
+
+/// Pfad mit „~“ für den persönlichen Ordner.
+fn display_path(p: &Path, home: &Path) -> String {
+    match p.strip_prefix(home) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => p.display().to_string(),
+    }
+}
+
+/// Kennzeichen eines Wechseldatenträgers („USB“) für die Ordnerspalte.
+fn tag_of(p: &Path) -> &'static str {
+    if p.starts_with("/media") || p.starts_with("/run/media") { "USB" } else { "" }
+}
+
+fn type_token(g: TypeGroup) -> &'static str {
+    match g {
+        TypeGroup::Folder => "ordner",
+        TypeGroup::Image => "bilder",
+        TypeGroup::Document => "dokumente",
+        TypeGroup::Video => "videos",
+        TypeGroup::Audio => "audio",
+        TypeGroup::Archive => "archive",
+        TypeGroup::Code => "code",
+        TypeGroup::Other => "andere",
+    }
+}
+
+const TYPE_KEYS: &[&str] = &["typ", "type", "art"];
+const DATE_KEYS: &[&str] = &["geaendert", "modified", "datum", "date"];
+
+/// Eine Zeile der Trefferliste.
+struct Row {
+    name: String,
+    mark: Option<(usize, usize)>,
+    path: PathBuf,
+    dir: String,
+    tag: &'static str,
+    size: u64,
+    mtime: i64,
+    is_dir: bool,
+}
+
+fn row_of(o: &glib::Object) -> std::cell::Ref<'_, Row> {
+    o.downcast_ref::<glib::BoxedAnyObject>().expect("Trefferzeile").borrow::<Row>()
+}
+
+fn name_markup(r: &Row) -> String {
+    let esc = |s: &str| glib::markup_escape_text(s).to_string();
+    match r.mark {
+        Some((a, b)) if b <= r.name.len() && r.name.is_char_boundary(a) && r.name.is_char_boundary(b) => format!(
+            "{}<span background=\"#fbe39a\" foreground=\"#1f1f23\">{}</span>{}",
+            esc(&r.name[..a]),
+            esc(&r.name[a..b]),
+            esc(&r.name[b..])
+        ),
+        _ => esc(&r.name),
+    }
+}
+
+// ─── Ansicht ───────────────────────────────────────────────────────────────────────────────────────
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Area {
+    Here,
+    Home,
+    Computer,
+}
+
+/// Was die Suche beim Öffnen vom Fenster mitbekommt.
+#[derive(Clone, Default)]
+pub struct Context {
+    /// Ort des aktiven Bereichs (lokal), für „Dieser Ordner“
+    pub here: Option<PathBuf>,
+    pub hidden: bool,
+}
+
+type OpenDir = Rc<dyn Fn(gio::File, Option<String>)>;
+
+pub struct SearchView {
+    pub root: gtk::Box,
+    text: gtk::Text,
+    scopes: [gtk::ToggleButton; 4],
+    chips: gtk::Box,
+    status: gtk::Label,
+    facets: gtk::Box,
+    store: gio::ListStore,
+    selection: gtk::SingleSelection,
+    list: gtk::ColumnView,
+    footer: gtk::Label,
+    area: Cell<Area>,
+    /// gewählter Ort aus der Spalte „Eingrenzen“ (Eintrag im Index und Anzeige)
+    place: RefCell<Option<(u32, String)>>,
+    context: RefCell<Context>,
+    generation: Cell<u64>,
+    pending: Cell<bool>,
+    /// Bereichs-Ordner im Index (je Index einmal gesucht): (Index, Pfad) → Eintrag
+    scope_cache: RefCell<Option<(usize, PathBuf, Option<u32>)>>,
+    home_cache: RefCell<Option<(usize, Option<u32>)>>,
+    last: RefCell<Option<(Arc<Index>, Results, Query)>>,
+    on_close: RefCell<Option<Rc<dyn Fn()>>>,
+    on_open_dir: RefCell<Option<OpenDir>>,
+    _listener: RefCell<Option<Rc<dyn Fn()>>>,
+}
+
+fn home() -> PathBuf {
+    test_env("DM_INDEX_HOME").map(PathBuf::from).unwrap_or_else(glib::home_dir)
+}
+
+impl SearchView {
+    pub fn new() -> Rc<Self> {
+        // ─── Kopfzeile: Zurück, großes Suchfeld, Bereich, Fensterknöpfe ───
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        header.add_css_class("dm-header");
+        header.add_css_class("dm-search-header");
+        header.append(&gtk::WindowControls::new(gtk::PackType::Start));
+        let back = gtk::Button::from_icon_name("go-previous-symbolic");
+        back.add_css_class("flat");
+        back.set_tooltip_text(Some("Suche schließen (Esc)"));
+        header.append(&back);
+        let field = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        field.add_css_class("dm-bigsearch");
+        field.set_hexpand(true);
+        field.append(&gtk::Image::from_icon_name("system-search-symbolic"));
+        let text = gtk::Text::builder().hexpand(true).placeholder_text("Überall suchen").build();
+        text.update_property(&[gtk::accessible::Property::Label("Suchbegriff")]);
+        field.append(&text);
+        let hint = gtk::Label::new(Some("auch: *.jpg · größer:1M · geändert:2026"));
+        hint.add_css_class("dm-bigsearch-hint");
+        field.append(&hint);
+        header.append(&field);
+        let scope_box = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        scope_box.add_css_class("dm-scopes");
+        let mk = |label: &str| {
+            let b = gtk::ToggleButton::with_label(label);
+            b.add_css_class("flat");
+            scope_box.append(&b);
+            b
+        };
+        let scopes = [mk("Dieser Ordner"), mk("Persönlicher Ordner"), mk("Ganzer Rechner"), mk("+ Netzlaufwerke")];
+        for b in &scopes[1..3] {
+            b.set_group(Some(&scopes[0]));
+        }
+        scopes[2].set_active(true);
+        scopes[3].set_sensitive(false);
+        scopes[3].set_tooltip_text(Some("Netzlaufwerke in den Index aufnehmen: kommt mit Schritt 4.3"));
+        header.append(&scope_box);
+        header.append(&gtk::WindowControls::new(gtk::PackType::End));
+
+        // ─── Chips und Zählzeile ───
+        let chip_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        chip_row.add_css_class("dm-chiprow");
+        let chips = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        chip_row.append(&chips);
+        let add_label = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        add_label.append(&gtk::Image::from_icon_name("list-add-symbolic"));
+        add_label.append(&gtk::Label::new(Some("Filter")));
+        let add = gtk::MenuButton::builder().child(&add_label).tooltip_text("Filter hinzufügen").build();
+        add.add_css_class("dm-chip-add");
+        chip_row.append(&add);
+        let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        spacer.set_hexpand(true);
+        chip_row.append(&spacer);
+        let status = gtk::Label::new(None);
+        status.add_css_class("dm-search-status");
+        status.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        chip_row.append(&status);
+
+        // ─── Spalte „Eingrenzen“ und Treffer ───
+        let facets = gtk::Box::new(gtk::Orientation::Vertical, 16);
+        facets.add_css_class("dm-facets");
+        let facet_scroll = gtk::ScrolledWindow::builder()
+            .child(&facets)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .width_request(230)
+            .hexpand(false)
+            .build();
+        facet_scroll.add_css_class("dm-facets-scroll");
+        facet_scroll.update_property(&[gtk::accessible::Property::Label("Ergebnisse eingrenzen")]);
+
+        let store = gio::ListStore::new::<glib::BoxedAnyObject>();
+        let selection = gtk::SingleSelection::builder().model(&store).autoselect(true).build();
+        let list = gtk::ColumnView::new(Some(selection.clone()));
+        list.add_css_class("dm-results");
+        list.set_reorderable(false);
+        let results_scroll = gtk::ScrolledWindow::builder().child(&list).hexpand(true).vexpand(true).build();
+        let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        body.append(&facet_scroll);
+        body.append(&results_scroll);
+        body.set_vexpand(true);
+
+        // ─── Fußzeile ───
+        let footer_box = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+        footer_box.add_css_class("dm-statusbar");
+        let footer = gtk::Label::new(None);
+        footer.add_css_class("dm-status-main");
+        footer_box.append(&footer);
+        let sp = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        sp.set_hexpand(true);
+        footer_box.append(&sp);
+        for (key, t) in [("↑ ↓", "auswählen"), ("Enter", "öffnen"), ("Strg+Enter", "Ordner öffnen"), ("Esc", "Suche schließen")] {
+            let b = gtk::Box::new(gtk::Orientation::Horizontal, 5);
+            let k = gtk::Label::new(Some(key));
+            k.add_css_class("dm-kbd");
+            k.set_valign(gtk::Align::Center);
+            b.append(&k);
+            b.append(&gtk::Label::new(Some(t)));
+            footer_box.append(&b);
+        }
+
+        let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        root.add_css_class("dm-searchview");
+        root.append(&header);
+        root.append(&chip_row);
+        root.append(&body);
+        root.append(&footer_box);
+
+        let this = Rc::new(Self {
+            root,
+            text,
+            scopes,
+            chips,
+            status,
+            facets,
+            store,
+            selection,
+            list,
+            footer,
+            area: Cell::new(Area::Computer),
+            place: RefCell::new(None),
+            context: RefCell::new(Context::default()),
+            generation: Cell::new(0),
+            pending: Cell::new(false),
+            scope_cache: RefCell::new(None),
+            home_cache: RefCell::new(None),
+            last: RefCell::new(None),
+            on_close: RefCell::new(None),
+            on_open_dir: RefCell::new(None),
+            _listener: RefCell::new(None),
+        });
+        this.build_columns();
+        this.build_filter_menu(&add);
+
+        let w = Rc::downgrade(&this);
+        back.connect_clicked(move |_| with(&w, |s| s.close()));
+        let w = Rc::downgrade(&this);
+        this.text.connect_changed(move |_| with(&w, |s| s.schedule()));
+        for (i, b) in this.scopes.iter().enumerate() {
+            let w = Rc::downgrade(&this);
+            b.connect_toggled(move |b| {
+                if b.is_active() {
+                    with(&w, |s| {
+                        s.area.set([Area::Here, Area::Home, Area::Computer][i.min(2)]);
+                        s.schedule();
+                    });
+                }
+            });
+        }
+        let w = Rc::downgrade(&this);
+        this.list.connect_activate(move |_, pos| with(&w, |s| s.open_at(pos, false)));
+        let w = Rc::downgrade(&this);
+        this.selection.connect_selected_notify(move |_| with(&w, |s| s.update_footer()));
+        this.connect_keys();
+
+        // Index fertig oder neu: Zählzeile und Treffer auffrischen
+        let w = Rc::downgrade(&this);
+        let listener: Rc<dyn Fn()> = Rc::new(move || with(&w, |s| s.schedule()));
+        subscribe(&listener);
+        this._listener.replace(Some(listener));
+        this
+    }
+
+    pub fn connect_close(&self, f: impl Fn() + 'static) {
+        self.on_close.replace(Some(Rc::new(f)));
+    }
+
+    /// Ordner öffnen (im aktiven Bereich), optional mit diesem Eintrag markiert.
+    pub fn connect_open_dir(&self, f: impl Fn(gio::File, Option<String>) + 'static) {
+        self.on_open_dir.replace(Some(Rc::new(f)));
+    }
+
+    /// Beim Öffnen der Suche: Ort und Einstellungen des aktiven Bereichs, optional ein Suchtext.
+    pub fn present(self: &Rc<Self>, ctx: Context, text: Option<&str>) {
+        start(true);
+        let here_ok = ctx.here.is_some();
+        self.scopes[0].set_sensitive(here_ok);
+        self.scopes[0].set_tooltip_text(Some(match &ctx.here {
+            Some(p) => p.to_str().unwrap_or(""),
+            None => "Nur für lokale Ordner",
+        }));
+        if !here_ok && self.area.get() == Area::Here {
+            self.scopes[2].set_active(true);
+        }
+        self.context.replace(ctx);
+        self.scope_cache.replace(None);
+        if let Some(t) = text.filter(|t| !t.is_empty()) {
+            self.text.set_text(t);
+        }
+        self.schedule();
+        self.text.grab_focus();
+        self.text.set_position(-1);
+        self.test_fill();
+    }
+
+    fn close(&self) {
+        let cb = self.on_close.borrow().clone();
+        if let Some(cb) = cb {
+            cb();
+        }
+    }
+
+    // ─── Suchen ───
+
+    /// Suche anstoßen (gebündelt bis GTK frei ist; die Suche selbst läuft im Hintergrund).
+    fn schedule(self: &Rc<Self>) {
+        if self.pending.replace(true) {
+            return;
+        }
+        let w = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            with(&w, |s| {
+                s.pending.set(false);
+                s.run();
+            })
+        });
+    }
+
+    fn run(self: &Rc<Self>) {
+        let (index, scanning) = current();
+        let gen_now = self.generation.get() + 1;
+        self.generation.set(gen_now);
+        let text = self.text.text().to_string();
+        let periods = Periods::now();
+        let mut q = Query::parse(&text, periods);
+        let place = self.place.borrow().clone();
+        q.within = place.as_ref().map(|(id, _)| *id);
+        self.show_chips(&q, place.as_ref().map(|(_, l)| l.as_str()));
+        let Some(index) = index else {
+            self.store.remove_all();
+            self.facets_clear();
+            self.status.set_markup(&match scanning {
+                Some(n) => format!("Index wird aufgebaut … {}", count_text(n)),
+                None => "Kein Index".into(),
+            });
+            self.update_footer();
+            return;
+        };
+        let ctx = self.context.borrow().clone();
+        let area = self.area.get();
+        let key = Arc::as_ptr(&index) as usize;
+        let scope_path = match area {
+            Area::Here => ctx.here.clone(),
+            Area::Home => Some(home()),
+            Area::Computer => None,
+        };
+        let cached_scope = self
+            .scope_cache
+            .borrow()
+            .as_ref()
+            .filter(|(k, p, _)| *k == key && Some(p) == scope_path.as_ref())
+            .map(|(_, _, id)| *id);
+        let cached_home = self.home_cache.borrow().filter(|(k, _)| *k == key).map(|(_, id)| id);
+        let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
+        let idx = index.clone();
+        let q2 = q.clone();
+        let w = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let home_path = home();
+            let sp = scope_path.clone();
+            let r = gio::spawn_blocking(move || {
+                let home_id = cached_home.unwrap_or_else(|| idx.find(&home_path));
+                let scope_id = match &sp {
+                    None => Some(None),
+                    Some(p) => {
+                        let id = cached_scope.unwrap_or_else(|| idx.find(p));
+                        id.map(Some)
+                    }
+                };
+                // Bereich nicht im Index (z. B. versteckter oder gerade angelegter Ordner): nichts finden
+                let results = match scope_id {
+                    Some(scope_id) if !q2.is_empty() => idx.search(
+                        &q2,
+                        Options {
+                            scope: scope_id.map_or(Scope::Everywhere, Scope::Under),
+                            hidden: ctx.hidden,
+                            limit: LIMIT,
+                            periods,
+                            home: home_id,
+                            threads,
+                        },
+                    ),
+                    _ => Results::default(),
+                };
+                (results, home_id, scope_id.flatten(), scope_id.is_some())
+            })
+            .await;
+            let Some(s) = w.upgrade() else { return };
+            if s.generation.get() != gen_now {
+                return;
+            }
+            let Ok((results, home_id, scope_id, scope_ok)) = r else { return };
+            s.home_cache.replace(Some((key, home_id)));
+            if let Some(p) = scope_path {
+                s.scope_cache.replace(Some((key, p, scope_id)));
+            }
+            s.show(index, results, q, scanning, scope_ok);
+        });
+    }
+
+    fn show(self: &Rc<Self>, index: Arc<Index>, r: Results, q: Query, scanning: Option<usize>, scope_ok: bool) {
+        let home_path = home();
+        let rows: Vec<glib::BoxedAnyObject> = r
+            .hits
+            .iter()
+            .map(|h| {
+                let path = index.path(h.id);
+                let dir = path.parent().map(|p| display_path(p, &home_path)).unwrap_or_default();
+                glib::BoxedAnyObject::new(Row {
+                    name: index.name(h.id).to_string(),
+                    mark: h.mark,
+                    tag: tag_of(&path),
+                    path,
+                    dir,
+                    size: index.size(h.id),
+                    mtime: index.mtime(h.id),
+                    is_dir: index.is_dir(h.id),
+                })
+            })
+            .collect();
+        self.store.splice(0, self.store.n_items(), &rows);
+        if !rows.is_empty() {
+            self.selection.set_selected(0);
+            self.list.scroll_to(0, None, gtk::ListScrollFlags::NONE, None);
+        }
+        // Zählzeile: „238 Treffer in 9 ms · Index aktuell (vor 2 Min.) · 1,2 Mio. Dateien“
+        let state = match scanning {
+            Some(n) if n > 0 => format!("Index wird aufgefrischt … {}", count_text(n)),
+            Some(_) => "Index wird aufgefrischt …".into(),
+            None => format!("Index aktuell ({})", age_text(now() - index.built)),
+        };
+        let files = count_text(index.len());
+        let head = if q.is_empty() {
+            "Suchbegriff eingeben".to_string()
+        } else if !scope_ok {
+            "Dieser Ort ist nicht im Index".to_string()
+        } else {
+            format!(
+                "<b>{} Treffer</b> in {} ms",
+                thousands(r.total),
+                r.elapsed.as_millis().max(1)
+            )
+        };
+        self.status.set_markup(&format!("{head} · {state} · {files}"));
+        self.show_facets(&index, &r, &q);
+        self.last.replace(Some((index, r, q)));
+        self.update_footer();
+    }
+
+    fn update_footer(&self) {
+        let total = self.last.borrow().as_ref().map_or(0, |(_, r, _)| r.total);
+        let shown = self.store.n_items() as usize;
+        let sel = usize::from(self.selection.selected() != gtk::INVALID_LIST_POSITION && shown > 0);
+        let more = if total > shown { format!(" (die ersten {} gezeigt)", thousands(shown)) } else { String::new() };
+        self.footer.set_text(&format!("{} Treffer{more} · {sel} ausgewählt", thousands(total)));
+    }
+
+    // ─── Chips ───
+
+    fn show_chips(self: &Rc<Self>, q: &Query, place: Option<&str>) {
+        while let Some(c) = self.chips.first_child() {
+            self.chips.remove(&c);
+        }
+        let mut items: Vec<(String, Option<String>)> = q.chips.iter().map(|c| (c.text.clone(), Some(c.token.clone()))).collect();
+        if let Some(p) = place {
+            items.push((format!("Ort: {p}"), None));
+        }
+        for (label, token) in items {
+            let chip = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            chip.add_css_class("dm-chip");
+            chip.append(&gtk::Label::new(Some(&label)));
+            let x = gtk::Button::from_icon_name("window-close-symbolic");
+            x.add_css_class("flat");
+            x.add_css_class("circular");
+            x.set_tooltip_text(Some("Filter entfernen"));
+            let w = Rc::downgrade(self);
+            x.connect_clicked(move |_| {
+                with(&w, |s| match &token {
+                    Some(t) => s.set_text(&query::remove_token(&s.text.text(), t)),
+                    None => {
+                        s.place.replace(None);
+                        s.schedule();
+                    }
+                })
+            });
+            chip.append(&x);
+            self.chips.append(&chip);
+        }
+    }
+
+    fn set_text(&self, t: &str) {
+        self.text.set_text(t.trim());
+        self.text.set_position(-1);
+    }
+
+    /// „+ Filter“: häufige Filter zum Anhängen.
+    fn build_filter_menu(self: &Rc<Self>, button: &gtk::MenuButton) {
+        let pop = gtk::Popover::new();
+        pop.add_css_class("dm-context");
+        let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let groups: [&[(&str, &str, &[&str])]; 3] = [
+            &[
+                ("Bilder", "typ:bilder", TYPE_KEYS),
+                ("Dokumente", "typ:dokumente", TYPE_KEYS),
+                ("Videos", "typ:videos", TYPE_KEYS),
+                ("Audio", "typ:audio", TYPE_KEYS),
+                ("Ordner", "typ:ordner", TYPE_KEYS),
+                ("Nur Dateien", "typ:dateien", TYPE_KEYS),
+            ],
+            &[("Größer als 1 MB", "größer:1M", &["groesser"]), ("Größer als 100 MB", "größer:100M", &["groesser"])],
+            &[
+                ("Heute geändert", "geändert:heute", DATE_KEYS),
+                ("Diese Woche geändert", "geändert:woche", DATE_KEYS),
+                ("Dieses Jahr geändert", "geändert:jahr", DATE_KEYS),
+            ],
+        ];
+        for (i, g) in groups.iter().enumerate() {
+            if i > 0 {
+                b.append(&crate::contextmenu::separator());
+            }
+            for (label, token, keys) in g.iter() {
+                let item = crate::contextmenu::item("", label, token);
+                let (w, token, keys) = (Rc::downgrade(self), token.to_string(), *keys);
+                let p = pop.downgrade();
+                item.connect_clicked(move |_| {
+                    if let Some(p) = p.upgrade() {
+                        p.popdown();
+                    }
+                    with(&w, |s| s.set_text(&query::replace_key(&s.text.text(), keys, Some(&token))));
+                });
+                b.append(&item);
+            }
+        }
+        pop.set_child(Some(&b));
+        button.set_popover(Some(&pop));
+    }
+
+    // ─── Spalte „Eingrenzen“ ───
+
+    fn facets_clear(&self) {
+        while let Some(c) = self.facets.first_child() {
+            self.facets.remove(&c);
+        }
+    }
+
+    fn facet_group(&self, title: &str) -> gtk::Box {
+        let g = gtk::Box::new(gtk::Orientation::Vertical, 1);
+        let t = gtk::Label::builder().label(title).xalign(0.0).build();
+        t.add_css_class("dm-facet-title");
+        g.append(&t);
+        self.facets.append(&g);
+        g
+    }
+
+    fn facet_item(self: &Rc<Self>, group: &gtk::Box, label: &str, count: Option<usize>, on: bool, click: impl Fn(&Rc<Self>) + 'static) {
+        let b = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let l = gtk::Label::builder().label(label).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::Middle).build();
+        b.append(&l);
+        let n = gtk::Label::new(Some(&count.map_or("—".into(), thousands)));
+        n.add_css_class("dm-facet-count");
+        b.append(&n);
+        let button = gtk::Button::builder().child(&b).build();
+        button.add_css_class("flat");
+        button.add_css_class("dm-facet");
+        if on {
+            button.add_css_class("on");
+        }
+        button.set_tooltip_text(Some(label));
+        let w = Rc::downgrade(self);
+        button.connect_clicked(move |_| with(&w, |s| click(s)));
+        group.append(&button);
+    }
+
+    fn show_facets(self: &Rc<Self>, index: &Index, r: &Results, q: &Query) {
+        self.facets_clear();
+        if q.is_empty() {
+            return;
+        }
+        let text = self.text.text().to_string();
+        // Typ
+        let current = query::key_value(&text, TYPE_KEYS);
+        let g = self.facet_group("Typ");
+        for &(t, n) in &r.facets.types {
+            let token = type_token(t);
+            let on = current.as_deref() == Some(token) || q.types == [t];
+            self.facet_item(&g, t.label(), Some(n), on, move |s| {
+                let new = if on { None } else { Some(format!("typ:{token}")) };
+                s.set_text(&query::replace_key(&s.text.text(), TYPE_KEYS, new.as_deref()));
+            });
+        }
+        // Ort (die häufigsten)
+        let g = self.facet_group("Ort");
+        let home_path = home();
+        let chosen = self.place.borrow().as_ref().map(|(id, _)| *id);
+        if let Some((id, label)) = self.place.borrow().clone()
+            && !r.facets.places.iter().any(|(p, _)| *p == id)
+        {
+            self.facet_item(&g, &label, Some(r.total), true, |s| {
+                s.place.replace(None);
+                s.schedule();
+            });
+        }
+        for &(id, n) in r.facets.places.iter().take(8) {
+            let label = display_path(&index.path(id), &home_path);
+            let on = chosen == Some(id);
+            let l2 = label.clone();
+            self.facet_item(&g, &label, Some(n), on, move |s| {
+                s.place.replace(if on { None } else { Some((id, l2.clone())) });
+                s.schedule();
+            });
+        }
+        // Geändert
+        let g = self.facet_group("Geändert");
+        let current = query::key_value(&text, DATE_KEYS);
+        let f = &r.facets;
+        for (label, token, n) in [
+            ("Heute", "heute", f.today),
+            ("Diese Woche", "woche", f.week),
+            ("Dieses Jahr", "jahr", f.year),
+            ("Älter", "aelter", f.older),
+        ] {
+            let on = current.as_deref() == Some(token);
+            let word = if token == "aelter" { "älter" } else { token };
+            self.facet_item(&g, label, (n > 0).then_some(n), on, move |s| {
+                let new = if on { None } else { Some(format!("geändert:{word}")) };
+                s.set_text(&query::replace_key(&s.text.text(), DATE_KEYS, new.as_deref()));
+            });
+        }
+    }
+
+    // ─── Trefferliste ───
+
+    fn build_columns(self: &Rc<Self>) {
+        let dark = adw::StyleManager::default().is_dark();
+        // Name: Symbol und Name mit markierter Fundstelle
+        let f = gtk::SignalListItemFactory::new();
+        f.connect_setup(|_, li| {
+            let li = li.downcast_ref::<gtk::ListItem>().expect("ListItem");
+            let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+            let img = gtk::Image::new();
+            img.set_pixel_size(18);
+            b.append(&img);
+            b.append(&gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build());
+            li.set_child(Some(&b));
+        });
+        f.connect_bind(move |_, li| {
+            let li = li.downcast_ref::<gtk::ListItem>().expect("ListItem");
+            let (Some(item), Some(b)) = (li.item(), li.child()) else { return };
+            let r = row_of(&item);
+            if let Some(img) = b.first_child().and_downcast::<gtk::Image>() {
+                let cat = if r.is_dir {
+                    dm_core::Category::Folder
+                } else {
+                    let (ct, _) = gio::content_type_guess(Some(&r.name), None::<&[u8]>);
+                    dm_core::Category::from_mime(&ct)
+                };
+                if let Some(t) = crate::icons::file(cat, dark) {
+                    img.set_paintable(Some(&t));
+                }
+            }
+            if let Some(l) = b.last_child().and_downcast::<gtk::Label>() {
+                l.set_markup(&name_markup(&r));
+                l.set_tooltip_text(r.path.to_str());
+            }
+        });
+        let c = gtk::ColumnViewColumn::new(Some("Name"), Some(f));
+        c.set_expand(true);
+        self.list.append_column(&c);
+        // Ordner mit Kennzeichen (USB)
+        let f = gtk::SignalListItemFactory::new();
+        f.connect_setup(|_, li| {
+            let li = li.downcast_ref::<gtk::ListItem>().expect("ListItem");
+            let b = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            let l = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::Middle).build();
+            l.add_css_class("dim-label");
+            b.append(&l);
+            let tag = gtk::Label::new(None);
+            tag.add_css_class("dm-tag");
+            b.append(&tag);
+            li.set_child(Some(&b));
+        });
+        f.connect_bind(|_, li| {
+            let li = li.downcast_ref::<gtk::ListItem>().expect("ListItem");
+            let (Some(item), Some(b)) = (li.item(), li.child()) else { return };
+            let r = row_of(&item);
+            if let Some(l) = b.first_child().and_downcast::<gtk::Label>() {
+                l.set_text(&r.dir);
+                l.set_tooltip_text(Some(&r.dir));
+            }
+            if let Some(t) = b.last_child().and_downcast::<gtk::Label>() {
+                t.set_text(r.tag);
+                t.set_visible(!r.tag.is_empty());
+            }
+        });
+        let c = gtk::ColumnViewColumn::new(Some("Ordner"), Some(f));
+        c.set_expand(true);
+        self.list.append_column(&c);
+        // Größe, Geändert
+        let text_col = |title: &str, width: i32, right: bool, value: fn(&Row) -> String| {
+            let f = gtk::SignalListItemFactory::new();
+            f.connect_setup(move |_, li| {
+                let li = li.downcast_ref::<gtk::ListItem>().expect("ListItem");
+                let l = gtk::Label::builder().xalign(if right { 1.0 } else { 0.0 }).build();
+                l.add_css_class("dim-label");
+                l.add_css_class("numeric");
+                li.set_child(Some(&l));
+            });
+            f.connect_bind(move |_, li| {
+                let li = li.downcast_ref::<gtk::ListItem>().expect("ListItem");
+                let (Some(item), Some(l)) = (li.item(), li.child().and_downcast::<gtk::Label>()) else { return };
+                l.set_text(&value(&row_of(&item)));
+            });
+            let c = gtk::ColumnViewColumn::new(Some(title), Some(f));
+            c.set_fixed_width(width);
+            c
+        };
+        self.list.append_column(&text_col("Größe", 96, true, |r| {
+            if r.is_dir { String::new() } else { glib::format_size(r.size).to_string() }
+        }));
+        self.list.append_column(&text_col("Geändert", 150, false, |r| crate::format::modified(r.mtime)));
+    }
+
+    /// Treffer öffnen: Ordner im aktiven Bereich, Datei mit ihrem Programm; `folder`: den Ordner, in dem er
+    /// liegt (Strg+Enter), mit dem Treffer markiert.
+    fn open_at(&self, pos: u32, folder: bool) {
+        let Some(item) = self.store.item(pos) else { return };
+        let (path, is_dir, name) = {
+            let r = row_of(&item);
+            (r.path.clone(), r.is_dir, r.name.clone())
+        };
+        let cb = self.on_open_dir.borrow().clone();
+        if folder || is_dir {
+            let (dir, mark) = if folder {
+                (path.parent().map(Path::to_path_buf).unwrap_or(path.clone()), Some(name))
+            } else {
+                (path, None)
+            };
+            if let Some(cb) = cb {
+                cb(gio::File::for_path(dir), mark);
+            }
+            return;
+        }
+        let window = self.root.root().and_downcast::<gtk::Window>();
+        let status = self.status.downgrade();
+        gtk::FileLauncher::new(Some(&gio::File::for_path(&path))).launch(window.as_ref(), None::<&gio::Cancellable>, move |r| {
+            if let Err(e) = r
+                && !e.matches(gtk::DialogError::Dismissed)
+                && let Some(s) = status.upgrade()
+            {
+                s.set_text(&format!("Öffnen fehlgeschlagen: {}", e.message()));
+            }
+        });
+    }
+
+    fn connect_keys(self: &Rc<Self>) {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let w = Rc::downgrade(self);
+        keys.connect_key_pressed(move |_, key, _, mods| {
+            let Some(s) = w.upgrade() else { return glib::Propagation::Proceed };
+            use gtk::gdk::Key;
+            let ctrl = mods.contains(gtk::gdk::ModifierType::CONTROL_MASK);
+            let n = s.store.n_items();
+            let sel = s.selection.selected();
+            match key {
+                Key::Escape => {
+                    s.close();
+                    glib::Propagation::Stop
+                }
+                Key::Return | Key::KP_Enter
+                    if n > 0
+                        && sel != gtk::INVALID_LIST_POSITION
+                        && (s.text.has_focus() || s.list.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN)) =>
+                {
+                    s.open_at(sel, ctrl);
+                    glib::Propagation::Stop
+                }
+                Key::Down | Key::Up | Key::Page_Down | Key::Page_Up if n > 0 && s.text.has_focus() => {
+                    let step: i64 = match key {
+                        Key::Down => 1,
+                        Key::Up => -1,
+                        Key::Page_Down => 15,
+                        _ => -15,
+                    };
+                    let cur = if sel == gtk::INVALID_LIST_POSITION { -1 } else { sel as i64 };
+                    let next = (cur + step).clamp(0, n as i64 - 1) as u32;
+                    s.selection.set_selected(next);
+                    s.list.scroll_to(next, None, gtk::ListScrollFlags::NONE, None);
+                    glib::Propagation::Stop
+                }
+                _ => glib::Propagation::Proceed,
+            }
+        });
+        self.root.add_controller(keys);
+    }
+
+    /// Prüfhilfen: `DM_SUCHE` (Suchtext), `DM_SUCHBEREICH=ordner|persoenlich|rechner`, `DM_SUCHORT=N` (N-ten
+    /// Ort der Spalte „Eingrenzen“ wählen), `DM_ANTWORT=open|folder` (ersten Treffer öffnen).
+    fn test_fill(self: &Rc<Self>) {
+        if let Some(t) = test_env("DM_SUCHE") {
+            self.text.set_text(&t);
+        }
+        match test_env("DM_SUCHBEREICH").as_deref() {
+            Some("ordner") => self.scopes[0].set_active(true),
+            Some("persoenlich") => self.scopes[1].set_active(true),
+            _ => {}
+        }
+        let place = test_env("DM_SUCHORT").and_then(|n| n.parse::<usize>().ok());
+        let answer = test_env("DM_ANTWORT");
+        if place.is_none() && answer.is_none() {
+            return;
+        }
+        let w = Rc::downgrade(self);
+        glib::timeout_add_local_once(Duration::from_millis(700), move || {
+            let Some(s) = w.upgrade() else { return };
+            if let Some(n) = place {
+                let pick = s.last.borrow().as_ref().and_then(|(i, r, _)| {
+                    r.facets.places.get(n).map(|(id, _)| (*id, display_path(&i.path(*id), &home())))
+                });
+                s.place.replace(pick);
+                s.schedule();
+            }
+            match answer.as_deref() {
+                Some("open") => s.open_at(0, false),
+                Some("folder") => s.open_at(0, true),
+                _ => {}
+            }
+        });
+    }
+}
+
+fn with(w: &Weak<SearchView>, f: impl FnOnce(&Rc<SearchView>)) {
+    if let Some(s) = w.upgrade() {
+        f(&s);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn anzeige() {
+        assert_eq!(count_text(1_251_763), "1,3 Mio. Dateien");
+        assert_eq!(count_text(852_533), "852.533 Dateien");
+        assert_eq!(thousands(238), "238");
+        assert_eq!(age_text(130), "vor 2 Min.");
+        assert_eq!(age_text(10), "gerade eben");
+        let home = Path::new("/home/ich");
+        assert_eq!(display_path(Path::new("/home/ich/Bilder/x"), home), "~/Bilder/x");
+        assert_eq!(display_path(Path::new("/usr/lib"), home), "/usr/lib");
+        assert_eq!(tag_of(Path::new("/media/ich/STICK/a.png")), "USB");
+        let r = Row {
+            name: "Plakat <Sommerfest>.png".into(),
+            mark: Some((8, 18)),
+            path: PathBuf::new(),
+            dir: String::new(),
+            tag: "",
+            size: 0,
+            mtime: 0,
+            is_dir: false,
+        };
+        assert_eq!(
+            name_markup(&r),
+            "Plakat &lt;<span background=\"#fbe39a\" foreground=\"#1f1f23\">Sommerfest</span>&gt;.png"
+        );
+    }
+}

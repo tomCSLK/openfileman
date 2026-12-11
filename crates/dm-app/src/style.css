@@ -500,3 +500,122 @@ button.dm-kind { padding: 2px 12px; min-height: 24px; font-size: 0.9em; }
 /* Auswerfen/Trennen in der Seitenleiste (3.2) */
 button.dm-eject { min-width: 22px; min-height: 22px; padding: 0; margin: -4px -4px -4px 0; opacity: 0.7; }
 button.dm-eject:hover { opacity: 1; }
+
+/* ─── Sofortsuche (4.2, Entwurf „Sofortsuche“) ─── */
+.dm-searchview {
+  background-color: @view_bg_color;
+}
+.dm-search-header {
+  border-bottom: 1px solid alpha(@window_fg_color, 0.12);
+  padding: 8px 10px;
+  min-height: 0;
+}
+.dm-bigsearch {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background-color: @view_bg_color;
+  color: @view_fg_color;
+  box-shadow: 0 0 0 2px @accent_bg_color;
+}
+.dm-bigsearch text {
+  font-size: 14px;
+}
+.dm-bigsearch-hint {
+  font-size: 11px;
+  color: alpha(@view_fg_color, 0.62);
+}
+.dm-scopes {
+  padding: 2px;
+  border-radius: 8px;
+  background-color: alpha(@window_fg_color, 0.09);
+}
+.dm-scopes > button {
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-weight: normal;
+  color: alpha(@window_fg_color, 0.72);
+}
+.dm-scopes > button:checked {
+  background-color: @view_bg_color;
+  color: @view_fg_color;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+.dm-chiprow {
+  padding: 8px 14px;
+  border-bottom: 1px solid alpha(@window_fg_color, 0.12);
+  background-color: @window_bg_color;
+}
+.dm-chip {
+  min-height: 28px;
+  padding: 0 4px 0 12px;
+  border-radius: 14px;
+  background-color: alpha(@accent_bg_color, 0.16);
+  color: @accent_color;
+  font-weight: 600;
+  font-size: 12px;
+}
+.dm-chip button {
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+  color: @accent_color;
+}
+.dm-chip button image {
+  -gtk-icon-size: 12px;
+}
+button.dm-chip-add {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px dashed alpha(@window_fg_color, 0.32);
+  border-radius: 14px;
+  background: none;
+  font-size: 12px;
+  font-weight: normal;
+}
+.dm-search-status {
+  font-size: 12px;
+  color: alpha(@window_fg_color, 0.68);
+}
+.dm-search-status b {
+  color: @window_fg_color;
+}
+.dm-facets-scroll {
+  background-color: @sidebar_bg_color;
+  border-right: 1px solid alpha(@window_fg_color, 0.12);
+}
+.dm-facets {
+  padding: 14px 10px;
+}
+.dm-facet-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: alpha(@window_fg_color, 0.68);
+  padding: 0 8px 4px;
+}
+button.dm-facet {
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-weight: normal;
+}
+button.dm-facet.on {
+  background-color: alpha(@accent_bg_color, 0.16);
+  color: @accent_color;
+  font-weight: 600;
+}
+.dm-facet-count {
+  font-size: 11px;
+  font-feature-settings: "tnum";
+  color: alpha(@window_fg_color, 0.62);
+}
+columnview.dm-results > listview > row {
+  min-height: 34px;
+}
+.dm-tag {
+  font-size: 10px;
+  font-weight: 700;
+  color: #8a4300;
+}

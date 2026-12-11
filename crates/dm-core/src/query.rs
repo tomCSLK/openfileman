@@ -192,6 +192,7 @@ pub fn parse_period(s: &str, p: Periods) -> Option<(Option<i64>, Option<i64>, St
         "woche" | "week" => (Some(p.week), None, "diese Woche".into()),
         "monat" | "month" => (local(now.year(), now.month(), 1), None, "dieser Monat".into()),
         "jahr" | "year" => (Some(p.year), None, "dieses Jahr".into()),
+        "älter" | "aelter" | "older" => (None, Some(p.year), "älter".into()),
         _ => {
             let parts: Vec<i32> = s.split('-').map(|x| x.parse().ok()).collect::<Option<Vec<_>>>()?;
             match parts.as_slice() {
@@ -405,23 +406,46 @@ impl Query {
 
     /// Passen Art, Größe und Datum?
     pub fn accepts(&self, group: TypeGroup, size: u64, mtime: i64, is_dir: bool) -> bool {
-        if self.files_only && is_dir {
-            return false;
-        }
-        if !self.types.is_empty() && !self.types.contains(&group) {
-            return false;
-        }
-        if (self.min_size.is_some() || self.max_size.is_some()) && is_dir {
-            return false;
-        }
-        if self.min_size.is_some_and(|m| size < m) || self.max_size.is_some_and(|m| size > m) {
-            return false;
-        }
-        if self.after.is_some_and(|a| mtime < a) || self.before.is_some_and(|b| mtime >= b) {
-            return false;
-        }
-        true
+        self.type_ok(group, is_dir) && self.size_ok(size, is_dir) && self.date_ok(mtime)
     }
+
+    /// Nur der Typ-Filter (`typ:`, `ext:`); die Spalte „Eingrenzen“ zählt Typen ohne ihn.
+    pub fn type_ok(&self, group: TypeGroup, is_dir: bool) -> bool {
+        !(self.files_only && is_dir) && (self.types.is_empty() || self.types.contains(&group))
+    }
+
+    pub fn size_ok(&self, size: u64, is_dir: bool) -> bool {
+        if self.min_size.is_none() && self.max_size.is_none() {
+            return true;
+        }
+        !is_dir && !self.min_size.is_some_and(|m| size < m) && !self.max_size.is_some_and(|m| size > m)
+    }
+
+    /// Nur der Zeitraum (`geändert:`); die Spalte zählt Zeiträume ohne ihn.
+    pub fn date_ok(&self, mtime: i64) -> bool {
+        !self.after.is_some_and(|a| mtime < a) && !self.before.is_some_and(|b| mtime >= b)
+    }
+}
+
+/// Suchtext ohne alle Wörter mit einem dieser Schlüssel (`typ:…`), dazu optional ein neues Wort hinten an.
+pub fn replace_key(text: &str, keys: &[&str], new: Option<&str>) -> String {
+    let mut out: Vec<String> = tokens(text)
+        .into_iter()
+        .filter(|t| !t.split_once(':').is_some_and(|(k, _)| keys.contains(&key_of(k).as_str())))
+        .map(|t| if t.contains(char::is_whitespace) { format!("\"{t}\"") } else { t })
+        .collect();
+    if let Some(n) = new {
+        out.push(n.to_string());
+    }
+    out.join(" ")
+}
+
+/// Wert des ersten Worts mit einem dieser Schlüssel, kleingeschrieben (`typ:Bilder` → `bilder`).
+pub fn key_value(text: &str, keys: &[&str]) -> Option<String> {
+    tokens(text).into_iter().find_map(|t| {
+        let (k, v) = t.split_once(':')?;
+        keys.contains(&key_of(k).as_str()).then(|| key_of(v))
+    })
 }
 
 /// Suchtext ohne das Wort eines Chips (× am Chip).
@@ -492,6 +516,7 @@ mod tests {
         assert_eq!(b.unwrap() - a.unwrap(), 30 * 86_400);
         assert!(parse_period("2026-13", p).is_none());
         assert_eq!(parse_period("heute", p).unwrap().0, Some(p.today));
+        assert_eq!(parse_period("Älter", p).unwrap().1, Some(p.year));
         assert_eq!(parse_size("3"), Some(3));
         assert_eq!(short_size(1_500_000_000), "1,5 GB");
         assert_eq!(short_size(500_000), "500 kB");
@@ -500,6 +525,8 @@ mod tests {
         assert!(!q.accepts(TypeGroup::Folder, 0, 0, true), "Ordner haben keine Größe");
         assert!(q.accepts(TypeGroup::Image, 2_000_000, 0, false));
         assert_eq!(remove_token("a größer:1M \"b c\"", "größer:1M"), "a \"b c\"");
+        assert_eq!(replace_key("x Typ:bilder y", &["typ"], Some("typ:videos")), "x y typ:videos");
+        assert_eq!(key_value("x geändert:Älter", &["geaendert"]).as_deref(), Some("aelter"));
         assert_eq!(TypeGroup::of_name("Foto.HEIC"), TypeGroup::Image);
         assert_eq!(TypeGroup::of_name("README"), TypeGroup::Other);
     }

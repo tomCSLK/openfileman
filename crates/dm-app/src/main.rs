@@ -17,6 +17,7 @@ mod pathbar;
 mod preview;
 mod properties;
 mod renamemany;
+mod search;
 mod settings;
 mod shortcuts;
 mod sidebar;
@@ -39,6 +40,8 @@ fn main() -> glib::ExitCode {
     let app = adw::Application::builder().application_id(APP_ID).flags(flags).build();
     app.connect_startup(|app| {
         load_css();
+        // Suchindex: aus dem Zwischenspeicher laden, veraltet im Hintergrund neu einlesen (4.2)
+        search::start(true);
         // Strg+Q: alle Fenster schließen
         let quit = gio::SimpleAction::new("quit", None);
         let a = app.clone();
@@ -97,6 +100,7 @@ fn main() -> glib::ExitCode {
         ("win.copy-path", &["<Control><Shift>c"]),
         ("win.context-menu", &["Menu", "<Shift>F10"]),
         ("win.properties", &["<Alt>Return"]),
+        ("win.search-everywhere", &["<Control><Shift>f"]),
     ] {
         app.set_accels_for_action(action, keys);
     }

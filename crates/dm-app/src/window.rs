@@ -61,6 +61,11 @@ struct Win {
     ops: crate::fileops::Ctx,
     /// Was Kopfleiste und Suchfeld zuletzt zeigten: Bereich und Ort
     shown: RefCell<Option<(*const Pane, gio::File)>>,
+    /// Sofortsuche (4.2) als eigene Seite des Fensters statt der Ordneransicht
+    outer: gtk::Stack,
+    search_view: Rc<crate::search::SearchView>,
+    /// Während die Suche offen ist, gesperrte Fensteraktionen (wirken sonst unsichtbar auf den Ordner)
+    search_locked: RefCell<Vec<String>>,
 }
 
 /// Neues Fenster; jede Angabe wird ein Tab (ohne Angabe der Persönliche Ordner).
@@ -115,6 +120,7 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     menu.append(Some("Neues Fenster"), Some("win.new-window"));
     menu.append(Some("Versteckte Dateien anzeigen"), Some("win.hidden"));
     menu.append(Some("Ordner vergleichen"), Some("win.compare"));
+    menu.append(Some("Überall suchen …"), Some("win.search-everywhere"));
     menu.append(Some("Mit Server verbinden …"), Some("win.connect-server"));
     let about = gio::Menu::new();
     about.append(Some("Tastenkürzel"), Some("win.shortcuts"));
@@ -214,8 +220,15 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
         .default_width(crate::settings::get().width)
         .default_height(crate::settings::get().height)
         .maximized(crate::settings::get().maximized)
-        .content(&toolbar)
         .build();
+    let outer = gtk::Stack::new();
+    outer.set_transition_type(gtk::StackTransitionType::Crossfade);
+    outer.set_transition_duration(120);
+    outer.add_named(&toolbar, Some("browse"));
+    let search_view = crate::search::SearchView::new();
+    outer.add_named(&search_view.root, Some("search"));
+    outer.set_visible_child_name("browse");
+    window.set_content(Some(&outer));
     // Größe nur merken, solange das Fenster frei ist (maximiert behält die vorige)
     let remember_size = |w: &adw::ApplicationWindow| {
         if !w.is_maximized() && !w.is_fullscreen() {
@@ -266,6 +279,9 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
         clip_files: Cell::new(crate::fileops::clipboard_has_files(&window.clipboard())),
         ops: crate::fileops::Ctx { window: window.clone(), toasts: ops_toasts },
         shown: RefCell::new(None),
+        outer,
+        search_view,
+        search_locked: RefCell::new(Vec::new()),
     });
     // Dateibefehle nicht, solange in ein Textfeld geschrieben wird (Entf, F2, Strg+Z gehören dann dem Feld)
     let w = Rc::downgrade(&win);
@@ -381,6 +397,32 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
             w.pane().set_filter_text(&s.text());
         }
     });
+    // Enter im Ordner-Suchfeld: mit diesem Text überall suchen
+    let w = Rc::downgrade(&win);
+    search.connect_activate(move |s| {
+        if let Some(w) = w.upgrade() {
+            let t = s.text().to_string();
+            w.open_search(Some(&t));
+        }
+    });
+    let w = Rc::downgrade(&win);
+    win.search_view.connect_close(move || {
+        if let Some(w) = w.upgrade() {
+            w.close_search();
+        }
+    });
+    let w = Rc::downgrade(&win);
+    win.search_view.connect_open_dir(move |dir, mark| {
+        if let Some(w) = w.upgrade() {
+            w.close_search();
+            let pane = w.pane();
+            pane.navigate(dir);
+            if let Some(m) = mark {
+                pane.select_names(vec![m.into()]);
+            }
+            pane.focus_list();
+        }
+    });
     let w = Rc::downgrade(&win);
     search.connect_stop_search(move |s| {
         s.set_text("");
@@ -450,6 +492,50 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
 impl Win {
     fn tab(&self) -> Rc<Tab> {
         self.tabs.borrow()[self.active.get()].clone()
+    }
+
+    fn search_open(&self) -> bool {
+        self.outer.visible_child_name().as_deref() == Some("search")
+    }
+
+    /// Sofortsuche zeigen; `text`: Suchtext übernehmen (Enter im Ordner-Suchfeld).
+    fn open_search(&self, text: Option<&str>) {
+        let pane = self.pane();
+        let here = pane.location().path().filter(|_| pane.location().is_native());
+        let ctx = crate::search::Context { here, hidden: pane.show_hidden() };
+        if !self.search_open() {
+            // Fensteraktionen sperren, bis auf die, die mit dem Ordner nichts zu tun haben
+            const KEEP: &[&str] = &["search-everywhere", "new-window", "shortcuts", "about"];
+            let mut locked = Vec::new();
+            for name in self.window.list_actions() {
+                if KEEP.contains(&name.as_str()) {
+                    continue;
+                }
+                if let Some(a) = self.window.lookup_action(&name).and_downcast::<gio::SimpleAction>()
+                    && a.is_enabled()
+                {
+                    a.set_enabled(false);
+                    locked.push(name.to_string());
+                }
+            }
+            self.search_locked.replace(locked);
+            self.outer.set_visible_child_name("search");
+        }
+        self.search_view.present(ctx, text);
+    }
+
+    fn close_search(&self) {
+        if !self.search_open() {
+            return;
+        }
+        self.outer.set_visible_child_name("browse");
+        for name in self.search_locked.take() {
+            if let Some(a) = self.window.lookup_action(&name).and_downcast::<gio::SimpleAction>() {
+                a.set_enabled(true);
+            }
+        }
+        self.refresh();
+        self.pane().focus_list();
     }
 
     /// Der aktive Bereich des aktiven Tabs; auf ihn wirken Kopf-, Befehls- und Seitenleiste.
@@ -763,6 +849,10 @@ impl Win {
 
     /// Dateibefehle je nach Auswahl, Ort und Fokus ein- oder ausschalten (Knöpfe und Tasten folgen).
     fn update_file_actions(&self) {
+        // Suche offen: alles bleibt gesperrt (beim Schließen wird neu entschieden)
+        if self.search_open() {
+            return;
+        }
         let pane = self.pane();
         let typing = gtk::prelude::GtkWindowExt::focus(&self.window).is_some_and(|f| f.is::<gtk::Text>());
         let n = pane.selected_count();
@@ -1201,6 +1291,8 @@ fn add_actions(win: &Rc<Win>) {
         });
     });
     window.add_action(&action);
+    // Sofortsuche (4.2)
+    add("search-everywhere", |w| w.open_search(None));
     // Mit Server verbinden (Phase 3): öffnet die Adresse im aktiven Bereich
     add("connect-server", |w| {
         let weak = Rc::downgrade(&w.pane());

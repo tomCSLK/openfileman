@@ -477,7 +477,9 @@ impl Index {
                             let name = &self.lower[node.off as usize..node.off as usize + node.len as usize];
                             let Some((score, mark)) = q.match_name(name) else { continue };
                             let group = TypeGroup::from_u8(node.group);
-                            if !q.accepts(group, node.size, node.mtime as i64, node.flags & DIR != 0) {
+                            let is_dir = node.flags & DIR != 0;
+                            let m = node.mtime as i64;
+                            if !q.size_ok(node.size, is_dir) {
                                 continue;
                             }
                             let id = i as u32;
@@ -486,26 +488,34 @@ impl Index {
                             {
                                 continue;
                             }
-                            if let Some(w) = q.within
-                                && !self.under(id, w)
-                            {
-                                continue;
+                            // Jede Gruppe der Spalte „Eingrenzen“ zählt ohne ihren eigenen Filter,
+                            // damit man dort umschalten kann (wie im Entwurf: Bilder an, Dokumente daneben)
+                            let type_ok = q.type_ok(group, is_dir);
+                            let date_ok = q.date_ok(m);
+                            let within_ok = q.within.is_none_or(|w| self.under(id, w));
+                            if date_ok && within_ok {
+                                p.types[group as usize] += 1;
                             }
-                            p.types[group as usize] += 1;
-                            if let Some(pl) = self.place(id, home) {
+                            if type_ok && date_ok
+                                && let Some(pl) = self.place(id, home)
+                            {
                                 *p.places.entry(pl).or_default() += 1;
                             }
-                            let m = node.mtime as i64;
-                            if m >= periods.today {
-                                p.today += 1;
+                            if type_ok && within_ok {
+                                if m >= periods.today {
+                                    p.today += 1;
+                                }
+                                if m >= periods.week {
+                                    p.week += 1;
+                                }
+                                if m >= periods.year {
+                                    p.year += 1;
+                                } else {
+                                    p.older += 1;
+                                }
                             }
-                            if m >= periods.week {
-                                p.week += 1;
-                            }
-                            if m >= periods.year {
-                                p.year += 1;
-                            } else {
-                                p.older += 1;
+                            if !(type_ok && date_ok && within_ok) {
+                                continue;
                             }
                             p.found.push((score, u32::MAX - node.mtime, id, mark));
                         }
@@ -728,6 +738,22 @@ mod tests {
         assert!(r.facets.types.contains(&(TypeGroup::Image, 2)));
         assert!(r.facets.types.contains(&(TypeGroup::Folder, 1)));
         assert_eq!(r.facets.year, 4, "alle eben angelegt");
+        // Mit Typ-Filter: Treffer nur Bilder, die Typ-Zählung zeigt weiter alle Typen (zum Umschalten),
+        // Ort und Geändert zählen nur die Bilder
+        let q = Query::parse("sommerfest typ:bilder", p);
+        let r = idx.search(&q, Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home, threads: 2 });
+        assert_eq!(r.total, 2);
+        assert!(r.facets.types.contains(&(TypeGroup::Folder, 1)));
+        assert!(r.facets.types.contains(&(TypeGroup::Image, 2)));
+        assert_eq!(r.facets.year, 2);
+        let places: Vec<(String, usize)> = r.facets.places.iter().map(|(id, n)| (idx.name(*id).to_string(), *n)).collect();
+        assert_eq!(places, [("Bilder".to_string(), 1), ("Dokumente".to_string(), 1)]);
+        // Mit Ort: Treffer nur dort, die Orte zählen weiter alle
+        let mut q = Query::parse("sommerfest", p);
+        q.within = idx.find(&d.path().join("Bilder"));
+        let r = idx.search(&q, Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home, threads: 2 });
+        assert_eq!(r.total, 2);
+        assert_eq!(r.facets.places.len(), 2);
     }
 
     #[test]

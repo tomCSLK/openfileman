@@ -28,6 +28,7 @@ const LEFT: &[Group] = &[
             ("Strg+3", "Symbole"),
             ("Strg+H", "Versteckte Dateien ein/aus"),
             ("Strg+F", "Im Ordner suchen (filtern)"),
+            ("Strg+Umschalt+F", "Überall suchen (Sofortsuche)"),
             ("F9", "Seitenleiste ein/aus"),
             ("Alt+P", "Vorschau ein/aus"),
         ],

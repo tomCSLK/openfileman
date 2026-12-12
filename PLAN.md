@@ -370,7 +370,8 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Strichsymbole aus dem Entwurf (`icons.rs`, Modul `draw`) statt der gefüllten des Systemdesigns, erste Zeile
      sichtbar vorgewählt und die Hervorhebung folgt Maus und Pfeiltasten, „In neuem Tab öffnen“ steht immer da
      (bei Dateien grau), Abstände. Die Farben (Dunkelblau, Verlauf auf „Öffnen“) kommen weiter vom eingestellten
-     Zorin-Design, im ganzen Programm; die Befehlsleiste nutzt weiter die gefüllten Symbole.
+     Zorin-Design, im ganzen Programm. Am selben Tag auf Wunsch des Nutzers auch die Befehlsleiste mit den Strichsymbolen und
+     Winkeln des Entwurfs; die Kopfleiste (Zurück, Vor, Hoch, Neu laden, Menü) nutzt weiter die des Systems.
    - 2.5 **Mehrere umbenennen, Eigenschaften und Rechte** (Alt+Enter).
      **Umgesetzt 2026-12-10, Test durch den Nutzer offen** (`renamemany.rs`, `properties.rs`, Kern `rename.rs`,
      `usage.rs`). F2 bei mehreren markierten öffnet „n Elemente umbenennen“ mit drei Regeln: Ersetzen (Suchen,
@@ -727,6 +728,9 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Geprüft mit Schnappschüssen und mit echten Tasten und Mausrad, Ziehen, Klicks über GTKs Broadway-Anzeige
      (je Lauf nur ein Klickziel brauchbar, Broadway verteilt weitere Klicks falsch). Nicht geprüft: Touchpad-Zoom,
      echtes Vollbild, Netzlaufwerke, Maus unter Wayland.
+   - **Testpaket 0.2.0-1** (2026-12-12, auf Wunsch des Nutzers): alles bis einschließlich 5.2 und die Befehlsleiste
+     mit Strichsymbolen; `cargo deb -p dm-app`, kein Release und kein Tag. Ersetzt 0.1.0-1 und das frühere
+     `dateimanager`.
    - 5.3 **Text, Code, Markdown:** Code farbig mit Zeilennummern (GtkSourceView; zum Bauen `libgtksourceview-5-dev`),
      Markdown formatiert, sehr große Dateien nur der Anfang mit Hinweis.
    - 5.4 **PDF und Archive:** PDF zum Blättern durch alle Seiten, Archive als Inhaltsliste ohne Entpacken.

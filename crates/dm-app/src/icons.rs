@@ -12,8 +12,6 @@ const FOLDER: &str = "M2.5 6.5A1.5 1.5 0 0 1 4 5h5l2 2h9A1.5 1.5 0 0 1 21.5 8.5v
 const SHEET: &str = "M6 2.5h8l4.5 4.5v14.5H6z";
 const LINES: &str = "M9 12h6M9 15h6M9 18h4";
 
-/// Strichsymbol „Filter“ (Trichter); fehlt im Adwaita-Symbolthema.
-pub const FUNNEL: &str = "M4 5h16l-6 8v6l-4-2v-4z";
 /// Winkel zwischen den Teilen der Pfadleiste.
 pub const CHEVRON: &str = "M9 6l6 6-6 6";
 
@@ -37,7 +35,7 @@ pub mod draw {
     pub const FORWARD: &str = super::CHEVRON;
     pub const NEW_FOLDER: &str = "M3 6h6l2 2h10v11H3zM12 11v5M9.5 13.5h5";
     pub const NEW_FILE: &str = "M6 3h8l4 4v14H6zM12 11v6M9 14h6";
-    pub const PASTE: &str = "M9 5H5v16h14V5h-4M9 3h6v4H9z";
+    pub const PASTE: &str = "M9 3h6v3H9zM7 5H5v16h14V5h-2";
     pub const FOLDER: &str = "M3 6h6l2 2h10v11H3z";
     pub const SERVER: &str = "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01";
     pub const DISK: &str = "M3 13h18v6H3zM5 13l2-8h10l2 8M17 16h.01";
@@ -48,6 +46,14 @@ pub mod draw {
     pub const FULLSCREEN: &str = "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5";
     pub const TURN_LEFT: &str = "M4 11a8 8 0 1 1 2.3 5.7M4 4v7h7";
     pub const TURN_RIGHT: &str = "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7";
+    // Befehlsleiste
+    pub const DOWN: &str = "M6 9l6 6 6-6";
+    pub const SORT: &str = "M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4";
+    pub const FILTER: &str = "M4 5h16l-6 8v6l-4-2v-4z";
+    pub const DETAILS: &str = "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01";
+    pub const LIST: &str = "M4 6h6M4 12h6M4 18h6M14 6h6M14 12h6M14 18h6";
+    pub const PREVIEW: &str = "M3 4h18v16H3zM15 4v16";
+    pub const SPLIT: &str = "M3 4h18v16H3zM12 4v16";
 }
 
 fn style(c: Category) -> (&'static str, &'static str) {
@@ -205,6 +211,7 @@ mod tests {
         for p in [
             CUT, COPY, RENAME, TRASH, OPEN, APPS, TAB, TERMINAL, LINK, OTHER_PANE, COMPRESS, INFO, PLAY, BACK, FORWARD,
             NEW_FOLDER, NEW_FILE, PASTE, FOLDER, SERVER, DISK, EJECT, PLUS, MINUS, CLOSE, FULLSCREEN, TURN_LEFT, TURN_RIGHT,
+            DOWN, SORT, FILTER, DETAILS, LIST, PREVIEW, SPLIT,
         ] {
             assert!(gtk::gsk::Path::parse(p).is_ok(), "{p}");
         }

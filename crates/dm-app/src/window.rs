@@ -13,7 +13,7 @@ use adw::prelude::*;
 use dm_core::KindFilter;
 use gtk::{gio, glib};
 
-use crate::icons;
+use crate::icons::{self, draw};
 use crate::pane::{Pane, ViewMode};
 use crate::pathbar::{PathBar, special_place};
 use crate::preview::{Preview, Selection};
@@ -1224,30 +1224,38 @@ fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
     b
 }
 
-/// Knopf mit Symbol und Beschriftung, für Menüknöpfe der Befehlsleiste.
-fn labeled(icon: Option<&gtk::Image>, text: &str) -> (gtk::Box, gtk::Label) {
+/// Inhalt eines Menüknopfs der Befehlsleiste: Strichsymbol, Beschriftung, Winkel nach unten.
+fn labeled(icon: icons::LineIcon, text: &str) -> (gtk::Box, gtk::Label) {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    if let Some(i) = icon {
-        b.append(i);
-    }
     let l = gtk::Label::new(Some(text));
+    b.append(&icon);
     b.append(&l);
+    b.append(&icons::widget(draw::DOWN, 12, 2.0));
     (b, l)
 }
 
-/// Befehlsleiste wie im Entwurf. Dateibefehle sind sichtbar, arbeiten aber erst ab Phase 2.
+/// Strichsymbol als Inhalt eines Knopfs der Befehlsleiste; `name` als Hinweis und für Vorleseprogramme.
+fn line_button(b: &impl IsA<gtk::Button>, path: &str, size: i32, name: &str) {
+    let b = b.upcast_ref::<gtk::Button>();
+    b.set_child(Some(&icons::widget(path, size, 1.8)));
+    // Abstände wie bei Knöpfen mit Systemsymbol
+    b.add_css_class("image-button");
+    b.set_tooltip_text(Some(name));
+    b.update_property(&[gtk::accessible::Property::Label(name)]);
+}
+
+/// Befehlsleiste wie im Entwurf, mit dessen Strichsymbolen.
 fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton) {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     bar.add_css_class("dm-commandbar");
 
-    let (child, _) = labeled(Some(&gtk::Image::from_icon_name("list-add-symbolic")), "Neu");
+    let (child, _) = labeled(icons::widget(draw::PLUS, 15, 2.0), "Neu");
     let new_menu = gio::Menu::new();
     new_menu.append(Some("Ordner"), Some("win.new-folder"));
     new_menu.append(Some("Leere Datei"), Some("win.new-file"));
     let new_btn = gtk::MenuButton::builder()
         .child(&child)
         .menu_model(&new_menu)
-        .always_show_arrow(true)
         .tooltip_text("Neu (Ordner: Strg+Umschalt+N)")
         .build();
     new_btn.add_css_class("dm-new");
@@ -1255,13 +1263,14 @@ fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton) {
     bar.append(&separator());
 
     for (icon, tip, action) in [
-        ("edit-cut-symbolic", "Ausschneiden (Strg+X)", Some("win.cut")),
-        ("edit-copy-symbolic", "Kopieren (Strg+C)", Some("win.copy")),
-        ("edit-paste-symbolic", "Einfügen (Strg+V)", Some("win.paste")),
-        ("document-edit-symbolic", "Umbenennen (F2)", Some("win.rename")),
-        ("user-trash-symbolic", "In den Papierkorb (Entf)", Some("win.trash")),
+        (draw::CUT, "Ausschneiden (Strg+X)", Some("win.cut")),
+        (draw::COPY, "Kopieren (Strg+C)", Some("win.copy")),
+        (draw::PASTE, "Einfügen (Strg+V)", Some("win.paste")),
+        (draw::RENAME, "Umbenennen (F2)", Some("win.rename")),
+        (draw::TRASH, "In den Papierkorb (Entf)", Some("win.trash")),
     ] {
-        let b = icon_button(icon, tip);
+        let b = gtk::Button::new();
+        line_button(&b, icon, 17, tip);
         b.add_css_class("flat");
         // Der Fokus bleibt in der Liste, auf die sich der Befehl bezieht
         b.set_focus_on_click(false);
@@ -1284,8 +1293,8 @@ fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton) {
     let dir = gio::Menu::new();
     dir.append(Some("Absteigend"), Some("win.sort-desc"));
     sort_menu.append_section(None, &dir);
-    let (child, _) = labeled(Some(&gtk::Image::from_icon_name("view-sort-ascending-symbolic")), "Sortieren");
-    let sort_btn = gtk::MenuButton::builder().child(&child).menu_model(&sort_menu).always_show_arrow(true).build();
+    let (child, _) = labeled(icons::widget(draw::SORT, 16, 1.8), "Sortieren");
+    let sort_btn = gtk::MenuButton::builder().child(&child).menu_model(&sort_menu).build();
     sort_btn.add_css_class("flat");
     bar.append(&sort_btn);
 
@@ -1298,23 +1307,10 @@ fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton) {
         kinds.append_item(&item);
     }
     filter_menu.append_section(Some("Dateiart"), &kinds);
-    let funnel = gtk::Image::new();
-    let paint_funnel = {
-        let funnel = funnel.clone();
-        move || {
-            if let Some(t) = icons::line(icons::FUNNEL, adw::StyleManager::default().is_dark()) {
-                funnel.set_paintable(Some(&t));
-            }
-        }
-    };
-    paint_funnel();
-    adw::StyleManager::default().connect_dark_notify(move |_| paint_funnel());
-    funnel.set_pixel_size(16);
-    let (child, filter_label) = labeled(Some(&funnel), "Filter");
+    let (child, filter_label) = labeled(icons::widget(draw::FILTER, 16, 1.8), "Filter");
     let filter_btn = gtk::MenuButton::builder()
         .child(&child)
         .menu_model(&filter_menu)
-        .always_show_arrow(true)
         .tooltip_text("Filter: versteckte Dateien (Strg+H), Dateiart")
         .build();
     filter_btn.add_css_class("flat");
@@ -1327,30 +1323,25 @@ fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton) {
     let views = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     views.add_css_class("dm-viewswitch");
     for (icon, tip, id) in [
-        ("view-list-symbolic", "Details (Strg+1)", "details"),
-        ("view-list-bullet-symbolic", "Liste (Strg+2)", "list"),
-        ("view-grid-symbolic", "Symbole (Strg+3)", "icons"),
+        (draw::DETAILS, "Details (Strg+1)", "details"),
+        (draw::LIST, "Liste (Strg+2)", "list"),
+        (draw::APPS, "Symbole (Strg+3)", "icons"),
     ] {
-        let b = gtk::ToggleButton::builder().icon_name(icon).tooltip_text(tip).build();
+        let b = gtk::ToggleButton::new();
+        line_button(&b, icon, 16, tip);
         b.set_action_name(Some("win.view"));
         b.set_action_target_value(Some(&id.to_variant()));
         views.append(&b);
     }
     bar.append(&views);
 
-    let preview = gtk::ToggleButton::builder()
-        .icon_name("sidebar-show-right-symbolic")
-        .tooltip_text("Vorschau (Alt+P)")
-        .action_name("win.preview")
-        .build();
+    let preview = gtk::ToggleButton::builder().action_name("win.preview").build();
+    line_button(&preview, draw::PREVIEW, 17, "Vorschau (Alt+P)");
     preview.add_css_class("flat");
     preview.add_css_class("dm-toggle");
     bar.append(&preview);
-    let split = gtk::ToggleButton::builder()
-        .icon_name("view-dual-symbolic")
-        .tooltip_text("Geteilte Ansicht (F3)")
-        .action_name("win.split")
-        .build();
+    let split = gtk::ToggleButton::builder().action_name("win.split").build();
+    line_button(&split, draw::SPLIT, 17, "Geteilte Ansicht (F3)");
     split.add_css_class("flat");
     split.add_css_class("dm-toggle");
     bar.append(&split);

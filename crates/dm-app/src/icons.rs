@@ -46,6 +46,13 @@ pub mod draw {
     pub const FULLSCREEN: &str = "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5";
     pub const TURN_LEFT: &str = "M4 11a8 8 0 1 1 2.3 5.7M4 4v7h7";
     pub const TURN_RIGHT: &str = "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7";
+    // Kopfleiste
+    pub const SIDEBAR: &str = "M3 4h18v16H3zM9 4v16";
+    pub const UP: &str = "M12 19V5M5 12l7-7 7 7";
+    pub const RELOAD: &str = TURN_RIGHT;
+    pub const MENU: &str = "M4 6h16M4 12h16M4 18h16";
+    pub const HOME: &str = "M3 11l9-7 9 7M5 10v10h14V10";
+    pub const RECENT: &str = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2";
     // Befehlsleiste
     pub const DOWN: &str = "M6 9l6 6 6-6";
     pub const SORT: &str = "M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4";
@@ -197,10 +204,18 @@ glib::wrapper! {
 pub fn widget(path: &str, size: i32, width: f32) -> LineIcon {
     use gtk::subclass::prelude::ObjectSubclassIsExt;
     let w: LineIcon = glib::Object::builder().property("accessible-role", gtk::AccessibleRole::Presentation).build();
-    w.imp().path.replace(if path.is_empty() { None } else { gtk::gsk::Path::parse(path).ok() });
     w.imp().size.set(size);
     w.imp().width.set(width);
+    w.set_path(path);
     w
+}
+
+impl LineIcon {
+    pub fn set_path(&self, path: &str) {
+        use gtk::subclass::prelude::ObjectSubclassIsExt;
+        self.imp().path.replace(if path.is_empty() { None } else { gtk::gsk::Path::parse(path).ok() });
+        self.queue_draw();
+    }
 }
 
 #[cfg(test)]
@@ -211,7 +226,7 @@ mod tests {
         for p in [
             CUT, COPY, RENAME, TRASH, OPEN, APPS, TAB, TERMINAL, LINK, OTHER_PANE, COMPRESS, INFO, PLAY, BACK, FORWARD,
             NEW_FOLDER, NEW_FILE, PASTE, FOLDER, SERVER, DISK, EJECT, PLUS, MINUS, CLOSE, FULLSCREEN, TURN_LEFT, TURN_RIGHT,
-            DOWN, SORT, FILTER, DETAILS, LIST, PREVIEW, SPLIT,
+            SIDEBAR, UP, RELOAD, MENU, HOME, RECENT, DOWN, SORT, FILTER, DETAILS, LIST, PREVIEW, SPLIT,
         ] {
             assert!(gtk::gsk::Path::parse(p).is_ok(), "{p}");
         }

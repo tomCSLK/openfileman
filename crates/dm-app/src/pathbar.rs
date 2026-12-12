@@ -7,7 +7,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{gio, glib};
 
-use crate::icons;
+use crate::icons::{self, draw};
 
 type NavigateFn = Rc<dyn Fn(gio::File)>;
 
@@ -15,7 +15,7 @@ pub struct PathBar {
     pub root: gtk::Stack,
     crumbs: gtk::Box,
     scroller: gtk::ScrolledWindow,
-    lead: gtk::Image,
+    lead: icons::LineIcon,
     hint: gtk::Label,
     entry: gtk::Entry,
     location: RefCell<Option<gio::File>>,
@@ -25,7 +25,7 @@ pub struct PathBar {
 
 impl PathBar {
     pub fn new() -> Rc<Self> {
-        let lead = gtk::Image::from_icon_name("user-home-symbolic");
+        let lead = icons::widget(draw::HOME, 15, 2.0);
         lead.add_css_class("dim-label");
         let crumbs = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         crumbs.set_valign(gtk::Align::Center);
@@ -178,7 +178,7 @@ impl PathBar {
             self.crumbs.remove(&child);
         }
         let (icon, parts) = segments(file);
-        self.lead.set_icon_name(Some(icon));
+        self.lead.set_path(icon);
         let last = parts.len().saturating_sub(1);
         for (i, (label, target)) in parts.into_iter().enumerate() {
             let sep = gtk::Image::new();
@@ -233,11 +233,11 @@ fn segments(file: &gio::File) -> (&'static str, Vec<(String, gio::File)>) {
     let local = file.has_uri_scheme("file");
     let mut chain = Vec::new();
     let mut cur = Some(file.clone());
-    let mut icon = if local { "drive-harddisk-symbolic" } else { "network-server-symbolic" };
+    let mut icon = if local { draw::DISK } else { draw::SERVER };
     while let Some(f) = cur {
         if local && f.equal(&home) {
             chain.push(("Persönlicher Ordner".to_string(), f));
-            icon = "user-home-symbolic";
+            icon = draw::HOME;
             break;
         }
         let parent = f.parent();
@@ -272,9 +272,9 @@ pub fn net_root_label(f: &gio::File) -> String {
 /// Besondere Orte ohne Pfad: Beschriftung und Symbol.
 pub fn special_place(file: &gio::File) -> Option<(&'static str, &'static str)> {
     if file.has_uri_scheme("recent") {
-        Some(("Zuletzt verwendet", "document-open-recent-symbolic"))
+        Some(("Zuletzt verwendet", draw::RECENT))
     } else if file.has_uri_scheme("trash") {
-        Some(("Papierkorb", "user-trash-symbolic"))
+        Some(("Papierkorb", draw::TRASH))
     } else {
         None
     }

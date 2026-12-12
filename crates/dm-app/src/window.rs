@@ -110,19 +110,18 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     bar.add_css_class("dm-header");
     bar.append(&gtk::WindowControls::new(gtk::PackType::Start));
     let sidebar_toggle = gtk::ToggleButton::builder()
-        .icon_name("sidebar-show-symbolic")
-        .tooltip_text("Seitenleiste (F9)")
         .active(crate::settings::get().sidebar)
         .build();
+    line_button(&sidebar_toggle, draw::SIDEBAR, 16, 2.0, "Seitenleiste (F9)");
     sidebar_toggle.add_css_class("flat");
     bar.append(&sidebar_toggle);
-    let back = icon_button("go-previous-symbolic", "Zurück (Alt+Links)");
+    let back = head_button(draw::BACK, "Zurück (Alt+Links)");
     back.set_action_name(Some("win.back"));
-    let forward = icon_button("go-next-symbolic", "Vor (Alt+Rechts)");
+    let forward = head_button(draw::FORWARD, "Vor (Alt+Rechts)");
     forward.set_action_name(Some("win.forward"));
-    let up = icon_button("go-up-symbolic", "Übergeordneter Ordner (Alt+Hoch, Rücktaste)");
+    let up = head_button(draw::UP, "Übergeordneter Ordner (Alt+Hoch, Rücktaste)");
     up.set_action_name(Some("win.up"));
-    let reload = icon_button("view-refresh-symbolic", "Neu laden (F5)");
+    let reload = head_button(draw::RELOAD, "Neu laden (F5)");
     reload.set_action_name(Some("win.reload"));
     for b in [&back, &forward, &up, &reload] {
         b.add_css_class("flat");
@@ -149,13 +148,18 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     about.append(Some("Über openfileman"), Some("win.about"));
     menu.append_section(None, &about);
     let menu_btn = gtk::MenuButton::builder()
-        .icon_name("open-menu-symbolic")
+        .child(&icons::widget(draw::MENU, 16, 2.0))
         .menu_model(&menu)
         .tooltip_text("Hauptmenü (F10)")
         .primary(true)
         .valign(gtk::Align::Center)
         .build();
     menu_btn.add_css_class("flat");
+    // Abstände wie bei Knöpfen mit Systemsymbol (der eigentliche Knopf steckt im Menüknopf)
+    if let Some(inner) = menu_btn.first_child() {
+        inner.add_css_class("image-button");
+    }
+    menu_btn.update_property(&[gtk::accessible::Property::Label("Hauptmenü")]);
     let search = gtk::SearchEntry::builder().width_chars(26).build();
     search.add_css_class("dm-search");
     search.set_valign(gtk::Align::Center);
@@ -1218,9 +1222,10 @@ fn folder_name(f: &gio::File) -> String {
         .unwrap_or_else(|| if f.has_uri_scheme("file") { "Rechner".into() } else { crate::pathbar::net_root_label(f) })
 }
 
-fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
-    let b = gtk::Button::from_icon_name(icon);
-    b.set_tooltip_text(Some(tooltip));
+/// Knopf der Kopfleiste (auch der Bereiche der geteilten Ansicht) mit Strichsymbol.
+pub(crate) fn head_button(path: &str, name: &str) -> gtk::Button {
+    let b = gtk::Button::new();
+    line_button(&b, path, 16, 2.0, name);
     b
 }
 
@@ -1234,10 +1239,10 @@ fn labeled(icon: icons::LineIcon, text: &str) -> (gtk::Box, gtk::Label) {
     (b, l)
 }
 
-/// Strichsymbol als Inhalt eines Knopfs der Befehlsleiste; `name` als Hinweis und für Vorleseprogramme.
-fn line_button(b: &impl IsA<gtk::Button>, path: &str, size: i32, name: &str) {
+/// Strichsymbol als Inhalt eines Knopfs der Kopf- oder Befehlsleiste; `name` als Hinweis und für Vorleseprogramme.
+fn line_button(b: &impl IsA<gtk::Button>, path: &str, size: i32, width: f32, name: &str) {
     let b = b.upcast_ref::<gtk::Button>();
-    b.set_child(Some(&icons::widget(path, size, 1.8)));
+    b.set_child(Some(&icons::widget(path, size, width)));
     // Abstände wie bei Knöpfen mit Systemsymbol
     b.add_css_class("image-button");
     b.set_tooltip_text(Some(name));
@@ -1270,7 +1275,7 @@ fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton) {
         (draw::TRASH, "In den Papierkorb (Entf)", Some("win.trash")),
     ] {
         let b = gtk::Button::new();
-        line_button(&b, icon, 17, tip);
+        line_button(&b, icon, 17, 1.8, tip);
         b.add_css_class("flat");
         // Der Fokus bleibt in der Liste, auf die sich der Befehl bezieht
         b.set_focus_on_click(false);
@@ -1328,7 +1333,7 @@ fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton) {
         (draw::APPS, "Symbole (Strg+3)", "icons"),
     ] {
         let b = gtk::ToggleButton::new();
-        line_button(&b, icon, 16, tip);
+        line_button(&b, icon, 16, 1.8, tip);
         b.set_action_name(Some("win.view"));
         b.set_action_target_value(Some(&id.to_variant()));
         views.append(&b);
@@ -1336,12 +1341,12 @@ fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton) {
     bar.append(&views);
 
     let preview = gtk::ToggleButton::builder().action_name("win.preview").build();
-    line_button(&preview, draw::PREVIEW, 17, "Vorschau (Alt+P)");
+    line_button(&preview, draw::PREVIEW, 17, 1.8, "Vorschau (Alt+P)");
     preview.add_css_class("flat");
     preview.add_css_class("dm-toggle");
     bar.append(&preview);
     let split = gtk::ToggleButton::builder().action_name("win.split").build();
-    line_button(&split, draw::SPLIT, 17, "Geteilte Ansicht (F3)");
+    line_button(&split, draw::SPLIT, 17, 1.8, "Geteilte Ansicht (F3)");
     split.add_css_class("flat");
     split.add_css_class("dm-toggle");
     bar.append(&split);

@@ -29,8 +29,7 @@ pub struct Panel {
 
 impl Panel {
     pub fn new(pane: Rc<Pane>) -> Rc<Self> {
-        let up = gtk::Button::from_icon_name("go-up-symbolic");
-        up.set_tooltip_text(Some("Übergeordneter Ordner (Alt+Hoch)"));
+        let up = crate::window::head_button(crate::icons::draw::UP, "Übergeordneter Ordner (Alt+Hoch)");
         up.add_css_class("flat");
         up.set_valign(gtk::Align::Center);
         let pathbar = PathBar::new();

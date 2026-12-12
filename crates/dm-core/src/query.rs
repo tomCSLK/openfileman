@@ -126,7 +126,7 @@ pub struct Query {
     pub types: Vec<TypeGroup>,
     /// nur Dateien (keine Ordner)
     pub files_only: bool,
-    /// nur unter diesem Ordner (Eintrag im Index; aus der Spalte „Ort“)
+    /// nur an diesem Ort (Eintrag im Index; aus der Spalte „Ort“, siehe `Index::place`)
     pub within: Option<u32>,
     pub chips: Vec<Chip>,
 }

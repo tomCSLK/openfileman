@@ -25,6 +25,7 @@ use dm_core::query::{self, Query, TypeGroup};
 use gtk::{gio, glib};
 
 use crate::fileops::test_env;
+use crate::quicklook::Subject;
 
 /// Ab diesem Alter wird der Index beim Start bzw. beim Öffnen der Suche neu eingelesen.
 const STALE: i64 = 15 * 60;
@@ -811,6 +812,7 @@ enum ScanMsg {
     Done,
 }
 
+type Callback<A> = Option<Rc<dyn Fn(A)>>;
 type OpenDir = Rc<dyn Fn(gio::File, Option<String>)>;
 
 pub struct SearchView {
@@ -848,6 +850,13 @@ pub struct SearchView {
     last: RefCell<Option<(Arc<Index>, Results, Query)>>,
     on_close: RefCell<Option<Rc<dyn Fn()>>>,
     on_open_dir: RefCell<Option<OpenDir>>,
+    /// Schnellansicht: öffnen; Trefferliste neu (ist der gezeigte Treffer noch da?)
+    on_quick: RefCell<Option<Rc<dyn Fn()>>>,
+    on_rows: RefCell<Callback<bool>>,
+    /// Mit den Pfeiltasten in der Trefferliste unterwegs: die Leertaste gehört dann nicht mehr zum Suchtext
+    moved: Cell<bool>,
+    /// Schnellansicht offen: der gewählte Treffer bleibt gewählt, auch wenn bessere dazukommen
+    pinned: Cell<bool>,
     _listener: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
@@ -982,7 +991,7 @@ impl SearchView {
         let sp = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         sp.set_hexpand(true);
         footer_box.append(&sp);
-        for (key, t) in [("↑ ↓", "auswählen"), ("Strg+I", "Name/Inhalt"), ("Enter", "öffnen"), ("Strg+Enter", "Ordner öffnen"), ("Esc", "Suche schließen")] {
+        for (key, t) in [("↑ ↓", "auswählen"), ("Strg+I", "Name/Inhalt"), ("Leertaste", "Schnellansicht"), ("Enter", "öffnen"), ("Strg+Enter", "Ordner öffnen"), ("Esc", "Suche schließen")] {
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 5);
             let k = gtk::Label::new(Some(key));
             k.add_css_class("dm-kbd");
@@ -1027,6 +1036,10 @@ impl SearchView {
             last: RefCell::new(None),
             on_close: RefCell::new(None),
             on_open_dir: RefCell::new(None),
+            on_quick: RefCell::new(None),
+            on_rows: RefCell::new(None),
+            moved: Cell::new(false),
+            pinned: Cell::new(false),
             _listener: RefCell::new(None),
         });
         this.build_columns();
@@ -1038,6 +1051,7 @@ impl SearchView {
         this.text.connect_changed(move |_| {
             with(&w, |s| {
                 s.keep.set(false);
+                s.moved.set(false);
                 s.schedule();
             })
         });
@@ -1106,6 +1120,64 @@ impl SearchView {
     /// Ordner öffnen (im aktiven Bereich), optional mit diesem Eintrag markiert.
     pub fn connect_open_dir(&self, f: impl Fn(gio::File, Option<String>) + 'static) {
         self.on_open_dir.replace(Some(Rc::new(f)));
+    }
+
+    // ─── Schnellansicht (7.2) ───
+
+    /// Leertaste auf einem Treffer.
+    pub fn connect_quick(&self, f: impl Fn() + 'static) {
+        self.on_quick.replace(Some(Rc::new(f)));
+    }
+
+    /// Die Trefferliste hat sich geändert, während die Schnellansicht offen ist; `false`: ihr Treffer ist weg.
+    pub fn connect_rows(&self, f: impl Fn(bool) + 'static) {
+        self.on_rows.replace(Some(Rc::new(f)));
+    }
+
+    fn quick(&self) {
+        let cb = self.on_quick.borrow().clone();
+        if let Some(cb) = cb {
+            cb();
+        }
+    }
+
+    /// Der gewählte Treffer für die Schnellansicht.
+    pub fn quick_subject(&self) -> Option<Subject> {
+        let at = self.selection.selected();
+        let item = self.selection.selected_item()?;
+        let r = row_of(&item);
+        let kind = if r.is_dir { dm_core::Kind::Dir } else { dm_core::Kind::File };
+        let name = r.path.file_name().map_or_else(|| r.path.clone().into_os_string(), |n| n.to_os_string());
+        let entry = dm_core::Entry::new(name, kind, false, r.size, r.mtime, false, None);
+        let position = (format!("{} von {}", thousands(at as usize + 1), thousands(self.store.n_items() as usize)), "Treffern".to_string());
+        Some(Subject { file: gio::File::for_path(&r.path), entry, position })
+    }
+
+    /// Schnellansicht auf bzw. zu. Danach geht es im Suchfeld weiter, die Leertaste öffnet sie dort wieder.
+    pub fn set_quick(&self, on: bool) {
+        self.pinned.set(on);
+        if !on {
+            self.moved.set(true);
+            self.text.grab_focus_without_selecting();
+        }
+    }
+
+    /// Voriger oder nächster Treffer.
+    pub fn step(&self, by: i64) {
+        let n = self.store.n_items() as i64;
+        if n == 0 {
+            return;
+        }
+        let sel = self.selection.selected();
+        let cur = if sel == gtk::INVALID_LIST_POSITION { -1 } else { sel as i64 };
+        let next = (cur + by).clamp(0, n - 1) as u32;
+        self.selection.set_selected(next);
+        self.list.scroll_to(next, None, gtk::ListScrollFlags::NONE, None);
+        self.moved.set(true);
+    }
+
+    pub fn open_selected(&self) {
+        self.open_at(self.selection.selected(), false);
     }
 
     /// Beim Öffnen der Suche: Ort und Einstellungen des aktiven Bereichs, optional ein Suchtext.
@@ -1525,8 +1597,9 @@ impl SearchView {
     /// beim selben Treffer lassen; `growing`: es kommen noch Treffer, der oberste bleibt gewählt, solange
     /// niemand einen anderen gewählt hat.
     fn set_rows(&self, rows: Vec<Row>, keep: bool, growing: bool) {
-        let top = growing && self.selection.selected() == 0;
-        let before = (keep && !top)
+        let pinned = self.pinned.get();
+        let top = growing && self.selection.selected() == 0 && !pinned;
+        let before = ((keep || pinned) && !top)
             .then(|| self.selection.selected_item().map(|o| row_of(&o).path.clone()))
             .flatten();
         let again = before.and_then(|p| rows.iter().position(|r| r.path == p));
@@ -1550,6 +1623,10 @@ impl SearchView {
                 }
             }
             None => {}
+        }
+        let cb = self.on_rows.borrow().clone();
+        if pinned && let Some(cb) = cb {
+            cb(again.is_some());
         }
     }
 
@@ -1976,10 +2053,17 @@ impl SearchView {
                         Key::Page_Down => 15,
                         _ => -15,
                     };
-                    let cur = if sel == gtk::INVALID_LIST_POSITION { -1 } else { sel as i64 };
-                    let next = (cur + step).clamp(0, n as i64 - 1) as u32;
-                    s.selection.set_selected(next);
-                    s.list.scroll_to(next, None, gtk::ListScrollFlags::NONE, None);
+                    s.step(step);
+                    glib::Propagation::Stop
+                }
+                // Leertaste: im Suchfeld ein Leerzeichen, erst nach den Pfeiltasten die Schnellansicht
+                Key::space | Key::KP_Space
+                    if n > 0
+                        && sel != gtk::INVALID_LIST_POSITION
+                        && !mods.intersects(gtk::accelerator_get_default_mod_mask())
+                        && (s.text.has_focus() && s.moved.get() || s.list.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN)) =>
+                {
+                    s.quick();
                     glib::Propagation::Stop
                 }
                 _ => glib::Propagation::Proceed,
@@ -1990,7 +2074,7 @@ impl SearchView {
 
     /// Prüfhilfen: `DM_SUCHE` (Suchtext), `DM_SUCHBEREICH=ordner|persoenlich|rechner`, `DM_SUCHORT=N` (N-ten
     /// Ort der Spalte „Eingrenzen“ wählen), `DM_SUCHMODUS=inhalt` (Umschalter auf „Inhalt“),
-    /// `DM_SUCHFOLGE="text|@inhalt|@ab|…"` mit `DM_SUCHFOLGE_MS` (Schritte nacheinander, Zählzeile im Terminal),
+    /// `DM_SUCHFOLGE="text|@inhalt|@ab|@schnell|…"` mit `DM_SUCHFOLGE_MS` (Schritte nacheinander, Zählzeile im Terminal),
     /// `DM_ANTWORT=open|folder` (ersten Treffer öffnen).
     fn test_fill(self: &Rc<Self>) {
         if let Some(t) = test_env("DM_SUCHE") {
@@ -2020,7 +2104,8 @@ impl SearchView {
                         "" => {}
                         "@name" => s.modes[0].set_active(true),
                         "@inhalt" => s.modes[1].set_active(true),
-                        "@ab" => s.selection.set_selected(s.selection.selected() + 1),
+                        "@ab" => s.step(1),
+                        "@schnell" => s.quick(),
                         "@index" => start(true),
                         t => s.text.set_text(t),
                     }

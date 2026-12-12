@@ -861,4 +861,30 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      angegebene Projektseite ist erst dann erreichbar), Debian-Changelog, Handbuchseite. Nicht geprüft: Anzeige in
      Zorins „Software“.
 
-Danach: Feinschliff, Arbeitsbereiche und die Einbindung in die eigene Distro.
+7. **Feinschliff** (Schritte vorgeschlagen 2026-12-12; alle Schritte freigegeben am selben Tag):
+   - 7.1 **Papierkorb:** Wiederherstellen und „Papierkorb leeren“ (mit Rückfrage), dazu Ursprungsort und Löschdatum als
+     Spalten. Bisher geht nur Rückgängig direkt nach dem Löschen und endgültiges Löschen einzelner Einträge. Zuerst ein
+     Entwurfsbild. **Entwurf 2026-12-12** auf der Leinwand (drei Bilder, „Papierkorb 7.1“), **abgenommen** am selben Tag: Die Befehlsleiste
+     zeigt im Papierkorb Wiederherstellen, Endgültig löschen und Papierkorb leeren statt der Befehle, die dort nicht gehen;
+     Wiederherstellen legt fehlende Ordner wieder an und fragt bei gleichem Namen wie beim Kopieren.
+   - 7.2 **Sofortsuche:** Dateien direkt im persönlichen Ordner unter „Ort“ als „~“ zusammenfassen (Fehler seit 4.2),
+     Schnellansicht mit der Leertaste auch für Treffer.
+     **Umgesetzt 2026-12-12, Test durch den Nutzer offen.** `Index::place`: Dateien direkt im persönlichen Ordner
+     zählen zu „~“, Dateien direkt unter `/` zu „/“. Der Filter vergleicht jetzt denselben Ort, den die Spalte zählt; vorher
+     fehlte beim Anklicken auch der Ordner selbst (Suche „bilder“, Ort „~/Bilder“). Test `orte_gehen_auf`.
+     Schnellansicht: Beim Tippen bleibt die Leertaste ein Leerzeichen; nach ↑/↓ oder einem Klick auf einen Treffer öffnet
+     sie ihn. Blättern läuft durch die Trefferliste, Enter öffnet, danach geht es im Suchfeld weiter. Kommen währenddessen
+     neue Treffer dazu, bleibt der gezeigte stehen. Geht auch in der Inhaltssuche. Geprüft mit Schnappschüssen und echten
+     Tasten (Broadway), Suchzeiten unverändert. Prüfhilfe: Schritt `@schnell` in `DM_SUCHFOLGE`.
+     Nicht im Entwurf: Hinweis „Leertaste Schnellansicht“ in der Fußzeile der Suche.
+   - 7.3 **Fehlende Dateibefehle:** Verknüpfung erstellen, Duplizieren, „Neu“ aus dem Ordner „Vorlagen“, Wiederholen
+     (Strg+Umschalt+Z), beim Ablegen mit Alt fragen (Kopieren, Verschieben, Verknüpfen).
+   - 7.4 **Ordnervergleich:** Unterordner mitvergleichen, bei „anders“ fragen, welche Seite gilt.
+   - 7.5 **Bedienbarkeit:** Namen für Vorleseprogramme an allen Knöpfen ohne Text, hoher Kontrast, große Schrift,
+     reduzierte Animationen. Dazu die Mindestbreite: Das Fenster lässt sich nicht schmaler als rund 1140 px ziehen (aufgefallen
+     bei 7.2, schon vorher so), auf einem Bildschirm mit 1920 px passt es also nicht auf die halbe Breite.
+   - 7.6 **Prüfrunde:** Prüfliste für den Nutzer mit allem, was hier nicht prüfbar war (Super+E, USB-Stick, Anmeldung,
+     SMB/SFTP, RAR, Touchpad, Ziehen mit der Maus); Befunde beheben, dazu Tempo und Speicher im Dauerbetrieb messen.
+   Nicht enthalten, nur auf Wunsch: mehrteilige Archive, Lesezeichen in der Seitenleiste (2026-12-11 nicht gewählt).
+
+Danach: Arbeitsbereiche (noch nicht näher beschrieben), erstes Release und die Einbindung in die eigene Distro.

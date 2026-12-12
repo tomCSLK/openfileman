@@ -408,7 +408,9 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
             QuickEvent::Open => {
                 let target = w.quick_subject().map(|s| (s.file, s.entry.is_dir()));
                 w.close_quick();
-                if let Some((file, dir)) = target {
+                if w.search_open() {
+                    w.search_view.open_selected();
+                } else if let Some((file, dir)) = target {
                     w.pane().open(file, dir);
                 }
             }
@@ -578,6 +580,19 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
                 pane.select_names(vec![m.into()]);
             }
             pane.focus_list();
+        }
+    });
+    let w = Rc::downgrade(&win);
+    win.search_view.connect_quick(move || {
+        if let Some(w) = w.upgrade() {
+            w.open_quick();
+            w.test_quick_keys();
+        }
+    });
+    let w = Rc::downgrade(&win);
+    win.search_view.connect_rows(move |still_there| {
+        if let Some(w) = w.upgrade() {
+            if still_there { w.sync_quick() } else { w.close_quick() }
         }
     });
     let w = Rc::downgrade(&win);
@@ -755,6 +770,9 @@ impl Win {
 
     /// Was die Schnellansicht zeigen soll: der markierte Eintrag, bei mehreren der gerade gewählte davon.
     fn quick_subject(&self) -> Option<Subject> {
+        if self.search_open() {
+            return self.search_view.quick_subject();
+        }
         let pane = self.pane();
         let n = pane.selected_count() as u32;
         let at = if n > 1 { self.quick_at.get().min(n - 1) } else { 0 };
@@ -768,14 +786,20 @@ impl Win {
         Some(Subject { file, entry, position })
     }
 
-    /// Öffnen (Leertaste in der Liste).
+    /// Öffnen (Leertaste in der Liste oder auf einem Treffer der Sofortsuche).
     fn open_quick(&self) {
-        if self.quick.is_open() || self.search_open() {
+        if self.quick.is_open() {
             return;
         }
         self.quick_at.set(0);
         let Some(subject) = self.quick_subject() else { return };
-        self.lock_actions(&["new-window", "about"]);
+        if self.search_open() {
+            // Das meiste ist schon gesperrt
+            self.enable_search_rest(false);
+            self.search_view.set_quick(true);
+        } else {
+            self.lock_actions(&["new-window", "about"]);
+        }
         // Tab bleibt in der Schnellansicht
         self.outer.set_can_focus(false);
         self.quick.show(subject);
@@ -787,13 +811,44 @@ impl Win {
         }
         self.quick.close();
         self.outer.set_can_focus(true);
+        if self.search_open() {
+            self.enable_search_rest(true);
+            self.search_view.set_quick(false);
+            return;
+        }
         self.unlock_actions();
         self.refresh();
         self.pane().focus_selected();
     }
 
+    /// Was in der Sofortsuche noch geht, in der Schnellansicht darüber aber nicht.
+    fn enable_search_rest(&self, on: bool) {
+        for name in ["search-everywhere", "settings", "shortcuts"] {
+            if let Some(a) = self.window.lookup_action(name).and_downcast::<gio::SimpleAction>() {
+                a.set_enabled(on);
+            }
+        }
+    }
+
+    /// Prüfhilfe: Tasten in der Schnellansicht der Reihe nach, z. B. DM_SCHNELLTASTEN="Right,plus,r,R"
+    fn test_quick_keys(&self) {
+        let Some(keys) = crate::fileops::test_env("DM_SCHNELLTASTEN") else { return };
+        for (i, name) in keys.split(',').map(|k| k.trim().to_string()).enumerate() {
+            let q = self.quick.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(500 + 300 * i as u64), move || {
+                let Some(key) = gtk::gdk::Key::from_name(&name) else { return eprintln!("Taste {name}?") };
+                let shift = if key == gtk::gdk::Key::R { gtk::gdk::ModifierType::SHIFT_MASK } else { gtk::gdk::ModifierType::empty() };
+                q.key(key, shift);
+            });
+        }
+    }
+
     /// Nächste oder vorige Datei: die Markierung wandert mit; sind mehrere markiert, nur durch diese.
     fn quick_step(&self, by: i32) {
+        if self.search_open() {
+            self.search_view.step(by.into());
+            return self.sync_quick();
+        }
         let pane = self.pane();
         let n = pane.selected_count() as u32;
         if n > 1 {
@@ -1670,16 +1725,7 @@ fn add_actions(win: &Rc<Win>) {
     // Schnellansicht (5.2); die Leertaste selbst fängt die Liste ab, ein Kürzel gälte auch in Textfeldern
     add("quick-look", |w| {
         w.open_quick();
-        // Prüfhilfe: Tasten der Reihe nach, z. B. DM_SCHNELLTASTEN="Right,plus,r,R"
-        let Some(keys) = crate::fileops::test_env("DM_SCHNELLTASTEN") else { return };
-        for (i, name) in keys.split(',').map(|k| k.trim().to_string()).enumerate() {
-            let q = w.quick.clone();
-            glib::timeout_add_local_once(std::time::Duration::from_millis(500 + 300 * i as u64), move || {
-                let Some(key) = gtk::gdk::Key::from_name(&name) else { return eprintln!("Taste {name}?") };
-                let shift = if key == gtk::gdk::Key::R { gtk::gdk::ModifierType::SHIFT_MASK } else { gtk::gdk::ModifierType::empty() };
-                q.key(key, shift);
-            });
-        }
+        w.test_quick_keys();
     });
     // Kontextmenü und seine Einträge (2.4)
     add("context-menu", |w| w.pane().context_from_keyboard());

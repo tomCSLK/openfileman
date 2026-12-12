@@ -695,7 +695,8 @@ impl Index {
     }
 
     /// Ort für die Spalte „Eingrenzen“: im persönlichen Ordner dessen Unterordner (`~/Bilder`), sonst die
-    /// Wurzel eines anderen Dateisystems (USB-Stick) bzw. der erste Ordner unter `/` (`/usr`).
+    /// Wurzel eines anderen Dateisystems (USB-Stick) bzw. der erste Ordner unter `/` (`/usr`). Dateien, die direkt
+    /// im persönlichen Ordner oder unter `/` liegen, gehören zu diesem selbst.
     pub(crate) fn place(&self, id: u32, home: Option<u32>) -> Option<u32> {
         let mut chain: Vec<u32> = Vec::with_capacity(16);
         let mut cur = id;
@@ -708,13 +709,15 @@ impl Index {
             cur = n.parent;
         }
         chain.reverse(); // Wurzel zuerst
+        // Nächste Ebene unter `pos`; eine Datei dort ist selbst kein Ort
+        let below = |pos: usize| chain.get(pos + 1).copied().filter(|&c| self.is_dir(c)).unwrap_or(chain[pos]);
         if let Some(h) = home
             && let Some(pos) = chain.iter().position(|&c| c == h)
         {
-            return chain.get(pos + 1).copied().or(Some(h));
+            return Some(below(pos));
         }
         let root = chain[0];
-        if self.name(root) == "/" { chain.get(1).copied() } else { Some(root) }
+        Some(if self.name(root) == "/" { below(0) } else { root })
     }
 
     /// Sucht nach `q` im Bereich. Gibt höchstens `limit` Treffer (die besten zuerst), zählt aber alle.
@@ -775,12 +778,14 @@ impl Index {
                             // damit man dort umschalten kann (wie im Entwurf: Bilder an, Dokumente daneben)
                             let type_ok = q.type_ok(group, is_dir);
                             let date_ok = q.date_ok(m);
-                            let within_ok = q.within.is_none_or(|w| self.under(id, w));
+                            // Nur wo nötig, sonst dauern Filter wie „typ:video“ spürbar länger
+                            let place = if q.within.is_some() || type_ok && date_ok { self.place(id, home) } else { None };
+                            let within_ok = q.within.is_none_or(|w| place == Some(w));
                             if date_ok && within_ok {
                                 p.types[group as usize] += 1;
                             }
                             if type_ok && date_ok
-                                && let Some(pl) = self.place(id, home)
+                                && let Some(pl) = place
                             {
                                 *p.places.entry(pl).or_default() += 1;
                             }
@@ -1037,6 +1042,32 @@ mod tests {
         let r = idx.search(&q, Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home, threads: 2, net: false });
         assert_eq!(r.total, 2);
         assert_eq!(r.facets.places.len(), 2);
+    }
+
+    /// Jeder Ort der Spalte findet beim Anklicken genau so viele Treffer, wie daneben steht.
+    #[test]
+    fn orte_gehen_auf() {
+        let d = tempfile::tempdir().unwrap();
+        let h = d.path().join("ich");
+        std::fs::create_dir_all(h.join("Notizen/alt")).unwrap();
+        for f in ["notiz1.txt", "notiz2.txt", "Notizen/notiz3.txt", "Notizen/alt/notiz4.txt", "../notiz5.txt"] {
+            std::fs::write(h.join(f), b"x").unwrap();
+        }
+        let idx = build(&[d.path().to_path_buf()], 2, &AtomicBool::new(false), &|_| {}).unwrap();
+        let p = Periods::default();
+        let home = idx.find(&h);
+        let o = || Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home, threads: 2, net: false };
+        let mut q = Query::parse("notiz", p);
+        let r = idx.search(&q, o());
+        assert_eq!(r.total, 6);
+        let mut places: Vec<(PathBuf, usize)> = r.facets.places.iter().map(|&(id, n)| (idx.path(id), n)).collect();
+        places.sort();
+        // die Dateien direkt in „ich“ zusammen, der Ordner „Notizen“ zählt zu sich selbst
+        assert_eq!(places, [(d.path().to_path_buf(), 1), (h.clone(), 2), (h.join("Notizen"), 3)]);
+        for &(id, n) in &r.facets.places {
+            q.within = Some(id);
+            assert_eq!(idx.search(&q, o()).total, n, "{}", idx.path(id).display());
+        }
     }
 
     #[test]

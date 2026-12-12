@@ -31,6 +31,7 @@ const LEFT: &[Group] = &[
             ("Strg+F", "Im Ordner suchen (filtern)"),
             ("Strg+Umschalt+F", "Überall suchen (Sofortsuche)"),
             ("Strg+I", "In der Sofortsuche: Name / Inhalt"),
+            ("↓ / Leertaste", "In der Sofortsuche: Treffer / Schnellansicht"),
             ("F9", "Seitenleiste ein/aus"),
             ("Alt+P", "Vorschau ein/aus"),
             ("Strg+Komma", "Einstellungen"),

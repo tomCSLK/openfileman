@@ -264,13 +264,14 @@ pub fn filter(index: &Index, found: &[Found], q: &Query, home: Option<u32>, p: P
         let (group, m) = (index.group(x.id), index.mtime(x.id));
         let type_ok = q.type_ok(group, false);
         let date_ok = q.date_ok(m);
-        let within_ok = q.within.is_none_or(|w| index.under(x.id, w));
+        let place = if q.within.is_some() || type_ok && date_ok { index.place(x.id, home) } else { None };
+        let within_ok = q.within.is_none_or(|w| place == Some(w));
         if date_ok && within_ok {
             types[group as usize] += 1;
         }
         if type_ok
             && date_ok
-            && let Some(pl) = index.place(x.id, home)
+            && let Some(pl) = place
         {
             *places.entry(pl).or_default() += 1;
         }

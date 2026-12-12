@@ -31,6 +31,8 @@ pub enum Job {
     Move { sources: Vec<String>, dest: String },
     /// Quellen in die neue Archivdatei `dest` (URI) packen
     Compress { sources: Vec<String>, dest: String, format: crate::archive::ArchiveFormat },
+    /// Archive in den Ordner `dest` entpacken
+    Extract { archives: Vec<String>, dest: String, password: Option<String> },
     Undo(Undo),
 }
 
@@ -63,6 +65,7 @@ pub enum JobKind {
     Copy,
     Move,
     Compress,
+    Extract,
     Undo,
 }
 
@@ -78,6 +81,7 @@ impl Job {
             Job::Copy { .. } => JobKind::Copy,
             Job::Move { .. } => JobKind::Move,
             Job::Compress { .. } => JobKind::Compress,
+            Job::Extract { .. } => JobKind::Extract,
             Job::Undo(_) => JobKind::Undo,
         }
     }
@@ -97,6 +101,8 @@ pub struct Report {
     pub not_trashable: Vec<String>,
     pub undo: Option<Undo>,
     pub cancelled: bool,
+    /// Nicht entpackt, weil das Kennwort fehlt oder nicht passt
+    pub locked: Vec<String>,
     /// Übersprungen (Konflikt „Überspringen“)
     pub skipped: usize,
     /// Kopierte bzw. verschobene Bytes
@@ -275,6 +281,9 @@ fn run(id: JobId, job: Job, control: &Control, updates: &async_channel::Sender<U
         Job::Move { sources, dest } => crate::transfer::run(id, true, &sources, &dest, control, updates, &mut r),
         Job::Compress { sources, dest, format } => {
             crate::archive::run(id, &sources, &dest, format, control, updates, &mut r)
+        }
+        Job::Extract { archives, dest, password } => {
+            crate::unpack::run(id, &archives, &dest, password.as_deref(), control, updates, &mut r)
         }
         Job::Undo(u) => undo(id, u, control, updates, &mut r),
     }

@@ -26,7 +26,7 @@ const CHUNK: u64 = 32 << 20;
 const ATTRS: &str = "standard::type,standard::size,time::modified";
 
 /// Fehler aus der Standardbibliothek als GIO-Fehler, mit deutscher Meldung des Systems.
-fn io_error(e: std::io::Error) -> glib::Error {
+pub(crate) fn io_error(e: std::io::Error) -> glib::Error {
     match e.raw_os_error() {
         Some(errno) => {
             // g_strerror liefert die übersetzte Meldung des Systems („Auf dem Gerät ist kein Speicherplatz mehr …“)
@@ -70,11 +70,13 @@ struct Work<'a> {
     apply_all: Option<ConflictAction>,
     errors: Vec<String>,
     skipped: usize,
+    /// Ohne Fortschritt (den meldet der Aufrufer)
+    quiet: bool,
 }
 
 impl Work<'_> {
     fn send(&mut self, force: bool) {
-        if force || self.last.elapsed() >= PROGRESS_EVERY {
+        if !self.quiet && (force || self.last.elapsed() >= PROGRESS_EVERY) {
             self.last = Instant::now();
             let _ = self.updates.send_blocking(Update::Progress(self.p.clone()));
         }
@@ -381,6 +383,32 @@ pub(crate) fn run(
     updates: &async_channel::Sender<Update>,
     r: &mut Report,
 ) {
+    work(id, moving, false, sources, dest, control, updates, r);
+}
+
+/// Verschieben ohne Fortschrittsmeldungen, als letzter Teil eines anderen Auftrags (Entpacken).
+pub(crate) fn move_quiet(
+    id: JobId,
+    sources: &[String],
+    dest: &str,
+    control: &Control,
+    updates: &async_channel::Sender<Update>,
+    r: &mut Report,
+) {
+    work(id, true, true, sources, dest, control, updates, r);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn work(
+    id: JobId,
+    moving: bool,
+    quiet: bool,
+    sources: &[String],
+    dest: &str,
+    control: &Control,
+    updates: &async_channel::Sender<Update>,
+    r: &mut Report,
+) {
     let dest_dir = file(dest);
     let mut w = Work {
         id,
@@ -392,6 +420,7 @@ pub(crate) fn run(
         apply_all: None,
         errors: Vec::new(),
         skipped: 0,
+        quiet,
     };
     let srcs: Vec<gio::File> = sources.iter().map(|u| file(u)).collect();
 

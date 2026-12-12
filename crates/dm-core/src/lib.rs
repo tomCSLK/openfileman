@@ -24,6 +24,7 @@ pub mod sort;
 pub mod thumbs;
 pub mod transfer;
 pub mod tree;
+pub mod unpack;
 pub mod usage;
 
 pub use category::{Category, KindFilter};

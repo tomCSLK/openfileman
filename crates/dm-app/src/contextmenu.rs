@@ -168,6 +168,10 @@ fn show(
         main.append(&action_item(draw::LINK, "Pfad kopieren", "Strg+Umschalt+C", "win.copy-path"));
         main.append(&action_item(draw::OTHER_PANE, "In anderen Bereich kopieren", "Umschalt+F5", "win.copy-to-other"));
         main.append(&action_item(draw::COMPRESS, "Komprimieren …", "", "win.compress"));
+        if crate::fileops::all_archives(&sel) {
+            main.append(&action_item(draw::EXTRACT, "Hier entpacken", "", "win.extract"));
+            main.append(&action_item(draw::FOLDER, "Entpacken nach …", "", "win.extract-to"));
+        }
         main.append(&separator());
         main.append(&action_item(draw::INFO, "Eigenschaften", "Alt+Enter", "win.properties"));
     } else {

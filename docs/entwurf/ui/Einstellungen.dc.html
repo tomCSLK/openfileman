@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>openfileman – Einstellungen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 100%; height: 900px; overflow: hidden; font-family: Inter, system-ui, sans-serif; font-size: 13px; color: {{c.fg}}; background: {{c.win}}">
+<div aria-hidden="true" style="position: absolute; inset: 0">
+<dc-import name="Main" dark="{{dark}}" hint-size="100%,900px"></dc-import>
+</div>
+<div aria-hidden="true" style="position: absolute; inset: 0; background: {{c.scrim}}"></div>
+
+<section role="dialog" aria-label="Einstellungen" style="position: absolute; top: 160px; left: 50%; margin-left: -320px; width: 640px; height: 560px; display: flex; flex-direction: column; border-radius: 14px; overflow: hidden; background: {{c.win}}; box-shadow: 0 0 0 1px {{c.border}}, 0 18px 50px rgba(0,0,0,0.35)">
+
+<header style="flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; height: 60px; padding: 0 14px 0 20px; box-sizing: border-box">
+<div style="font-size: 15px; font-weight: 600">Einstellungen</div>
+<div role="group" aria-label="Seiten" style="display: flex; gap: 4px">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+<button aria-pressed="{{t.on}}" onClick="{{t.pick}}" style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: {{t.bg}}; color: {{t.color}}; font: inherit; font-weight: 600">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{t.d}}"></path></svg>{{t.name}}</button>
+</sc-for>
+</div>
+<div style="display: flex; justify-content: flex-end">
+<button aria-label="Schließen (Esc)" title="Schließen (Esc)" style="width: 28px; height: 28px; border: 0; border-radius: 14px; background: {{c.btn}}; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+</header>
+
+<div style="flex: 1; min-height: 0; overflow-y: auto; padding: 14px 40px 32px; display: flex; flex-direction: column; gap: 26px">
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+<div>
+<h2 style="margin: 0 0 8px; font-size: 14px; font-weight: 700">{{g.title}}</h2>
+<div style="border-radius: 12px; background: {{g.c.view}}; box-shadow: 0 0 0 1px {{g.c.border}}; overflow: hidden">
+<sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; gap: 16px; min-height: 58px; padding: 10px 16px; box-sizing: border-box; border-top: {{r.line}}; opacity: {{r.opacity}}">
+<div style="flex: 1; min-width: 0">
+<div style="font-size: 14px">{{r.title}}</div>
+<div style="font-size: 12px; line-height: 1.4; color: {{r.c.dim}}; margin-top: 2px">{{r.sub}}</div>
+</div>
+<sc-if value="{{r.select}}" hint-placeholder-val="{{ false }}">
+<button aria-label="{{r.title}}: {{r.value}}" style="flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 0; border-radius: 6px; background: {{r.c.btn}}; color: {{r.c.fg}}; font: inherit">{{r.value}}
+<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
+</sc-if>
+<sc-if value="{{r.button}}" hint-placeholder-val="{{ false }}">
+<button onClick="{{r.act}}" style="flex: none; height: 34px; padding: 0 14px; border: 0; border-radius: 6px; background: {{r.bbg}}; color: {{r.bfg}}; font: inherit; font-weight: 600">{{r.value}}</button>
+</sc-if>
+<sc-if value="{{r.segment}}" hint-placeholder-val="{{ false }}">
+<div role="group" aria-label="{{r.title}}" style="flex: none; display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: {{r.c.btn}}">
+<sc-for list="{{r.options}}" as="o" hint-placeholder-count="2">
+<button aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: {{o.bg}}; color: {{o.color}}; font: inherit; font-weight: {{o.weight}}">{{o.name}}</button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{r.toggle}}" hint-placeholder-val="{{ false }}">
+<button role="switch" aria-checked="{{r.on}}" aria-label="{{r.title}}" onClick="{{r.act}}" style="flex: none; display: flex; justify-content: {{r.side}}; width: 46px; height: 26px; padding: 3px; box-sizing: border-box; border: 0; border-radius: 13px; background: {{r.track}}"><span style="display: block; width: 20px; height: 20px; border-radius: 10px; background: #ffffff; box-shadow: 0 1px 3px rgba(0,0,0,0.3)"></span></button>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-for>
+</div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"seite":{"editor":"enum","default":"allgemein","options":["allgemein","ansicht","suche"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { page: null, flags: { klick: 'Doppelklick', standard: false, hintergrund: false, versteckt: false, index: true, netz: false } };
+  }
+  renderVals() {
+    const dark = !!this.props.dark;
+    // Farben wie im Hauptfenster (Main.dc.html)
+    const c = dark
+      ? { win: '#242428', view: '#2e2e33', fg: '#f2f2f4', dim: '#a9a9ae', border: '#3d3d43', btn: '#3f3f46', seg: '#5a5a63', sel: '#24384f', accentFg: '#86b5ef', button: '#2a6fc9', off: '#55555e', scrim: 'rgba(0,0,0,0.55)' }
+      : { win: '#fafafb', view: '#ffffff', fg: '#1f1f23', dim: '#5c5c62', border: '#dadade', btn: '#e6e6ea', seg: '#ffffff', sel: '#dfecfb', accentFg: '#174f9e', button: '#2a6fc9', off: '#b4b4bb', scrim: 'rgba(0,0,0,0.4)' };
+    const f = this.state.flags;
+    const set = (k, v) => () => this.setState({ flags: Object.assign({}, this.state.flags, { [k]: v }) });
+    const page = this.state.page || this.props.seite || 'allgemein';
+    const tabs = [
+      ['allgemein', 'Allgemein', 'M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4'],
+      ['ansicht', 'Ansicht', 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01'],
+      ['suche', 'Suche', 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4'],
+    ].map(([id, name, d]) => ({ name, d, on: id === page, bg: id === page ? c.sel : 'transparent', color: id === page ? c.accentFg : c.fg, pick: () => this.setState({ page: id }) }));
+
+    const select = (title, sub, value) => ({ title, sub, value, select: true });
+    const toggle = (title, sub, key, enabled) => ({ title, sub, toggle: true, on: f[key], act: set(key, !f[key]), side: f[key] ? 'flex-end' : 'flex-start', track: f[key] ? c.button : c.off, opacity: enabled === false ? 0.5 : 1 });
+    const segment = (title, sub, key, names) => ({ title, sub, segment: true, options: names.map(name => ({ name, on: f[key] === name, pick: set(key, name), bg: f[key] === name ? c.seg : 'transparent', color: c.fg, weight: f[key] === name ? 600 : 400 })) });
+    const pages = {
+      allgemein: [
+        { title: 'Start', rows: [select('Neue Fenster öffnen mit', 'Auch: zuletzt geöffneter Ordner oder ein eigener', 'Persönlicher Ordner')] },
+        { title: 'Öffnen', rows: [segment('Dateien und Ordner öffnen mit', 'Bei Einfachklick markieren Strg, Umschalt oder Aufziehen', 'klick', ['Doppelklick', 'Einfachklick'])] },
+        { title: 'Standard-Dateimanager', rows: [
+          f.standard
+            ? { title: 'openfileman ist der Standard', sub: 'Ordner, USB-Sticks, Papierkorb und Super+E öffnen openfileman', button: true, value: 'Zurück zu „Dateien“', act: () => this.setState({ flags: Object.assign({}, f, { standard: false, hintergrund: false }) }), bbg: c.btn, bfg: c.fg }
+            : { title: '„Dateien“ ist der Standard', sub: 'Mit openfileman öffnen Ordner, USB-Sticks, Papierkorb und Super+E hier. „Dateien“ bleibt installiert.', button: true, value: 'openfileman verwenden', act: () => this.setState({ flags: Object.assign({}, f, { standard: true, hintergrund: true }) }), bbg: c.button, bfg: '#ffffff' },
+          toggle('Im Hintergrund bereit', '„Im Ordner anzeigen“ aus Browser und anderen Programmen öffnet openfileman. Startet mit der Anmeldung, braucht ohne Fenster etwa 50 MB, mit Suchindex 170 MB Speicher.', 'hintergrund', true),
+        ] },
+      ],
+      ansicht: [
+        { title: 'Neue Fenster und Tabs', rows: [
+          select('Ansicht', 'Auch fest: Details, Liste oder Symbole', 'Wie zuletzt'),
+          toggle('Versteckte Dateien zeigen', 'Jederzeit umschaltbar mit Strg+H', 'versteckt'),
+        ] },
+        { title: 'Vorschaubilder', rows: [
+          select('Vorschaubilder erzeugen', 'Auch: überall oder nie. Auf Netzlaufwerken muss dafür jede Datei übertragen werden.', 'Auf diesem Rechner'),
+        ] },
+      ],
+      suche: [
+        { title: 'Sofortsuche', rows: [
+          toggle('Alle Dateien im Index halten', 'Findet Dateien auf der ganzen Platte sofort. Ohne Index geht nur die Suche im geöffneten Ordner.', 'index'),
+          toggle('Netzlaufwerke mit aufnehmen', 'Nur verbundene; das erste Einlesen kann dauern', 'netz', f.index),
+        ] },
+        { title: 'Index', rows: [
+          { title: '1.284.310 Einträge', sub: 'Aktuell · zuletzt ganz gelesen heute 08:12 · 63 MB auf der Platte', button: true, value: 'Neu aufbauen', act: () => {}, bbg: c.btn, bfg: c.fg, opacity: f.index ? 1 : 0.5 },
+        ] },
+      ],
+    };
+    const groups = pages[page].map(g => ({ title: g.title, c, rows: g.rows.map((r, i) => Object.assign({ c, opacity: 1, line: i ? '1px solid ' + c.border : '0' }, r)) }));
+    return { dark, c, tabs, groups };
+  }
+}
+</script>
+</body>
+</html>

@@ -638,6 +638,126 @@ pub fn compress(ctx: &Ctx, pane: &Rc<Pane>) {
     name.select_region(0, -1);
 }
 
+// ─── Entpacken ──────────────────────────────────────────────────────────────
+
+/// Sind alles Archive (und überhaupt etwas markiert)?
+pub fn all_archives(sel: &[(gio::File, dm_core::Entry)]) -> bool {
+    !sel.is_empty() && sel.iter().all(|(_, e)| !e.is_dir() && dm_core::unpack::is_archive(&e.content_type))
+}
+
+/// „Hier entpacken“
+pub fn extract(ctx: &Ctx, pane: &Rc<Pane>) {
+    let sel = pane.selected();
+    if all_archives(&sel) {
+        start_extract(ctx, pane, uris(&sel), pane.location(), None);
+    }
+}
+
+/// „Entpacken nach …“: erst den Ordner wählen.
+pub fn extract_to(ctx: &Ctx, pane: &Rc<Pane>) {
+    let sel = pane.selected();
+    if !all_archives(&sel) {
+        return;
+    }
+    let (ctx2, pane2) = (ctx.clone(), pane.clone());
+    let go = move |dest: gio::File| start_extract(&ctx2, &pane2, uris(&sel), dest, None);
+    if let Some(dir) = test_env("DM_ENTPACKEN_NACH") {
+        return go(gio::File::for_path(dir));
+    }
+    let d = gtk::FileDialog::builder()
+        .title("Entpacken nach")
+        .accept_label("Entpacken")
+        .initial_folder(&pane.location())
+        .modal(true)
+        .build();
+    d.select_folder(Some(&ctx.window), None::<&gio::Cancellable>, move |r| {
+        // Fehler heißt hier: abgebrochen
+        if let Ok(dest) = r {
+            go(dest);
+        }
+    });
+}
+
+fn start_extract(ctx: &Ctx, pane: &Rc<Pane>, archives: Vec<String>, dest: gio::File, password: Option<String>) {
+    let place = dest.basename().map(|b| b.to_string_lossy().into_owned()).unwrap_or_default();
+    let title = format!("{} → {place}", what_uris(&archives));
+    let tried = password.is_some();
+    let (ctx2, pane2) = (ctx.clone(), pane.clone());
+    let job = Job::Extract { archives, dest: dest.uri().to_string(), password };
+    let id = run(job, move |r| {
+        let ok = r.errors.is_empty() && r.locked.is_empty() && !r.cancelled;
+        let text = match (&r.done[..], r.cancelled) {
+            (_, true) => "Entpacken abgebrochen".to_string(),
+            ([], _) if !r.locked.is_empty() => format!("{} braucht ein Kennwort", what_uris(&r.locked)),
+            ([], _) => "Nichts entpackt".to_string(),
+            (done, _) if pane2.location().equal(&dest) => format!("{} entpackt", what_uris(done)),
+            (done, _) => format!("{} nach „{place}“ entpackt", what_uris(done)),
+        };
+        let shown = crate::transfers::finish(r.id, ok, text.clone());
+        if !shown && !r.done.is_empty() {
+            let toast = adw::Toast::new(&text);
+            if r.undo.is_some() {
+                toast.set_button_label(Some("Rückgängig"));
+                toast.set_action_name(Some("win.undo"));
+            }
+            ctx2.add(toast);
+        }
+        show_errors(&ctx2, "Nicht alles wurde entpackt", &r.errors);
+        if !r.results.is_empty() && pane2.location().equal(&dest) {
+            let names = r.results.iter().filter_map(|u| gio::File::for_uri(u).basename());
+            pane2.select_names(names.map(|b| b.into_os_string()).collect());
+        }
+        pane2.after_change();
+        if !r.locked.is_empty() && !r.cancelled {
+            ask_password(&ctx2, &pane2, r.locked, dest, tried);
+        }
+    });
+    crate::transfers::register(id, "Entpacken", title);
+}
+
+/// Kennwort abfragen und die verschlüsselten Archive noch einmal versuchen. Es wird nirgends gespeichert.
+fn ask_password(ctx: &Ctx, pane: &Rc<Pane>, locked: Vec<String>, dest: gio::File, wrong: bool) {
+    let body = match locked.as_slice() {
+        [one] => format!("„{}“ ist verschlüsselt.", ops_label(one)),
+        many => format!("{} Archive sind verschlüsselt. Das Kennwort wird bei allen versucht.", many.len()),
+    };
+    let d = adw::AlertDialog::new(Some("Kennwort zum Entpacken"), Some(&body));
+    let entry = gtk::PasswordEntry::builder().show_peek_icon(true).activates_default(true).build();
+    entry.update_property(&[gtk::accessible::Property::Label("Kennwort")]);
+    let hint = gtk::Label::builder().label("Das Kennwort passt nicht.").xalign(0.0).visible(wrong).build();
+    hint.add_css_class("error");
+    hint.add_css_class("caption");
+    let fields = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    fields.append(&entry);
+    fields.append(&hint);
+    d.set_extra_child(Some(&fields));
+    d.add_response("cancel", "Abbrechen");
+    d.add_response("extract", "Entpacken");
+    d.set_response_appearance("extract", adw::ResponseAppearance::Suggested);
+    d.set_default_response(Some("extract"));
+    d.set_close_response("cancel");
+    d.set_response_enabled("extract", false);
+    let (d2, hint2) = (d.clone(), hint.clone());
+    entry.connect_changed(move |e| {
+        hint2.set_visible(false);
+        d2.set_response_enabled("extract", !e.text().is_empty());
+    });
+    let (ctx2, pane2, entry2) = (ctx.clone(), pane.clone(), entry.clone());
+    d.connect_response(None, move |_, resp| {
+        if resp == "extract" {
+            let password = Some(entry2.text().to_string());
+            start_extract(&ctx2, &pane2, locked.clone(), dest.clone(), password);
+        }
+    });
+    d.present(Some(&ctx.window));
+    entry.grab_focus();
+    // Nur im Prüfmodus: `DM_KENNWORT`, nur beim ersten Mal
+    if let Some(p) = test_env("DM_KENNWORT").filter(|_| !wrong) {
+        entry.set_text(&p);
+        test_answer(&d);
+    }
+}
+
 fn dir_of(f: &gio::File) -> gio::File {
     f.parent().unwrap_or_else(|| f.clone())
 }

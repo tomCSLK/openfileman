@@ -803,8 +803,23 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Anmeldung, Aufruf aus Browser und Desktop-Symbolen, ob das Fenster unter Wayland nach vorn kommt.
    - 6.2 **Entpacken** wie im Windows-Explorer, direkt im Programm (Nutzer, 2026-12-12): Archiv markieren und „Entpacken“
      wählen; „Hier entpacken“ und „Entpacken nach …“, mit Fortschritt und Konfliktfrage wie beim Kopieren.
+     **Umgesetzt 2026-12-12, Test durch den Nutzer offen.** Kern `unpack.rs`, Oberfläche in `fileops.rs`. Knopf
+     „Entpacken“ in der Befehlsleiste (nur bei markierten Archiven, Ergänzung zum Entwurf) und zwei Einträge im
+     Kontextmenü, auch für mehrere Archive. Ein einzelner Eintrag im Archiv kommt direkt ins Ziel, mehrere in einen Ordner
+     mit dem Namen des Archivs; gibt es ihn schon, wird zusammengeführt und je Datei gefragt. Rückgängig legt Entpacktes in
+     den Papierkorb.
+     - ZIP und TAR (gzip, xz, bzip2, zstd) und einzeln gepackte Dateien liest das Programm selbst, 7z, RAR, CAB, ISO und
+       Verschlüsseltes `7z` in der Sandbox. Das Kennwort geht über die Eingabe an `7z` und wird nicht gespeichert.
+     - Entpackt wird in einen versteckten Arbeitsordner im Ziel; bei Fehler, Abbruch oder falschem Kennwort bleibt nichts
+       liegen. Pfade mit „..“, Schreiben durch Verknüpfungen, setuid und Gerätedateien werden abgewehrt.
+     Grenzen: RAR braucht zusätzlich das Paket `7zip-rar`; mehrteilige Archive gehen nicht; bei `7z` wirkt Pause erst beim
+     nächsten Archiv; nur lokale Ordner. Ein Doppelklick öffnet Archive weiter mit der Standardanwendung.
+     Geprüft: Tests im Kern (auch bösartige, beschädigte, abgebrochene, verschlüsselte Archive), Oberfläche per
+     Schnappschuss. Nicht geprüft: RAR, ISO, Netzlaufwerke, der Ordner-Dialog von „Entpacken nach …“ von Hand.
    - 6.3 **Einstellungen:** zuerst ein Entwurfsbild zur Abnahme, dann der Dialog hinter dem Knopf in der Seitenleiste
      (Startordner, Standardansicht, versteckte Dateien, Einfach-/Doppelklick, Vorschaubilder, Suchindex).
+     Entwurf am 2026-12-12 auf die Leinwand gelegt (drei Seiten: Allgemein, Ansicht, Suche; 6.4 steckt in „Allgemein“),
+     abgenommen am selben Tag.
    - 6.4 **Standard-Dateimanager:** Schalter in den Einstellungen (Ordner, USB, Papierkorb, Super+E), dazu der Betrieb im
      Hintergrund; jederzeit zurückstellbar. „Dateien“ bleibt installiert (Zorins Desktop-Symbole brauchen es).
    - 6.5 **Paket:** eigenes Programmsymbol, Beschreibung für die Softwareverwaltung, Installieren, Aktualisieren und

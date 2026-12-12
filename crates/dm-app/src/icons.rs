@@ -29,6 +29,7 @@ pub mod draw {
     pub const LINK: &str = "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1";
     pub const OTHER_PANE: &str = "M3 4h18v16H3zM12 4v16M6 12h4M8 10l2 2-2 2";
     pub const COMPRESS: &str = "M3 4h18v4H3zM5 8v12h14V8M10 12h4";
+    pub const EXTRACT: &str = "M3 4h18v4H3zM5 8v12h14V8M12 17.5v-6M9.5 14l2.5-2.5 2.5 2.5";
     pub const INFO: &str = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7h.01";
     pub const PLAY: &str = "M7 4.5v15l12-7.5z";
     pub const BACK: &str = "M15 18l-6-6 6-6";
@@ -224,7 +225,7 @@ mod tests {
     fn paths_are_readable() {
         use super::draw::*;
         for p in [
-            CUT, COPY, RENAME, TRASH, OPEN, APPS, TAB, TERMINAL, LINK, OTHER_PANE, COMPRESS, INFO, PLAY, BACK, FORWARD,
+            CUT, COPY, RENAME, TRASH, OPEN, APPS, TAB, TERMINAL, LINK, OTHER_PANE, COMPRESS, EXTRACT, INFO, PLAY, BACK, FORWARD,
             NEW_FOLDER, NEW_FILE, PASTE, FOLDER, SERVER, DISK, EJECT, PLUS, MINUS, CLOSE, FULLSCREEN, TURN_LEFT, TURN_RIGHT,
             SIDEBAR, UP, RELOAD, MENU, HOME, RECENT, DOWN, SORT, FILTER, DETAILS, LIST, PREVIEW, SPLIT,
         ] {

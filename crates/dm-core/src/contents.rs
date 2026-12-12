@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{self, BufReader, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -114,14 +114,14 @@ impl<R: Read> Read for Limited<'_, R> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Packed {
+pub(crate) enum Packed {
     Gzip,
     Xz,
     Bzip2,
     Zstd,
 }
 
-fn compression(head: &[u8]) -> Option<Packed> {
+pub(crate) fn compression(head: &[u8]) -> Option<Packed> {
     [
         (&b"\x1f\x8b"[..], Packed::Gzip),
         (b"\xfd7zXZ\0", Packed::Xz),
@@ -133,7 +133,7 @@ fn compression(head: &[u8]) -> Option<Packed> {
 }
 
 /// Kennung `ustar` oder, in alten TARs ohne Kennung (z. B. in manchen Debian-Paketen), die Prüfsumme des Kopfes.
-fn is_tar(head: &[u8]) -> bool {
+pub(crate) fn is_tar(head: &[u8]) -> bool {
     if head.get(257..262) == Some(b"ustar") {
         return true;
     }
@@ -143,13 +143,63 @@ fn is_tar(head: &[u8]) -> bool {
     u32::from_str_radix(text.trim_matches([' ', '\0']), 8) == Ok(sum)
 }
 
-fn unpack<'a>(r: impl Read + 'a, how: Packed) -> Option<Box<dyn Read + 'a>> {
+pub(crate) fn unpack<'a>(r: impl Read + 'a, how: Packed) -> Option<Box<dyn Read + 'a>> {
     Some(match how {
         Packed::Gzip => Box::new(flate2::read::MultiGzDecoder::new(r)),
         Packed::Xz => Box::new(lzma_rust2::XzReader::new(r, true)),
         Packed::Bzip2 => Box::new(bzip2::read::MultiBzDecoder::new(r)),
-        Packed::Zstd => Box::new(ruzstd::decoding::StreamingDecoder::new(r).ok()?),
+        Packed::Zstd => Box::new(Zstd::new(r)?),
     })
+}
+
+/// zstd aus mehreren Stücken hintereinander (so schreiben es z. B. Programme, die mit mehreren Kernen packen); der
+/// Entpacker selbst hört nach dem ersten auf.
+struct Zstd<R: Read> {
+    decoder: ruzstd::decoding::FrameDecoder,
+    source: BufReader<R>,
+}
+
+impl<R: Read> Zstd<R> {
+    fn new(r: R) -> Option<Self> {
+        let mut z = Self { decoder: ruzstd::decoding::FrameDecoder::new(), source: BufReader::new(r) };
+        z.next_frame().ok()?.then_some(z)
+    }
+
+    /// Nächstes Stück beginnen; `false` am Ende der Datei.
+    fn next_frame(&mut self) -> io::Result<bool> {
+        use ruzstd::decoding::errors::{FrameDecoderError, ReadFrameHeaderError};
+        while !self.source.fill_buf()?.is_empty() {
+            match self.decoder.init(&mut self.source) {
+                Ok(()) => return Ok(true),
+                // Zusatzangaben ohne Inhalt
+                Err(FrameDecoderError::ReadFrameHeaderError(ReadFrameHeaderError::SkipFrame { length, .. })) => {
+                    io::copy(&mut Read::by_ref(&mut self.source).take(length.into()), &mut io::sink())?;
+                }
+                Err(e) => return Err(io::Error::other(e)),
+            }
+        }
+        Ok(false)
+    }
+}
+
+impl<R: Read> Read for Zstd<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        while self.decoder.can_collect() == 0 && !buf.is_empty() {
+            if !self.decoder.is_finished() {
+                let one = ruzstd::decoding::BlockDecodingStrategy::UptoBlocks(1);
+                self.decoder.decode_blocks(&mut self.source, one).map_err(io::Error::other)?;
+            } else if !self.next_frame()? {
+                return Ok(0);
+            }
+        }
+        self.decoder.read(buf)
+    }
+}
+
+/// RAR nach der Kennung.
+pub(crate) fn is_rar(path: &Path) -> bool {
+    let mut head = [0; 6];
+    File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"Rar!\x1a\x07"
 }
 
 fn stream(r: impl Read, head: &[u8], name: &str) -> Result<Contents, Problem> {

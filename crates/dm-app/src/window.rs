@@ -68,6 +68,8 @@ struct Win {
     filter_label: gtk::Label,
     /// „Neu ▾“ in der Befehlsleiste (Anker für das Namensfeld beim Anlegen)
     new_btn: gtk::MenuButton,
+    /// „Entpacken“, nur bei markierten Archiven
+    extract: gtk::Box,
     /// Knopf „Übertragungen“ in der Statuszeile samt Karte (2.2)
     transfers: Rc<crate::transfers::Panel>,
     /// Liegen Dateien in der Zwischenablage? (für „Einfügen“)
@@ -240,7 +242,7 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
     let header = gtk::WindowHandle::builder().child(&bar).build();
 
     // ─── Befehlsleiste ───
-    let (cmdbar, filter_label, preview_toggle, new_btn) = command_bar();
+    let (cmdbar, filter_label, preview_toggle, new_btn, extract) = command_bar();
 
     // ─── Statuszeile ───
     let status = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
@@ -376,6 +378,7 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
         timing,
         filter_label,
         new_btn,
+        extract,
         transfers,
         clip_files: Cell::new(crate::fileops::clipboard_has_files(&window.clipboard())),
         ops: crate::fileops::Ctx { window: window.clone(), toasts: ops_toasts },
@@ -1254,6 +1257,10 @@ impl Win {
         enable("terminal", !typing && (pane.location().path().is_some() || n > 0));
         enable("copy-path", !typing && (n > 0 || !virt));
         enable("compress", !typing && n > 0 && !virt && pane.location().path().is_some());
+        let archives = !virt && pane.location().path().is_some() && crate::fileops::all_archives(&sel);
+        enable("extract", !typing && archives);
+        enable("extract-to", !typing && archives);
+        self.extract.set_visible(archives);
         enable("properties", !typing && (n > 0 || !virt));
         enable("context-menu", !typing);
         enable("quick-look", !typing && n > 0);
@@ -1351,7 +1358,7 @@ fn line_button(b: &impl IsA<gtk::Button>, path: &str, size: i32, width: f32, nam
 }
 
 /// Befehlsleiste wie im Entwurf, mit dessen Strichsymbolen.
-fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton) {
+fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton, gtk::Box) {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     bar.add_css_class("dm-commandbar");
 
@@ -1422,6 +1429,23 @@ fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton) {
     filter_btn.add_css_class("flat");
     bar.append(&filter_btn);
 
+    // Nicht im Entwurf (Wunsch des Nutzers, Schritt 6.2). Ganz hinten, damit beim Erscheinen nichts verrutscht
+    let extract = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    extract.append(&separator());
+    let child = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    child.append(&icons::widget(draw::EXTRACT, 16, 1.8));
+    child.append(&gtk::Label::new(Some("Entpacken")));
+    let b = gtk::Button::builder()
+        .child(&child)
+        .action_name("win.extract")
+        .tooltip_text("Hier entpacken (anderer Ordner: Rechtsklick, „Entpacken nach …“)")
+        .focus_on_click(false)
+        .build();
+    b.add_css_class("flat");
+    extract.append(&b);
+    extract.set_visible(false);
+    bar.append(&extract);
+
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     spacer.set_hexpand(true);
     bar.append(&spacer);
@@ -1451,7 +1475,7 @@ fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton) {
     split.add_css_class("flat");
     split.add_css_class("dm-toggle");
     bar.append(&split);
-    (bar, filter_label, preview, new_btn)
+    (bar, filter_label, preview, new_btn, extract)
 }
 
 fn separator() -> gtk::Separator {
@@ -1687,6 +1711,8 @@ fn add_actions(win: &Rc<Win>) {
         w.window.clipboard().set_text(&paths.join("\n"));
         w.ops.toast(&if paths.len() == 1 { "Pfad kopiert".to_string() } else { format!("{} Pfade kopiert", paths.len()) });
     });
+    add("extract", |w| crate::fileops::extract(&w.ops, &w.pane()));
+    add("extract-to", |w| crate::fileops::extract_to(&w.ops, &w.pane()));
     add("compress", |w| crate::fileops::compress(&w.ops, &w.pane()));
     // Eigenschaften (2.5); nach geänderten Rechten die Vorschau neu lesen
     let action = gio::SimpleAction::new("properties", None);

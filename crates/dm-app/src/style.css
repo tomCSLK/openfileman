@@ -532,6 +532,12 @@ row.dm-prop > box.header > box.title > label.subtitle { font-size: 1em; opacity:
 .dm-cmp.differs, .dm-cmp-pill.differs { background-color: alpha(@red_3, 0.2); color: mix(@red_4, currentColor, 0.6); }
 /* Kachel: Abzeichen oben rechts auf dem Symbol, etwas kleiner */
 .dm-icons .dm-cmp { font-size: 0.75em; padding: 0 6px; font-weight: 700; }
+/* Auf Vorschaubildern deckend (Entwurf), sonst scheint das Foto durch: dieselbe Tönung über dem Listengrund */
+.dm-icons .dm-cmp.older { background-color: mix(@view_bg_color, @view_fg_color, 0.1); color: mix(@view_bg_color, @view_fg_color, 0.75); }
+.dm-icons .dm-cmp.only-l { background-color: mix(@view_bg_color, @blue_3, 0.22); }
+.dm-icons .dm-cmp.only-r { background-color: mix(@view_bg_color, @green_3, 0.22); }
+.dm-icons .dm-cmp.newer { background-color: mix(@view_bg_color, @orange_3, 0.25); }
+.dm-icons .dm-cmp.differs { background-color: mix(@view_bg_color, @red_3, 0.2); }
 
 /* Netzort in der Kopfzeile des Bereichs (Phase 3, Entwurf „smb · 4 ms“) */
 .dm-net-state { font-size: 0.85em; color: alpha(currentColor, 0.68); padding: 0 6px; }

@@ -16,6 +16,6 @@ flate2.workspace = true
 lzma-rust2.workspace = true
 kamadak-exif.workspace = true
 memchr.workspace = true
-
-[dev-dependencies]
+# Arbeitsordner für neue Vorschaubilder
 tempfile.workspace = true
+

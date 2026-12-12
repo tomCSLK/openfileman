@@ -433,23 +433,22 @@ impl Pane {
                 let (cell, image, label) = if big {
                     let cell = gtk::Box::new(gtk::Orientation::Vertical, 6);
                     // Breit genug für übliche Namen wie „IMG_4801.jpg“; übriger Platz geht gleichmäßig an die Spalten
-                    cell.set_width_request(112);
-                    let image = gtk::Image::new();
-                    image.set_pixel_size(64);
+                    let image = crate::thumbs::Tile::default();
+                    image.set_halign(gtk::Align::Center);
                     let label = gtk::Label::builder()
                         .ellipsize(gtk::pango::EllipsizeMode::End)
                         .max_width_chars(16)
                         .justify(gtk::Justification::Center)
                         .build();
                     label.add_css_class("dm-icon-name");
-                    (cell, image, label)
+                    (cell, image.upcast::<gtk::Widget>(), label)
                 } else {
                     let cell = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                     cell.set_width_request(240);
                     let image = gtk::Image::new();
                     image.set_pixel_size(18);
                     let label = gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build();
-                    (cell, image, label)
+                    (cell, image.upcast(), label)
                 };
                 if big {
                     // Abzeichen oben rechts auf dem Symbol (Entwurf)
@@ -478,18 +477,27 @@ impl Pane {
                 let e = item.entry();
                 let cell = li.child().and_downcast::<gtk::Box>().expect("Box");
                 let first = cell.first_child().expect("Symbol");
-                let image = match first.clone().downcast::<gtk::Overlay>() {
-                    Ok(o) => o.child().and_downcast::<gtk::Image>().expect("Image"),
-                    Err(w) => w.downcast::<gtk::Image>().expect("Image"),
-                };
-                if let (Some(p), Some(b)) = (weak.upgrade(), find_badge(cell.upcast_ref(), 2)) {
+                let pane = weak.upgrade();
+                if let (Some(p), Some(b)) = (&pane, find_badge(cell.upcast_ref(), 2)) {
                     paint_badge(&b, p.compare.borrow().as_ref(), &e.name);
                 }
                 let dark = adw::StyleManager::default().is_dark();
-                let texture = if big { icons::file_sized(Category::of(&e), dark, 128) } else { icons::file(Category::of(&e), dark) };
-                match texture {
-                    Some(t) => image.set_paintable(Some(&t)),
-                    None => image.set_from_gicon(&gio::content_type_get_symbolic_icon(&e.content_type)),
+                if let Some(tile) = tile_of(&first) {
+                    // Erst das Symbol, das Vorschaubild kommt nach (liegt es im Speicher, gleich)
+                    tile.set_icon(icons::file_sized(Category::of(&e), dark, 128));
+                    if let Some(p) = &pane {
+                        let (t, kind) = (tile.downgrade(), e.content_type.clone());
+                        crate::thumbs::request(&tile, &p.file_of(&e), &e, crate::thumbs::TILE, move |texture| {
+                            if let Some(t) = t.upgrade() {
+                                t.set_thumb(texture, &kind);
+                            }
+                        });
+                    }
+                } else if let Some(image) = first.downcast_ref::<gtk::Image>() {
+                    match icons::file(Category::of(&e), dark) {
+                        Some(t) => image.set_paintable(Some(&t)),
+                        None => image.set_from_gicon(&gio::content_type_get_symbolic_icon(&e.content_type)),
+                    }
                 }
                 first.next_sibling().and_downcast::<gtk::Label>().expect("Label").set_text(&e.display);
                 if e.hidden {
@@ -506,6 +514,9 @@ impl Pane {
                 let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
                 if let (Some(item), Some(w)) = (li.item().and_downcast::<Item>(), li.child()) {
                     item.clear_widget(&w);
+                }
+                if let Some(tile) = li.child().and_then(|c| c.first_child()).and_then(|f| tile_of(&f)) {
+                    crate::thumbs::cancel(&tile);
                 }
             });
             grid.set_factory(Some(&factory));
@@ -549,6 +560,10 @@ impl Pane {
     fn connect_signals(self: &Rc<Self>) {
         // Schmaler Bereich: „Typ“ weg, damit der Name lesbar bleibt (Breite = sichtbarer Teil der Liste)
         let w = Rc::downgrade(self);
+        // Vorschaubilder für das, was jetzt zu sehen ist
+        self.root.vadjustment().connect_value_changed(|_| crate::thumbs::pump());
+        self.root.vadjustment().connect_page_size_notify(|_| crate::thumbs::pump());
+        self.root.connect_map(|_| crate::thumbs::pump());
         self.root.hadjustment().connect_page_size_notify(move |adj| {
             let width = adj.page_size();
             let w = w.clone();
@@ -1835,6 +1850,11 @@ impl Pane {
             free: st.free,
         }
     }
+}
+
+/// Bildfläche einer Kachel (liegt unter dem Abzeichen).
+fn tile_of(first: &gtk::Widget) -> Option<crate::thumbs::Tile> {
+    first.downcast_ref::<gtk::Overlay>()?.child().and_downcast()
 }
 
 fn column_sorter(column: SortColumn) -> gtk::CustomSorter {

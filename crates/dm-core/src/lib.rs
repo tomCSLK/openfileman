@@ -15,6 +15,7 @@ pub mod ops;
 pub mod query;
 pub mod rename;
 pub mod sort;
+pub mod thumbs;
 pub mod transfer;
 pub mod tree;
 pub mod usage;

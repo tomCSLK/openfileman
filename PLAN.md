@@ -687,8 +687,33 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      und Zwischenspeicher unter dem neuen Namen (alte Einstellungen werden übernommen, der alte Index gelöscht),
      Testpaket `openfileman_0.1.0-1` mit Conflicts/Replaces auf `dateimanager`, Repo `tomCSLK/openfileman`,
      Ordner `~/Claude/Projekte/openfileman`. Ältere Einträge in diesem Plan nennen noch die alten Namen.
-5. **Vorschau:** Leertaste wie Quick Look (Bilder, Text/Code, Markdown, PDF, Archive), Vorschaubilder nach
-   freedesktop-Standard (auch in der Symbolansicht und im Vorschaubereich).
+5. **Vorschau:** Leertaste wie Quick Look (Bilder, Text/Code, Markdown, PDF, Archive, Office, Video, Musik),
+   Vorschaubilder nach freedesktop-Standard (auch in der Symbolansicht und im Vorschaubereich).
+   Schritte (Nutzer, 2026-12-12; 5.5 auf Wunsch des Nutzers dazugekommen), jeder einzeln nach „go“:
+   - 5.1 **Vorschaubilder** in der Symbolansicht und im Vorschaubereich.
+     **Umgesetzt 2026-12-12, Test durch den Nutzer offen.** `dm-core/thumbs.rs` (Ablage, Programme, Sandbox),
+     `dm-app/thumbs.rs` (Aufträge, Speicher, Kachel). Ablage `~/.cache/thumbnails` gemeinsam mit „Dateien“ (beide
+     erkennen die Bilder des anderen an); Merker für „kein Bild möglich“ in `fail/openfileman`. Erzeugt wird mit den
+     im System eingetragenen Programmen (`*.thumbnailer`: Bilder, PDF, Video, Schriften, SVG, EXE, AppImage, E-Books,
+     Kamera-Rohdaten …), höchstens 4 zugleich, mit niedrigem Vorrang, höchstens 20 s je Datei und nur für das, was
+     zu sehen ist (3000 Fotos: 30 Bilder beim Öffnen, der Rest beim Scrollen). Jedes Programm läuft in `bwrap`: ohne
+     Netz, ohne Persönlichen Ordner, die Datei nur lesbar (Namen in der Sandbox wie bei GNOME, sonst sperrt das
+     AppArmor-Profil von Evince). Gemessen: Foto rund 30 ms, PDF 80–100 ms, Video 0,5 s; aus der Ablage sofort.
+     Von Netzlaufwerken wird nichts erzeugt, Vorhandenes aber gezeigt. Gerade geschriebene Dateien kommen nach 2 s
+     dran, Bilder über 128 MB bleiben beim Symbol. Die GNOME-Einstellung zum Abschalten gilt auch hier. Kachel nach
+     dem Entwurf: Bildfläche 120 × 84, Ecken 6 px; dazu eine feine Kante, damit weiße PDF-Seiten sichtbar sind
+     (nicht im Entwurf). „Details“ und „Liste“ behalten die Symbole (wie im Entwurf). Sehr kleine Bilder
+     (z. B. 16 × 16) vergrößert das Systemprogramm, wie in „Dateien“. Abzeichen des Ordnervergleichs auf
+     Kacheln jetzt deckend (Entwurf), vorher schien das Foto durch. Paket: hängt jetzt von `bubblewrap` ab.
+   - 5.2 **Schnellansicht** (Leertaste): Grundgerüst und Bilder; Pfeiltasten zur nächsten Datei, Enter öffnet,
+     Leertaste/Esc schließt, Zoom und Drehen nur in der Ansicht; sonst Symbol und Eigenschaften. Auch auf
+     Netzlaufwerken. Im Suchfeld bleibt die Leertaste ein Leerzeichen. **Vorher ein Entwurfsbild zur Abnahme** (der
+     Entwurf nennt nur „Leertaste: Schnellansicht“).
+   - 5.3 **Text, Code, Markdown:** Code farbig mit Zeilennummern (GtkSourceView; zum Bauen `libgtksourceview-5-dev`),
+     Markdown formatiert, sehr große Dateien nur der Anfang mit Hinweis.
+   - 5.4 **PDF und Archive:** PDF zum Blättern durch alle Seiten, Archive als Inhaltsliste ohne Entpacken.
+   - 5.5 **Office, Video, Musik:** Word, Excel, PowerPoint als reiner Text (`extract.rs`), Video und Musik mit
+     Abspielknopf.
 6. **Einbindung und Paket:** als Standard-Dateimanager eintragen (`inode/directory`), D-Bus
    `org.freedesktop.FileManager1` („Im Ordner anzeigen“ aus Browsern), Einstellungen, `.deb`.
 

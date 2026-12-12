@@ -11,15 +11,14 @@ use adw::prelude::*;
 use dm_core::{Category, Entry};
 use gtk::{gdk, gdk_pixbuf, gio, glib};
 
-use crate::{format, icons};
+use crate::thumbs::{IMAGE_MAX_BYTES, Pixels};
+use crate::{format, icons, thumbs};
 
 /// Breite wie im Entwurf
 pub const WIDTH: i32 = 300;
 /// Platz für das Bild (Breite ohne Innenabstand) und seine größte Höhe
 const ART_W: i32 = WIDTH - 32;
 const ART_H: i32 = 300;
-/// Größere Bilder werden nicht gelesen, dann bleibt das Symbol
-const IMAGE_MAX_BYTES: u64 = 128 * 1024 * 1024;
 /// Wartezeit vor dem Lesen eines Bildes (beim schnellen Blättern mit den Pfeiltasten)
 const IMAGE_DELAY: Duration = Duration::from_millis(80);
 const INFO_ATTRS: &str = "standard::is-symlink,standard::symlink-target,time::modified,time::created,unix::mode,owner::user";
@@ -69,11 +68,7 @@ impl Facts {
 
 /// Bild aus dem Hintergrund: Pixel (schon verkleinert) und die Abmessungen des Originals.
 struct Decoded {
-    bytes: glib::Bytes,
-    width: i32,
-    height: i32,
-    stride: usize,
-    alpha: bool,
+    pixels: Pixels,
     /// Original in Anzeigelage (nach EXIF-Drehung)
     original: (i32, i32),
 }
@@ -230,6 +225,7 @@ impl Preview {
         if let Some(c) = self.cancel.take() {
             c.cancel();
         }
+        thumbs::cancel(&self.root);
     }
 
     /// Auswahl zeigen. Gleiche Auswahl in gleichem Stand: nichts zu tun.
@@ -308,7 +304,9 @@ impl Preview {
                 if dir {
                     self.count_children(&file, generation);
                 } else if entry.content_type.starts_with("image/") && entry.size <= IMAGE_MAX_BYTES {
-                    self.load_image(&file, generation, &cancel);
+                    self.load_image(&file, entry, generation, &cancel);
+                } else {
+                    self.load_thumb(&file, entry, generation);
                 }
             }
         }
@@ -433,8 +431,9 @@ impl Preview {
 
     /// Bild im Hintergrund lesen, schon beim Dekodieren verkleinert (doppelte Auflösung für scharfe
     /// Darstellung), EXIF-Drehung beachtet. Fehler: es bleibt beim Symbol.
-    fn load_image(self: &Rc<Self>, file: &gio::File, generation: u64, cancel: &gio::Cancellable) {
+    fn load_image(self: &Rc<Self>, file: &gio::File, entry: Entry, generation: u64, cancel: &gio::Cancellable) {
         let w = Rc::downgrade(self);
+        let file = file.clone();
         let uri = file.uri().to_string();
         let cancel = cancel.clone();
         glib::timeout_add_local_once(IMAGE_DELAY, move || {
@@ -445,19 +444,40 @@ impl Preview {
             let w = Rc::downgrade(&s);
             glib::spawn_future_local(async move {
                 let decoded = gio::spawn_blocking(move || decode(&uri, &cancel)).await;
-                let (Some(s), Ok(Ok(d))) = (w.upgrade(), decoded) else { return };
-                if s.generation.get() != generation {
-                    return;
+                let Some(s) = w.upgrade().filter(|s| s.generation.get() == generation) else { return };
+                match decoded {
+                    Ok(Ok(d)) => s.set_image(d),
+                    // Format, das hier nicht lesbar ist (z. B. Kamera-Rohdaten)
+                    _ => s.load_thumb(&file, entry, generation),
                 }
-                s.set_image(d);
+            });
+        });
+    }
+
+    /// Alles außer Bildern (PDF, Video, Schrift …): Vorschaubild des Systems, wenn es eins gibt.
+    fn load_thumb(self: &Rc<Self>, file: &gio::File, entry: Entry, generation: u64) {
+        let (w, file) = (Rc::downgrade(self), file.clone());
+        glib::timeout_add_local_once(IMAGE_DELAY, move || {
+            let Some(s) = w.upgrade().filter(|s| s.generation.get() == generation) else { return };
+            let w = w.clone();
+            thumbs::request(&s.root, &file, &entry, (ART_W, ART_H), move |t| {
+                if let Some(s) = w.upgrade().filter(|s| s.generation.get() == generation) {
+                    let scale = s.root.scale_factor().max(1);
+                    s.show_picture(t, (t.width() / scale, t.height() / scale));
+                }
             });
         });
     }
 
     fn set_image(&self, d: Decoded) {
-        let format = if d.alpha { gdk::MemoryFormat::R8g8b8a8 } else { gdk::MemoryFormat::R8g8b8 };
-        let texture = gdk::MemoryTexture::new(d.width, d.height, format, &d.bytes, d.stride);
         let (ow, oh) = d.original;
+        self.show_picture(&d.pixels.texture(), (ow, oh));
+        self.facts.borrow_mut().dims = format!("{ow} × {oh} Pixel");
+        self.render_facts();
+    }
+
+    /// Bild statt Symbol; `original` bestimmt die größte Anzeigegröße (nie vergrößert).
+    fn show_picture(&self, texture: &gdk::Texture, (ow, oh): (i32, i32)) {
         let scale = (ART_W as f64 / ow as f64).min(ART_H as f64 / oh as f64).min(1.0);
         let (dw, dh) = ((ow as f64 * scale).round().max(1.0) as i32, (oh as f64 * scale).round().max(1.0) as i32);
         self.picture.set_size_request(dw, dh);
@@ -467,12 +487,10 @@ impl Preview {
         } else {
             self.picture.remove_css_class("dm-round");
         }
-        self.picture.set_paintable(Some(&texture));
+        self.picture.set_paintable(Some(texture));
         self.picture.set_visible(true);
         self.icon.set_visible(false);
         self.art.remove_css_class("icon");
-        self.facts.borrow_mut().dims = format!("{ow} × {oh} Pixel");
-        self.render_facts();
     }
 
     /// Anwendungen für „Öffnen mit“: empfohlene, darunter die übrigen, die den Typ können.
@@ -572,11 +590,7 @@ fn decode(uri: &str, cancel: &gio::Cancellable) -> Result<Decoded, String> {
     let pb = pb.apply_embedded_orientation().unwrap_or(pb);
     let (w, h) = original.get();
     Ok(Decoded {
-        bytes: pb.read_pixel_bytes(),
-        width: pb.width(),
-        height: pb.height(),
-        stride: pb.rowstride() as usize,
-        alpha: pb.has_alpha(),
+        pixels: Pixels::new(&pb),
         original: if turned { (h, w) } else { (w, h) },
     })
 }

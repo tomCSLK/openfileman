@@ -151,13 +151,20 @@ pub fn local_roots() -> Vec<PathBuf> {
     roots
 }
 
+/// Netz-Dateisysteme des Kernels
+const NET_KINDS: [&str; 8] = ["cifs", "smb3", "nfs", "nfs4", "fuse.sshfs", "fuse.rclone", "davfs", "fuse.davfs"];
+
+/// Liegt der Pfad auf einem Netzlaufwerk (gvfs oder Netz-Dateisystem)? Fragt nur die Liste der Einhängepunkte.
+pub fn on_network(path: &Path) -> bool {
+    path.starts_with(gvfs_dir()) || mounts(&NET_KINDS).iter().any(|m| path.starts_with(m))
+}
+
 /// Eingebundene Netzorte für „+ Netzlaufwerke“: die gvfs-Einhängepunkte von Servern (`/run/user/UID/gvfs/
 /// smb-share:…`, so bindet der Dateimanager selbst ein) und Netz-Dateisysteme des Kernels (cifs, nfs, sshfs …).
 /// Nicht dabei: Cloud-Konten (Google Drive, OneDrive) und Geräte (Handy, Kamera); deren Auflisten ist langsam,
 /// und es sind keine Server im Netz.
 pub fn net_roots() -> Vec<PathBuf> {
-    const KINDS: [&str; 8] = ["cifs", "smb3", "nfs", "nfs4", "fuse.sshfs", "fuse.rclone", "davfs", "fuse.davfs"];
-    let mut roots = mounts(&KINDS);
+    let mut roots = mounts(&NET_KINDS);
     if let Ok(rd) = std::fs::read_dir(gvfs_dir()) {
         roots.extend(rd.flatten().filter(|e| is_server_mount(&e.file_name().to_string_lossy())).map(|e| e.path()));
     }

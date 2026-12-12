@@ -54,7 +54,15 @@ const NET_LIMIT: Duration = Duration::from_secs(120);
 
 #[derive(Default)]
 struct Service {
+    /// Einmal angelaufen (Zeitgeber, Meldungen über Netzlaufwerke)
     started: bool,
+    /// Eingeschaltet (Einstellung „Alle Dateien im Index halten“)
+    on: bool,
+    /// Zählt beim Ein- und Ausschalten hoch: Ergebnisse eines älteren Auftrags gelten nicht mehr
+    epoch: u32,
+    cancel: Arc<AtomicBool>,
+    /// „Neu aufbauen“: zügig statt sparsam einlesen
+    hurry: bool,
     index: Option<Arc<Index>>,
     /// Wann der Index zuletzt ersetzt wurde (Einlesen oder Nachziehen)
     updated: i64,
@@ -139,9 +147,13 @@ fn with_service<R>(f: impl FnOnce(&mut Service) -> R) -> R {
 
 /// Index laden bzw. aufbauen (einmal je Programm); `refresh`: auch neu einlesen, wenn er veraltet ist.
 pub fn start(refresh: bool) {
+    if !crate::settings::get().index {
+        return;
+    }
     let first = with_service(|s| {
         let first = !s.started;
         s.started = true;
+        s.on = true;
         if refresh && !first && s.index.as_ref().is_some_and(|i| now() - i.built > STALE) {
             s.full_wanted = true;
         }
@@ -162,7 +174,7 @@ pub fn start(refresh: bool) {
         // Netzlaufwerk ein- oder ausgehängt: Netzteil des Index anpassen
         let vm = gio::VolumeMonitor::get();
         let changed = |_: &gio::VolumeMonitor, _: &gio::Mount| {
-            if with_service(|s| s.net_on || s.index.as_ref().is_some_and(|i| i.has_net())) {
+            if with_service(|s| s.on && s.net_on || s.index.as_ref().is_some_and(|i| i.has_net())) {
                 with_service(|s| s.net_wanted = true);
                 pump();
             }
@@ -227,17 +239,77 @@ pub fn set_net(on: bool) {
     notify_listeners();
 }
 
+/// Index ein- oder ausschalten. Aus heißt: Speicher, Überwachungen und Zwischenspeicher freigeben.
+pub fn set_index(on: bool) {
+    crate::settings::update(|s| s.index = on);
+    if with_service(|s| s.on == on) {
+        return;
+    }
+    if on {
+        if with_service(|s| s.started) {
+            with_service(|s| {
+                s.on = true;
+                s.epoch += 1;
+                s.full_wanted = true;
+                s.net_built = 0;
+            });
+            pump();
+        } else {
+            start(true);
+        }
+    } else {
+        with_service(|s| {
+            s.on = false;
+            s.epoch += 1;
+            // Ein laufendes Einlesen abbrechen
+            s.cancel.store(true, Ordering::Relaxed);
+            s.cancel = Arc::default();
+            s.index = None;
+            s.scanning = None;
+            s.net_scanning = false;
+            s.net_note = None;
+            s.full_wanted = false;
+            s.net_wanted = false;
+            s.dirty.clear();
+            s.watch_queue.clear();
+            for (_, m) in s.monitors.drain() {
+                m.cancel();
+            }
+        });
+        remove_cache();
+        crate::service::release_memory();
+    }
+    notify_listeners();
+}
+
+fn remove_cache() {
+    if let Some(c) = cache_path() {
+        let _ = std::fs::remove_file(c.with_file_name("texte.bin"));
+        let _ = std::fs::remove_file(c);
+    }
+}
+
+/// „Neu aufbauen“: alles ganz neu einlesen.
+pub fn rebuild() {
+    with_service(|s| {
+        s.full_wanted = s.on;
+        s.hurry = true;
+        s.net_wanted |= s.on && s.net_on;
+    });
+    pump();
+}
+
 /// Nächsten gemerkten Auftrag starten, wenn keiner läuft.
 fn pump() {
     let job = with_service(|s| {
-        if s.busy || !s.started {
+        if s.busy || !s.on {
             return None;
         }
         if s.full_wanted {
             s.full_wanted = false;
             let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
             // erstes Einlesen zügig (halbe Kernzahl), später sparsam
-            let threads = if s.index.is_none() { (threads / 2).max(2) } else { 2 };
+            let threads = if std::mem::take(&mut s.hurry) || s.index.is_none() { (threads / 2).max(2) } else { 2 };
             return Some(Job::Full { threads });
         }
         if s.patch_ready && !s.dirty.is_empty() {
@@ -256,16 +328,18 @@ fn pump() {
 }
 
 fn run_job(job: Job) {
-    let current = with_service(|s| {
+    let (current, cancel, epoch) = with_service(|s| {
         s.busy = true;
         match job {
             Job::Full { .. } => s.scanning = Some(0),
             Job::Net => s.net_scanning = true,
             _ => {}
         }
-        s.index.clone()
+        (s.index.clone(), s.cancel.clone(), s.epoch)
     });
     notify_listeners();
+    // Das Einlesen braucht vorübergehend viel Speicher
+    let full = matches!(job, Job::Full { .. });
     let home = home();
     let (tx, rx) = async_channel::unbounded::<Msg>();
     std::thread::Builder::new()
@@ -287,7 +361,7 @@ fn run_job(job: Job) {
                             let _ = t2.send_blocking(Msg::Progress(n));
                         }
                     };
-                    let built = dm_core::index::build(&roots(), threads, &AtomicBool::new(false), &progress);
+                    let built = dm_core::index::build(&roots(), threads, &cancel, &progress);
                     let built = built.map(|local| {
                         // Zwischenspeicher nur mit dem lokalen Teil (Netzlaufwerke sind beim nächsten Start
                         // vielleicht nicht eingebunden)
@@ -330,8 +404,20 @@ fn run_job(job: Job) {
         while let Ok(m) = rx.recv().await {
             match m {
                 Msg::Progress(n) => {
-                    with_service(|s| s.scanning = Some(n));
-                    notify_listeners();
+                    if with_service(|s| s.epoch == epoch) {
+                        with_service(|s| s.scanning = Some(n));
+                        notify_listeners();
+                    }
+                }
+                // Inzwischen aus- (und vielleicht wieder ein-)geschaltet
+                Msg::Done { .. } if with_service(|s| s.epoch != epoch) => {
+                    with_service(|s| s.busy = false);
+                    if !with_service(|s| s.on) {
+                        remove_cache();
+                        crate::service::release_memory();
+                    }
+                    pump();
+                    return;
                 }
                 Msg::Done { index, watch, net, patched, note } => {
                     with_service(|s| {
@@ -362,6 +448,9 @@ fn run_job(job: Job) {
                         apply_watches(w);
                     }
                     notify_listeners();
+                    if full {
+                        crate::service::release_memory();
+                    }
                     pump();
                     return;
                 }
@@ -432,13 +521,14 @@ fn now() -> i64 {
     glib::real_time() / 1_000_000
 }
 
-fn subscribe(f: &Rc<dyn Fn()>) {
+pub fn subscribe(f: &Rc<dyn Fn()>) {
     SERVICE.with(|s| s.borrow_mut().listeners.push(Rc::downgrade(f)));
 }
 
 /// Stand des Dienstes für die Anzeige.
 #[derive(Clone)]
 struct State {
+    on: bool,
     index: Option<Arc<Index>>,
     scanning: Option<usize>,
     updated: i64,
@@ -449,6 +539,7 @@ struct State {
 
 fn current() -> State {
     with_service(|s| State {
+        on: s.on,
         index: s.index.clone(),
         scanning: s.scanning,
         updated: s.updated,
@@ -456,6 +547,35 @@ fn current() -> State {
         net_scanning: s.net_scanning,
         net_note: s.net_note.clone(),
     })
+}
+
+/// Stand des Index für die Einstellungen: Überschrift, Einzelheiten, lässt er sich gerade neu aufbauen?
+pub fn summary() -> (String, String, bool) {
+    let s = current();
+    if !s.on {
+        return ("Kein Index".into(), "Abgeschaltet, belegt keinen Platz".into(), false);
+    }
+    let title = match &s.index {
+        Some(i) if i.len() == 1 => "1 Eintrag".to_string(),
+        Some(i) => format!("{} Einträge", thousands(i.len())),
+        None => "Noch kein Index".into(),
+    };
+    if let Some(n) = s.scanning {
+        return (title, format!("Wird eingelesen … {}", count_text(n)), false);
+    }
+    let Some(i) = &s.index else { return (title, "Wird geladen …".into(), false) };
+    let read = crate::format::modified(i.built).replacen("Heute", "heute", 1).replacen("Gestern", "gestern", 1);
+    let state = if now() - i.built > STALE { "" } else { "Aktuell · " };
+    let mut sub = format!("{state}zuletzt ganz gelesen {read}");
+    if let Some(size) = cache_path().and_then(|c| std::fs::metadata(c).ok()).map(|m| m.len()) {
+        sub += &format!(" · {} auf der Platte", glib::format_size(size));
+    }
+    if s.net_scanning {
+        sub += " · Netzlaufwerke werden eingelesen …";
+    } else if let Some(n) = &s.net_note {
+        sub += &format!(" · {n}");
+    }
+    (title, sub, true)
 }
 
 /// Anzahl der überwachten Ordner (für die Prüfung).
@@ -933,6 +1053,10 @@ impl SearchView {
             });
         }
         this.scopes[3].connect_toggled(|b| set_net(b.is_active()));
+        this.status.connect_activate_link(|_, _| {
+            set_index(true);
+            glib::Propagation::Stop
+        });
         for b in &this.modes {
             let w = Rc::downgrade(&this);
             b.connect_toggled(move |b| {
@@ -948,7 +1072,11 @@ impl SearchView {
         let w = Rc::downgrade(&this);
         this.root.connect_unmap(move |_| with(&w, |s| drop(s.scan.take())));
         let w = Rc::downgrade(&this);
-        this.list.connect_activate(move |_, pos| with(&w, |s| s.open_at(pos, false)));
+        this.list.connect_activate(move |_, pos| {
+            if !crate::pane::just_clicked() {
+                with(&w, |s| s.open_at(pos, false));
+            }
+        });
         let w = Rc::downgrade(&this);
         this.selection.connect_selected_notify(move |_| with(&w, |s| s.update_footer()));
         this.connect_keys();
@@ -1030,6 +1158,8 @@ impl SearchView {
 
     fn run(self: &Rc<Self>) {
         let state = current();
+        // In den Einstellungen oder in einem anderen Fenster umgeschaltet
+        self.scopes[3].set_active(state.net_on);
         let keep = self.keep.replace(false);
         let index = state.index.clone();
         let gen_now = self.generation.get() + 1;
@@ -1051,6 +1181,7 @@ impl SearchView {
             self.facets_clear();
             self.status.set_markup(&match state.scanning {
                 Some(n) => format!("Index wird aufgebaut … {}", count_text(n)),
+                None if !state.on => "Der Suchindex ist abgeschaltet · <a href=\"index\">Einschalten</a>".into(),
                 None => "Kein Index".into(),
             });
             self.update_footer();
@@ -1649,10 +1780,13 @@ impl SearchView {
     // ─── Trefferliste ───
 
     fn build_columns(self: &Rc<Self>) {
+        let w = Rc::downgrade(self);
+        let open = move |pos| with(&w, |s| s.open_at(pos, false));
         let dark = adw::StyleManager::default().is_dark();
         // Name: Symbol und Name mit markierter Fundstelle
         let f = gtk::SignalListItemFactory::new();
-        f.connect_setup(|_, li| {
+        let click = open.clone();
+        f.connect_setup(move |_, li| {
             let li = li.downcast_ref::<gtk::ListItem>().expect("ListItem");
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
             let img = gtk::Image::new();
@@ -1672,6 +1806,7 @@ impl SearchView {
             lines.append(&second);
             b.append(&lines);
             li.set_child(Some(&b));
+            crate::pane::single_click(&b, li, click.clone());
         });
         f.connect_bind(move |_, li| {
             let li = li.downcast_ref::<gtk::ListItem>().expect("ListItem");
@@ -1710,7 +1845,8 @@ impl SearchView {
         self.list.append_column(&c);
         // Ordner mit Kennzeichen (USB)
         let f = gtk::SignalListItemFactory::new();
-        f.connect_setup(|_, li| {
+        let click = open.clone();
+        f.connect_setup(move |_, li| {
             let li = li.downcast_ref::<gtk::ListItem>().expect("ListItem");
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             let l = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::Middle).build();
@@ -1720,6 +1856,7 @@ impl SearchView {
             tag.add_css_class("dm-tag");
             b.append(&tag);
             li.set_child(Some(&b));
+            crate::pane::single_click(&b, li, click.clone());
         });
         f.connect_bind(|_, li| {
             let li = li.downcast_ref::<gtk::ListItem>().expect("ListItem");
@@ -1745,12 +1882,14 @@ impl SearchView {
         // Größe, Geändert
         let text_col = |title: &str, width: i32, right: bool, value: fn(&Row) -> String| {
             let f = gtk::SignalListItemFactory::new();
+            let click = open.clone();
             f.connect_setup(move |_, li| {
                 let li = li.downcast_ref::<gtk::ListItem>().expect("ListItem");
                 let l = gtk::Label::builder().xalign(if right { 1.0 } else { 0.0 }).build();
                 l.add_css_class("dim-label");
                 l.add_css_class("numeric");
                 li.set_child(Some(&l));
+                crate::pane::single_click(&l, li, click.clone());
             });
             f.connect_bind(move |_, li| {
                 let li = li.downcast_ref::<gtk::ListItem>().expect("ListItem");

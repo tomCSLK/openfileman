@@ -27,7 +27,6 @@ const TRASH: &str = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13";
 const DRIVE: &str = "M3 13h18v6H3zM5 13l2-8h10l2 8M17 16h.01";
 const SERVER: &str = "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01";
 const PLUS: &str = "M12 5v14M5 12h14";
-const SETTINGS: &str = "M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4";
 const PC: &str = "M3 4h18v12H3zM8 20h8M12 16v4";
 const RADAR: &str = "M12 12l6-6M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5";
 
@@ -1019,14 +1018,14 @@ impl Sidebar {
         let content = self.root.child().and_downcast::<gtk::Box>().expect("Box");
         let settings = gtk::Button::new();
         let sb = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        sb.append(&self.painter.image(SETTINGS, None, 16));
+        sb.append(&self.painter.image(crate::icons::draw::SLIDERS, None, 16));
         sb.append(&gtk::Label::new(Some("Einstellungen")));
         settings.set_child(Some(&sb));
         settings.add_css_class("flat");
         settings.add_css_class("dm-row");
         settings.add_css_class("dm-settings");
-        settings.set_tooltip_text(Some("Kommt später (Phase 6)"));
-        settings.set_sensitive(false);
+        settings.set_tooltip_text(Some("Einstellungen (Strg+Komma)"));
+        settings.set_action_name(Some("win.settings"));
         content.append(&settings);
 
         let grip = gtk::Box::new(gtk::Orientation::Vertical, 0);

@@ -61,6 +61,8 @@ pub mod draw {
     pub const DETAILS: &str = "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01";
     pub const LIST: &str = "M4 6h6M4 12h6M4 18h6M14 6h6M14 12h6M14 18h6";
     pub const PREVIEW: &str = "M3 4h18v16H3zM15 4v16";
+    pub const SLIDERS: &str = "M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4";
+    pub const SEARCH: &str = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4";
     pub const SPLIT: &str = "M3 4h18v16H3zM12 4v16";
 }
 
@@ -227,7 +229,7 @@ mod tests {
         for p in [
             CUT, COPY, RENAME, TRASH, OPEN, APPS, TAB, TERMINAL, LINK, OTHER_PANE, COMPRESS, EXTRACT, INFO, PLAY, BACK, FORWARD,
             NEW_FOLDER, NEW_FILE, PASTE, FOLDER, SERVER, DISK, EJECT, PLUS, MINUS, CLOSE, FULLSCREEN, TURN_LEFT, TURN_RIGHT,
-            SIDEBAR, UP, RELOAD, MENU, HOME, RECENT, DOWN, SORT, FILTER, DETAILS, LIST, PREVIEW, SPLIT,
+            SIDEBAR, UP, RELOAD, MENU, HOME, RECENT, DOWN, SORT, FILTER, DETAILS, LIST, PREVIEW, SPLIT, SLIDERS, SEARCH,
         ] {
             assert!(gtk::gsk::Path::parse(p).is_ok(), "{p}");
         }

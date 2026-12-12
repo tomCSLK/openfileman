@@ -240,6 +240,44 @@ type TextFn = Rc<dyn Fn(&str)>;
 /// Wie lange ein Netzort ohne Antwort lesen darf, bis er als „antwortet nicht“ gemeldet wird.
 const NET_STALL: Duration = Duration::from_secs(8);
 
+thread_local! {
+    /// Zuletzt mit Einfachklick geöffnet
+    static CLICKED: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+}
+
+/// Öffnete gerade eben ein Einfachklick? Dann gehört dieser Klick noch dazu (gewohnter Doppelklick): er öffnete sonst
+/// dieselbe Datei zweimal oder im neuen Ordner, was dort unter dem Mauszeiger liegt.
+pub fn just_clicked() -> bool {
+    let time = gtk::Settings::default().map_or(400, |s| s.gtk_double_click_time()).max(0) as u64;
+    CLICKED.get().is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(time))
+}
+
+/// Öffnen mit Einfachklick, wenn es so eingestellt ist; mit Strg oder Umschalt wird weiter markiert. Nicht GTKs eigenes
+/// `single-click-activate`: das markiert schon, worüber der Mauszeiger fährt, und hebt damit die Auswahl auf.
+pub fn single_click(cell: &impl IsA<gtk::Widget>, li: &gtk::ListItem, open: impl Fn(u32) + Clone + 'static) {
+    let click = gtk::GestureClick::builder().button(1).build();
+    let li = li.downgrade();
+    click.connect_released(move |g, _, x, y| {
+        use gdk::ModifierType as M;
+        let held = M::CONTROL_MASK | M::SHIFT_MASK | M::ALT_MASK | M::SUPER_MASK;
+        if !crate::settings::get().single_click || g.current_event_state().intersects(held) || just_clicked() {
+            return;
+        }
+        // Erst daneben losgelassen: doch nicht öffnen
+        if !g.widget().is_some_and(|w| w.contains(x, y)) {
+            return;
+        }
+        let Some(pos) = li.upgrade().map(|l| l.position()).filter(|p| *p != gtk::INVALID_LIST_POSITION) else { return };
+        CLICKED.set(Some(std::time::Instant::now()));
+        // Nach der Liste, die beim Loslassen noch markiert
+        glib::idle_add_local_once({
+            let open = open.clone();
+            move || open(pos)
+        });
+    });
+    cell.add_controller(click);
+}
+
 impl Pane {
     pub fn new(start: gio::File, notify: impl Fn(&str) + 'static) -> Rc<Self> {
         let store = gio::ListStore::new::<Item>();
@@ -334,7 +372,7 @@ impl Pane {
         pane.connect_signals();
         pane.drop_target();
         pane.background_click();
-        pane.set_view_mode(settings.view);
+        pane.switch_view(settings.fixed_view.unwrap_or(settings.view));
         pane.load(start);
         pane
     }
@@ -592,10 +630,10 @@ impl Pane {
         });
 
         let w = Rc::downgrade(self);
-        self.view.connect_activate(move |_, pos| with(&w, |p| p.activate(pos)));
+        self.view.connect_activate(move |_, pos| with(&w, |p| p.activate_from_view(pos)));
         for grid in [&self.list_grid, &self.icon_grid] {
             let w = Rc::downgrade(self);
-            grid.connect_activate(move |_, pos| with(&w, |p| p.activate(pos)));
+            grid.connect_activate(move |_, pos| with(&w, |p| p.activate_from_view(pos)));
         }
 
 
@@ -640,12 +678,27 @@ impl Pane {
         });
         // Farbschema gewechselt: Symbole neu zeichnen
         let w = Rc::downgrade(self);
-        adw::StyleManager::default().connect_dark_notify(move |_| {
-            with(&w, |p| {
-                let n = p.selection.n_items();
-                p.selection.items_changed(0, n, n);
-            })
-        });
+        adw::StyleManager::default().connect_dark_notify(move |_| with(&w, |p| p.repaint()));
+    }
+
+    /// Alle Zellen neu füllen (Farbschema, Vorschaubilder ein/aus). Eine Änderungsmeldung des Modells reicht nicht: GTK
+    /// behält Zellen, deren Eintrag derselbe geblieben ist. Stelle und Auswahl bleiben.
+    pub fn repaint(&self) {
+        match self.mode.get() {
+            ViewMode::Details => {
+                for (col, _) in self.columns.borrow().iter() {
+                    let f = col.factory();
+                    col.set_factory(None::<&gtk::ListItemFactory>);
+                    col.set_factory(f.as_ref());
+                }
+            }
+            mode => {
+                let grid = if mode == ViewMode::List { &self.list_grid } else { &self.icon_grid };
+                let f = grid.factory();
+                grid.set_factory(None::<&gtk::ListItemFactory>);
+                grid.set_factory(f.as_ref());
+            }
+        }
     }
 
     pub fn connect_open_tab(&self, f: impl Fn(gio::File) + 'static) {
@@ -655,6 +708,8 @@ impl Pane {
     /// Mittelklick auf eine Zelle öffnet einen Ordner in einem neuen Tab (im Hintergrund, wie im Browser).
     /// Je Zelle: Mittelklick (im neuen Tab öffnen), Ziehen, Eintrag für das Ablegen merken.
     fn setup_cell(weak: &Weak<Self>, cell: &impl IsA<gtk::Widget>, li: &gtk::ListItem) {
+        let w = weak.clone();
+        single_click(cell, li, move |pos| with(&w, |p| p.activate(pos)));
         Self::middle_click(weak, cell, li);
         Self::right_click(weak, cell, li);
         Self::drag_source(weak, cell, li);
@@ -1591,6 +1646,13 @@ impl Pane {
         }
     }
 
+    /// Enter oder Doppelklick. Bei „Einfachklick“ hat der erste Klick schon geöffnet.
+    fn activate_from_view(self: &Rc<Self>, pos: u32) {
+        if !just_clicked() {
+            self.activate(pos);
+        }
+    }
+
     fn activate(self: &Rc<Self>, pos: u32) {
         let Some(item) = self.selection.item(pos).and_downcast::<Item>() else { return };
         let file = self.file_of(&item.entry());
@@ -1850,6 +1912,10 @@ impl Pane {
     /// hat den Fokus, sonst der erste.
     pub fn set_view_mode(self: &Rc<Self>, mode: ViewMode) {
         crate::settings::update(|s| s.view = mode);
+        self.switch_view(mode);
+    }
+
+    fn switch_view(self: &Rc<Self>, mode: ViewMode) {
         let old = self.mode.replace(mode);
         if old == mode {
             return;

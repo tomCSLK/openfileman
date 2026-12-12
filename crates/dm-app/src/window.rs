@@ -156,7 +156,15 @@ pub fn show_places(app: &adw::Application, places: Vec<Place>, id: &str) {
     }
 }
 
-/// Neues Fenster; jede Angabe wird ein Tab (ohne Angabe der Persönliche Ordner).
+/// Alle Listen neu zeichnen (Einstellung „Vorschaubilder erzeugen“).
+pub fn repaint_all() {
+    let open: Vec<Rc<Win>> = WINDOWS.with(|w| w.borrow().clone());
+    for p in open.iter().flat_map(|w| w.all_panes()) {
+        p.repaint();
+    }
+}
+
+/// Neues Fenster; jede Angabe wird ein Tab (ohne Angabe der eingestellte Ordner, 6.3).
 pub fn open(app: &adw::Application, start: &[gio::File]) {
     open_window(app, start, "");
 }
@@ -215,6 +223,7 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
     menu.append(Some("Überall suchen …"), Some("win.search-everywhere"));
     menu.append(Some("Mit Server verbinden …"), Some("win.connect-server"));
     let about = gio::Menu::new();
+    about.append(Some("Einstellungen"), Some("win.settings"));
     about.append(Some("Tastenkürzel"), Some("win.shortcuts"));
     about.append(Some("Über openfileman"), Some("win.about"));
     menu.append_section(None, &about);
@@ -603,8 +612,8 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
         Some(tab.active_panel().pane.location())
     });
 
-    let home = [gio::File::for_path(glib::home_dir())];
-    let start = if start.is_empty() { &home[..] } else { start };
+    let own = [crate::settings::start_folder()];
+    let start = if start.is_empty() { &own[..] } else { start };
     for (i, f) in start.iter().enumerate() {
         win.add_tab(f.clone(), i, false);
     }
@@ -701,7 +710,7 @@ impl Win {
         let here = loc.path().filter(|p| loc.is_native() || p.starts_with(dm_core::index::gvfs_dir()));
         let ctx = crate::search::Context { here, hidden: pane.show_hidden() };
         if !self.search_open() {
-            self.lock_actions(&["search-everywhere", "new-window", "shortcuts", "about"]);
+            self.lock_actions(&["search-everywhere", "new-window", "settings", "shortcuts", "about"]);
             self.outer.set_visible_child_name("search");
         }
         self.search_view.present(ctx, text);
@@ -1130,6 +1139,7 @@ impl Win {
         let name = folder_name(&loc);
         if moved {
             *self.shown.borrow_mut() = Some((Rc::as_ptr(&pane), loc.clone()));
+            crate::settings::update(|s| s.last_folder = loc.uri().to_string());
             self.pathbar.set_location(&loc);
             self.sidebar.set_location(&loc);
             // Jeder Bereich hat seinen Suchtext; nach einem Ordnerwechsel ist er leer
@@ -1315,7 +1325,7 @@ fn set_state(window: &adw::ApplicationWindow, name: &str, value: glib::Variant) 
     }
 }
 
-fn folder_name(f: &gio::File) -> String {
+pub fn folder_name(f: &gio::File) -> String {
     if f.path().is_some_and(|p| p == glib::home_dir()) {
         return "Persönlicher Ordner".into();
     }
@@ -1530,7 +1540,7 @@ fn add_actions(win: &Rc<Win>) {
     });
     add("new-window", |w| {
         if let Some(app) = w.window.application().and_downcast::<adw::Application>() {
-            open(&app, &[w.pane().location()]);
+            open(&app, &[]);
         }
     });
     // Anderer Bereich der geteilten Ansicht (in der Liste auch per Tab)
@@ -1538,6 +1548,10 @@ fn add_actions(win: &Rc<Win>) {
         w.switch_pane();
     });
     add("sidebar", |w| w.sidebar_toggle.set_active(!w.sidebar_toggle.is_active()));
+    add("settings", |w| {
+        let toasts = w.toasts.clone();
+        crate::prefs::show(&w.window, Rc::new(move |t| toasts.add_toast(adw::Toast::new(t))));
+    });
     add("shortcuts", |w| crate::shortcuts::show(&w.window));
     add("about", |w| {
         adw::AboutDialog::builder()

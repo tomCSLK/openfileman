@@ -765,3 +765,21 @@ button.dm-quick-play {
 }
 button.dm-quick-play:hover { background-color: rgba(0, 0, 0, 0.75); }
 .dm-quick-media { padding: 6px 18px; background-color: @window_bg_color; border-top: 1px solid alpha(currentColor, 0.14); }
+
+/* Einstellungen (6.3), Entwurf „Einstellungen“ */
+.dm-prefs-header { min-height: 60px; padding: 0 14px 0 20px; }
+.dm-prefs-title { font-size: 15px; font-weight: 600; }
+.dm-prefs-tab { min-height: 36px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+.dm-prefs-tab:checked { background-color: alpha(@accent_bg_color, 0.15); color: @accent_color; }
+.dm-prefs-close { min-width: 28px; min-height: 28px; padding: 0; }
+.dm-prefs-page { padding: 14px 40px 32px; }
+.dm-prefs-heading { font-size: 14px; font-weight: 700; }
+.dm-prefs row > box.header { min-height: 58px; padding: 0 16px; margin: 0; border-spacing: 16px; }
+.dm-prefs row > box.header > box.title { margin-top: 10px; margin-bottom: 10px; border-spacing: 2px; }
+.dm-prefs row label.title { font-size: 14px; }
+.dm-prefs row label.subtitle { font-size: 12px; opacity: 1; color: alpha(@window_fg_color, 0.72); }
+.dm-prefs row button { font-size: 13px; }
+.dm-prefs row box.suffixes > button.text-button { font-weight: 600; }
+.dm-prefs row button.text-button, .dm-prefs-select > button { min-height: 34px; padding: 0 14px; border-radius: 6px; }
+.dm-prefs-select > button { padding: 0 12px; font-weight: normal; }
+.dm-prefs .dm-scopes > button { min-height: 30px; }

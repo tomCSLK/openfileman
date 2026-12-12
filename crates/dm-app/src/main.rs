@@ -1,7 +1,7 @@
 //! openfileman: Dateimanager mit GTK4 + libadwaita. Phase 1 (`PLAN.md`), Oberfläche nach dem Entwurf
 //! (`PLAN.md` Abschnitt 5).
 //!
-//! Aufruf: `openfileman [ORDNER|URI …]` – je Angabe ein Fenster, ohne Angabe der Home-Ordner.
+//! Aufruf: `openfileman [ORDNER|URI …]` – je Angabe ein Tab, ohne Angabe der eingestellte Startordner.
 
 mod archivepage;
 mod compare;
@@ -19,6 +19,7 @@ mod openwith;
 mod pane;
 mod pathbar;
 mod pdfpage;
+mod prefs;
 mod preview;
 mod properties;
 mod quicklook;
@@ -99,6 +100,7 @@ fn main() -> glib::ExitCode {
         ("win.view::details", &["<Control>1", "<Control>KP_1"]),
         ("win.view::list", &["<Control>2", "<Control>KP_2"]),
         ("win.view::icons", &["<Control>3", "<Control>KP_3"]),
+        ("win.settings", &["<Control>comma"]),
         ("win.shortcuts", &["<Control>question"]),
         ("app.quit", &["<Control>q"]),
         ("win.new-folder", &["<Control><Shift>n"]),

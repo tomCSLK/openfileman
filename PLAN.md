@@ -735,6 +735,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      `dateimanager`. **0.2.1-1** (am selben Tag): dazu die Kopfleiste mit Strichsymbolen.
      **0.2.2-1** (am selben Tag): dazu 5.3 (Text, Code, Markdown).
      **0.2.3-1** (am selben Tag): dazu 5.4 und 5.5 (PDF, Archive, Office, Video, Musik).
+     **0.2.4-1** (am selben Tag): dazu 6.1 bis 6.4 („Im Ordner anzeigen“, Entpacken, Einstellungen, Standard-Dateimanager).
    - 5.3 **Text, Code, Markdown:** Code farbig mit Zeilennummern (GtkSourceView; zum Bauen `libgtksourceview-5-dev`),
      Markdown formatiert, sehr große Dateien nur der Anfang mit Hinweis.
      **Umgesetzt 2026-12-12, Test durch den Nutzer offen.** `dm-core/plain.rs` (Anfang lesen, Kodierung, Grenzen),
@@ -787,7 +788,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
    `org.freedesktop.FileManager1` („Im Ordner anzeigen“ aus Browsern), Einstellungen, `.deb`.
    Schritte (Nutzer, 2026-12-12; Entpacken auf Vorschlag dazugekommen), jeder einzeln nach „go“:
    - 6.1 **„Im Ordner anzeigen“** und Betrieb im Hintergrund ab der Anmeldung (zunächst aus).
-     **Umgesetzt 2026-12-12, Test durch den Nutzer erst mit dem Schalter aus 6.4.** `service.rs`, `show_places` in
+     **Umgesetzt 2026-12-12, Test durch den Nutzer offen** (Schalter seit 6.4). `service.rs`, `show_places` in
      `window.rs`. Der Dienst kennt `ShowItems` (Ordner öffnen, Dateien markieren), `ShowFolders` und `ShowItemProperties`
      (eigenes Fenster). Ist ein einzelner Ordner schon offen, wird dieser Tab benutzt; mehrere Ordner kommen als Tabs in ein
      neues Fenster, höchstens 10. Filter werden dabei aufgehoben, versteckte Dateien nur in diesem Bereich eingeblendet.
@@ -820,8 +821,27 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      (Startordner, Standardansicht, versteckte Dateien, Einfach-/Doppelklick, Vorschaubilder, Suchindex).
      Entwurf am 2026-12-12 auf die Leinwand gelegt (drei Seiten: Allgemein, Ansicht, Suche; 6.4 steckt in „Allgemein“),
      abgenommen am selben Tag.
+     **Umgesetzt 2026-12-12, Test durch den Nutzer offen.** Dialog in `prefs.rs`, Werte in `settings.rs`; Knopf unten in der
+     Seitenleiste, Strg+Komma und Hauptmenü. Alles gilt sofort.
+     - Neue Fenster: „Neue Fenster öffnen mit“ gilt auch für Strg+N (öffnete bisher den Ordner des Fensters). Gibt es den
+       gemerkten Ordner auf diesem Rechner nicht mehr, kommt der persönliche.
+     - Einfachklick ist selbst gebaut, weil GTKs eigene Fassung schon beim Darüberfahren markiert. Er gilt auch für die Treffer
+       der Sofortsuche; ein gewohnter Doppelklick öffnet trotzdem nur einmal.
+     - Vorschaubilder „überall“ nutzt die Dateisicht von gvfs; „nie“ zeigt auch vorhandene nicht.
+     - Index aus gibt Speicher (rund 90 MB), Überwachungen und die Dateien in `~/.cache/openfileman` frei; die Sofortsuche
+       sagt es und bietet „Einschalten“ an.
+     Behoben unterwegs: Beim Wechsel von hell auf dunkel blieben die Dateisymbole der Liste im alten Farbschema.
+     Geprüft in einer getrennten Sitzung mit echten Klicks, Netzlaufwerk über einen lokalen WebDAV-Testserver. Nicht geprüft:
+     der Ordner-Dialog für „Eigener Ordner …“ von Hand, SMB und SFTP.
    - 6.4 **Standard-Dateimanager:** Schalter in den Einstellungen (Ordner, USB, Papierkorb, Super+E), dazu der Betrieb im
      Hintergrund; jederzeit zurückstellbar. „Dateien“ bleibt installiert (Zorins Desktop-Symbole brauchen es).
+     **Umgesetzt 2026-12-12, Test durch den Nutzer offen.** `service.rs` (`manager`, `set_manager`, `set_background`). Trägt die
+     Standardanwendung für `inode/directory` in `~/.config/mimeapps.list` ein und merkt sich die vorige (`standard_vorher`);
+     „Zurück“ setzt diese wieder ein und schaltet den Hintergrundbetrieb ab. Der Menüeintrag nennt jetzt
+     `MimeType=inode/directory`, damit ist openfileman wählbar, aber durch die Installation allein nicht Standard. Wird es
+     entfernt, gilt von selbst wieder „Dateien“.
+     Geprüft in einer getrennten Sitzung: Umstellen und zurück, Ordner und Papierkorb von außen öffnen, Dienst und Autostart.
+     Nicht geprüft: Super+E, USB-Stick und Anmeldung auf dem echten Desktop.
    - 6.5 **Paket:** eigenes Programmsymbol, Beschreibung für die Softwareverwaltung, Installieren, Aktualisieren und
      Entfernen prüfen.
 

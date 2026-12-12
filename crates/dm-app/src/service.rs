@@ -3,9 +3,13 @@
 //!
 //! Den Namen kann nur ein Programm halten, und Zorins Desktop startet „Dateien“ kurz nach der Anmeldung von selbst.
 //! Deshalb meldet sich openfileman schon an, bevor GTK geladen ist. Fällt es weg, rückt „Dateien“ nach.
-//! Beides gilt nur mit der Einstellung `hintergrund` (aus, bis sie mit 6.4 einen Schalter bekommt).
+//! Beides gilt nur mit der Einstellung `hintergrund`; der Schalter dafür steht in den Einstellungen (6.4) und wirkt
+//! sofort.
+//!
+//! Dort steht auch der Standard-Dateimanager (6.4): die Standardanwendung für Ordner (`inode/directory`) in
+//! `~/.config/mimeapps.list`. Danach richten sich Super+E, USB-Sticks, Papierkorb und andere Programme.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::path::PathBuf;
 
 use adw::prelude::*;
@@ -27,8 +31,15 @@ const MAX_FOLDERS: usize = 10;
 const INDEX_DELAY: u32 = 30;
 
 thread_local! {
-    static ANNOUNCED: Cell<bool> = const { Cell::new(false) };
+    static ANNOUNCED: RefCell<Option<Announced>> = const { RefCell::new(None) };
     static HOLD: RefCell<Option<gio::ApplicationHoldGuard>> = const { RefCell::new(None) };
+}
+
+/// Angemeldeter Dienst, zum Abmelden
+struct Announced {
+    bus: gio::DBusConnection,
+    object: gio::RegistrationId,
+    name: gio::OwnerId,
 }
 
 /// Läuft openfileman weiter, wenn kein Fenster mehr offen ist?
@@ -45,7 +56,7 @@ pub fn is_service_start() -> bool {
 /// Hintergrundbetrieb läuft den ganzen Tag.
 pub fn release_memory() {
     #[cfg(target_env = "gnu")]
-    if background() {
+    {
         unsafe extern "C" {
             fn malloc_trim(pad: usize) -> i32;
         }
@@ -58,7 +69,7 @@ pub fn release_memory() {
 
 /// Dienst anmelden. Geht ohne GTK und kehrt sofort zurück; Aufrufe warten, bis die Hauptschleife läuft.
 pub fn announce(app: &adw::Application) {
-    if ANNOUNCED.replace(true) {
+    if ANNOUNCED.with(|a| a.borrow().is_some()) {
         return;
     }
     let bus = match gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) {
@@ -81,9 +92,10 @@ pub fn announce(app: &adw::Application) {
             reply.return_value(None);
         })
         .build();
-    if let Err(e) = done {
-        return eprintln!("„Im Ordner anzeigen“ nicht verfügbar: {e}");
-    }
+    let object = match done {
+        Ok(id) => id,
+        Err(e) => return eprintln!("„Im Ordner anzeigen“ nicht verfügbar: {e}"),
+    };
     let log = |what: &'static str| {
         move |_: gio::DBusConnection, _: &str| {
             if std::env::var_os("DM_ZEIT").is_some() {
@@ -91,15 +103,46 @@ pub fn announce(app: &adw::Application) {
             }
         }
     };
-    // Der Name gilt, bis das Programm endet
-    let _ = gio::bus_own_name_on_connection(&bus, NAME, gio::BusNameOwnerFlags::REPLACE, log("übernommen"), log("hält ein anderes Programm"));
+    let name = gio::bus_own_name_on_connection(&bus, NAME, gio::BusNameOwnerFlags::REPLACE, log("übernommen"), log("hält ein anderes Programm"));
+    ANNOUNCED.with(|a| a.replace(Some(Announced { bus, object, name })));
+}
+
+/// Dienst abmelden; „Dateien“ rückt nach.
+fn withdraw() {
+    if let Some(a) = ANNOUNCED.with(|a| a.take()) {
+        gio::bus_unown_name(a.name);
+        let _ = a.bus.unregister_object(a.object);
+    }
+}
+
+/// Schalter „Im Hintergrund bereit“: gilt sofort und für die nächste Anmeldung.
+pub fn set_background(app: &adw::Application, on: bool) -> Result<(), String> {
+    if own_autostart() {
+        write_autostart(on)?;
+    }
+    crate::settings::update(|s| s.background = on);
+    if on {
+        announce(app);
+        if !background() {
+            HOLD.with(|h| h.replace(Some(app.hold())));
+        }
+    } else {
+        withdraw();
+        // Ohne Fenster endet das Programm damit
+        HOLD.with(|h| h.take());
+    }
+    Ok(())
+}
+
+/// Gehört der Autostart zu dieser Sitzung? Nicht beim Prüfen mit eigener Einstellungsdatei: das wäre der echte.
+fn own_autostart() -> bool {
+    crate::settings::enabled() && std::env::var_os("DM_EINSTELLUNGEN").is_none()
 }
 
 /// Beim Start (GTK ist bereit): im Hintergrund bleiben, wenn es so eingestellt ist.
 pub fn start(app: &adw::Application) {
     let on = crate::settings::get().background;
-    // Nicht beim Prüfen mit eigener Einstellungsdatei: das wäre der echte Autostart
-    if crate::settings::enabled() && std::env::var_os("DM_EINSTELLUNGEN").is_none() {
+    if own_autostart() {
         sync_autostart(on);
     }
     if on {
@@ -167,20 +210,85 @@ X-GNOME-Autostart-enabled=true\n"
     )
 }
 
-/// Eintrag für den Start bei der Anmeldung anlegen bzw. entfernen. Einen vorhandenen lässt es in Ruhe, vielleicht hat
-/// ihn der Nutzer in den Startprogrammen abgeschaltet.
-fn sync_autostart(on: bool) {
+/// Eigenes Programm; nach einer Aktualisierung während des Betriebs hängt Linux „ (deleted)“ an.
+fn exe() -> Option<String> {
+    let p = std::env::current_exe().ok()?.into_os_string().into_string().ok()?;
+    Some(p.strip_suffix(" (deleted)").map(str::to_string).unwrap_or(p))
+}
+
+/// Eintrag für den Start bei der Anmeldung anlegen bzw. entfernen.
+fn write_autostart(on: bool) -> Result<(), String> {
     let file = autostart_file();
-    let result = match (on, file.exists()) {
-        (true, false) => {
-            let Some(exe) = std::env::current_exe().ok().and_then(|p| p.into_os_string().into_string().ok()) else { return };
-            file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&file, autostart_text(&exe)))
-        }
-        // Nur den eigenen Eintrag entfernen
-        (false, true) if std::fs::read_to_string(&file).is_ok_and(|t| t.contains(SERVICE_ARG)) => std::fs::remove_file(&file),
-        _ => Ok(()),
+    let result = if on {
+        let exe = exe().ok_or("Programmpfad unbekannt")?;
+        file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&file, autostart_text(&exe)))
+    } else if std::fs::read_to_string(&file).is_ok_and(|t| t.contains(SERVICE_ARG)) {
+        std::fs::remove_file(&file)
+    } else {
+        // Keiner da oder nicht von hier
+        Ok(())
     };
-    if let Err(e) = result {
-        eprintln!("Autostart ({}): {e}", file.display());
+    result.map_err(|e| format!("Autostart ({}): {e}", file.display()))
+}
+
+/// Beim Start: Eintrag und Einstellung abgleichen. Einen vorhandenen Eintrag lässt es in Ruhe, vielleicht hat ihn der
+/// Nutzer in den Startprogrammen abgeschaltet.
+fn sync_autostart(on: bool) {
+    if on != autostart_file().exists()
+        && let Err(e) = write_autostart(on)
+    {
+        eprintln!("{e}");
     }
+}
+
+// ─── Standard-Dateimanager (6.4) ───
+
+const FOLDER: &str = "inode/directory";
+const NAUTILUS: &str = "org.gnome.Nautilus.desktop";
+
+fn own_id() -> String {
+    format!("{}.desktop", crate::APP_ID)
+}
+
+fn app_by_id(id: &str) -> Option<gio::AppInfo> {
+    gio::AppInfo::all().into_iter().find(|a| a.id().is_some_and(|i| i == id))
+}
+
+/// Ist openfileman der Standard? Und wie heißt der andere: der jetzige bzw. der, zu dem es zurückginge.
+pub struct Manager {
+    pub own: bool,
+    pub other: String,
+    /// Der Menüeintrag des Pakets ist da, sonst lässt sich nichts eintragen
+    pub installed: bool,
+}
+
+pub fn manager() -> Manager {
+    let current = gio::AppInfo::default_for_type(FOLDER, false);
+    let own = current.as_ref().and_then(|a| a.id()).is_some_and(|i| i == own_id().as_str());
+    let other = if own { previous() } else { current };
+    let other = other.map_or_else(|| "Dateien".to_string(), |a| a.display_name().to_string());
+    Manager { own, other, installed: own || app_by_id(&own_id()).is_some() }
+}
+
+/// Wohin „Zurück“ führt: der gemerkte Dateimanager, sonst „Dateien“, sonst irgendeiner für Ordner.
+fn previous() -> Option<gio::AppInfo> {
+    let kept = crate::settings::get().previous_manager;
+    let others = || gio::AppInfo::all_for_type(FOLDER).into_iter().find(|a| a.id().is_none_or(|i| i != own_id().as_str()));
+    Some(kept).filter(|k| !k.is_empty()).and_then(|k| app_by_id(&k)).or_else(|| app_by_id(NAUTILUS)).or_else(others)
+}
+
+/// openfileman als Standard eintragen bzw. den vorigen wieder; der Hintergrundbetrieb geht mit.
+pub fn set_manager(app: &adw::Application, own: bool) -> Result<(), String> {
+    let fail = |e: glib::Error| format!("Standard ließ sich nicht eintragen: {}", e.message());
+    if own {
+        let us = app_by_id(&own_id()).ok_or("openfileman ist nicht als Paket installiert")?;
+        let before = gio::AppInfo::default_for_type(FOLDER, false).and_then(|a| a.id());
+        us.set_as_default_for_type(FOLDER).map_err(fail)?;
+        if let Some(id) = before.filter(|i| *i != own_id().as_str()) {
+            crate::settings::update(|s| s.previous_manager = id.to_string());
+        }
+    } else {
+        previous().ok_or("Kein anderer Dateimanager gefunden")?.set_as_default_for_type(FOLDER).map_err(fail)?;
+    }
+    set_background(app, own)
 }

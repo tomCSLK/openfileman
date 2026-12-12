@@ -9,4 +9,5 @@ Terminal=false
 StartupNotify=true
 Categories=GTK;GNOME;System;FileTools;FileManager;Core;
 Keywords=Dateimanager;Ordner;Dateien;Suche;Netzwerk;SMB;SFTP;folder;files;search;
-# Kein MimeType=inode/directory: als Standard-Dateimanager eintragen kommt erst mit Phase 6
+# Macht openfileman nur wählbar. Standard bleibt „Dateien“ (gnome-mimeapps.list), bis der Nutzer es in den Einstellungen umstellt
+MimeType=inode/directory;

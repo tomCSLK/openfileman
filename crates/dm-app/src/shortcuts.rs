@@ -33,6 +33,7 @@ const LEFT: &[Group] = &[
             ("Strg+I", "In der Sofortsuche: Name / Inhalt"),
             ("F9", "Seitenleiste ein/aus"),
             ("Alt+P", "Vorschau ein/aus"),
+            ("Strg+Komma", "Einstellungen"),
         ],
     ),
     (

@@ -18,6 +18,8 @@ use dm_core::thumbs::{self as store, MakeError, Registry};
 use dm_core::{Entry, Kind};
 use gtk::{gdk, gdk_pixbuf, gio, glib};
 
+use crate::settings::Thumbs;
+
 /// Gleichzeitig in der Ablage nachsehen bzw. neue Bilder erzeugen
 const LOOKUPS: usize = 4;
 const MAKERS: usize = 4;
@@ -130,7 +132,9 @@ pub fn request(owner: &impl IsA<gtk::Widget>, file: &gio::File, entry: &Entry, s
     let owner = owner.upcast_ref::<gtk::Widget>();
     cancel(owner);
     let image = entry.content_type.starts_with("image/");
-    if entry.kind != Kind::File
+    let mode = crate::settings::get().thumbs;
+    if mode == Thumbs::Never
+        || entry.kind != Kind::File
         || entry.size == 0
         || image && entry.size > IMAGE_MAX_BYTES
         || registry().command(&entry.content_type).is_none()
@@ -158,7 +162,8 @@ pub fn request(owner: &impl IsA<gtk::Widget>, file: &gio::File, entry: &Entry, s
         match s.jobs.get_mut(&key) {
             Some(j) => j.waiters.push(waiter),
             None => {
-                let path = file.path().filter(|_| file.has_uri_scheme("file"));
+                // Netzorte (smb://…) zeigt gvfs auch als Dateien; erzeugt wird dort nur auf Wunsch
+                let path = file.path().filter(|_| mode == Thumbs::Everywhere || file.has_uri_scheme("file"));
                 s.jobs.insert(key.clone(), Job { path, content_type: entry.content_type.clone(), waiters: vec![waiter] });
                 s.lookup.push_back(key);
             }
@@ -180,6 +185,11 @@ pub fn cancel(owner: &impl IsA<gtk::Widget>) {
             job.waiters.retain(|w| w.owner != id);
         }
     });
+}
+
+/// Andere Einstellung „Vorschaubilder erzeugen“: was bisher keins bekam, darf es neu versuchen.
+pub fn mode_changed() {
+    SERVICE.with_borrow_mut(|s| s.failed.clear());
 }
 
 impl Service {
@@ -275,8 +285,9 @@ pub fn pump() {
                     return;
                 }
                 let k = key.clone();
+                let everywhere = crate::settings::get().thumbs == Thumbs::Everywhere;
                 let made = gio::spawn_blocking(move || {
-                    reg.command(&content_type).and_then(|exec| make(exec, &k, &path))
+                    reg.command(&content_type).and_then(|exec| make(exec, &k, &path, everywhere))
                 })
                 .await;
                 SERVICE.with_borrow_mut(|s| s.making -= 1);
@@ -365,9 +376,13 @@ fn fit(pb: gdk_pixbuf::Pixbuf, key: &Key) -> Pixels {
     Pixels::new(&pb.scale_simple(size(w), size(h), gdk_pixbuf::InterpType::Bilinear).unwrap_or(pb))
 }
 
-fn make(exec: &str, key: &Key, path: &Path) -> Option<Pixels> {
+fn make(exec: &str, key: &Key, path: &Path, everywhere: bool) -> Option<Pixels> {
+    // Erst nach dem Ort fragen, dann die Datei: ein Netzlaufwerk könnte hängen
+    if !everywhere && dm_core::index::on_network(path) {
+        return None;
+    }
     // Inzwischen geändert: dafür kommt eine eigene Bestellung mit dem neuen Stand
-    if std::fs::metadata(path).ok()?.mtime() != key.mtime || dm_core::index::on_network(path) {
+    if std::fs::metadata(path).ok()?.mtime() != key.mtime {
         return None;
     }
     let start = std::time::Instant::now();

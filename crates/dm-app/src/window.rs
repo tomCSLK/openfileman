@@ -89,8 +89,77 @@ struct Win {
     quick_at: Cell<u32>,
 }
 
+thread_local! {
+    /// Offene Fenster, das jüngste hinten. Die Liste hält sie am Leben, bis sie geschlossen sind.
+    static WINDOWS: RefCell<Vec<Rc<Win>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Geschlossene Fenster freigeben (einmal beim Start). GTK gibt ein Fenster nur frei, wenn niemand mehr darauf
+/// verweist; seine Bereiche und Menüs tun das aber, deshalb wird es hier ausdrücklich abgebaut.
+pub fn watch(app: &adw::Application) {
+    app.connect_window_removed(|_, window| {
+        let window = window.clone();
+        // Nicht mitten im Schließen
+        glib::idle_add_local_once(move || {
+            let win = WINDOWS.with(|w| {
+                let mut w = w.borrow_mut();
+                let at = w.iter().position(|w| w.window.upcast_ref::<gtk::Window>() == &window)?;
+                Some(w.remove(at))
+            });
+            if let Some(win) = win {
+                // Sicher: das Fenster ist zerstört und kommt nicht wieder
+                unsafe { win.window.run_dispose() };
+                drop(win);
+                crate::service::release_memory();
+            }
+        });
+    });
+}
+
+/// Ordner, darin zu markierende Namen, ist ein versteckter dabei?
+pub type Place = (gio::File, Vec<OsString>, bool);
+
+/// Orte für ein anderes Programm zeigen (6.1). Ist ein einzelner Ordner schon offen, dann dort, sonst in einem neuen
+/// Fenster. `id`: Startkennung des Aufrufers, damit das Fenster nach vorn kommen darf.
+pub fn show_places(app: &adw::Application, places: Vec<Place>, id: &str) {
+    if places.is_empty() {
+        return;
+    }
+    if let [place] = &places[..] {
+        let open: Vec<Rc<Win>> = WINDOWS.with(|w| w.borrow().iter().rev().cloned().collect());
+        // Das gerade benutzte Fenster zuerst
+        let found = open.iter().filter(|w| w.window.is_active()).chain(open.iter().filter(|w| !w.window.is_active()));
+        for w in found {
+            let Some((tab, panel)) = w.find_place(&place.0) else { continue };
+            w.close_quick();
+            w.close_search();
+            w.select(tab);
+            let t = w.tab();
+            if t.activate(panel) {
+                w.refresh();
+            }
+            w.mark_place(&w.pane(), place);
+            if !id.is_empty() {
+                w.window.set_startup_id(id);
+            }
+            w.window.present();
+            return;
+        }
+    }
+    let dirs: Vec<gio::File> = places.iter().map(|p| p.0.clone()).collect();
+    let win = open_window(app, &dirs, id);
+    let tabs = win.tabs.borrow().clone();
+    for (tab, place) in tabs.iter().zip(&places) {
+        win.mark_place(&tab.active_panel().pane, place);
+    }
+}
+
 /// Neues Fenster; jede Angabe wird ein Tab (ohne Angabe der Persönliche Ordner).
 pub fn open(app: &adw::Application, start: &[gio::File]) {
+    open_window(app, start, "");
+}
+
+fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win> {
     let toasts = adw::ToastOverlay::new();
     let stack = gtk::Stack::new();
     stack.set_transition_type(gtk::StackTransitionType::None);
@@ -357,6 +426,10 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
         let (w2, c2) = (w.clone(), confirmed.clone());
         crate::fileops::confirm_quit(w, move || {
             c2.set(true);
+            // Im Hintergrundbetrieb endet das Programm nicht und bräche sie sonst nicht ab
+            if crate::service::background() {
+                crate::fileops::shutdown();
+            }
             w2.close();
         });
         glib::Propagation::Stop
@@ -535,12 +608,11 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     win.select(0);
 
     add_actions(&win);
-    // Das Fenster hält Bereich und Leisten am Leben
-    let keep = win.clone();
-    window.connect_destroy(move |_| {
-        let _ = &keep;
-    });
     win.refresh();
+    WINDOWS.with(|w| w.borrow_mut().push(win.clone()));
+    if !id.is_empty() {
+        window.set_startup_id(id);
+    }
     window.present();
     win.pane().focus_list();
 
@@ -578,11 +650,40 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     if let Some(path) = std::env::var_os("DM_SCHNAPPSCHUSS") {
         snapshot_and_quit(&window, path.into());
     }
+    win
 }
 
 impl Win {
     fn tab(&self) -> Rc<Tab> {
         self.tabs.borrow()[self.active.get()].clone()
+    }
+
+    /// Tab und Bereich, die diesen Ordner zeigen; der aktive Tab zuerst.
+    fn find_place(&self, dir: &gio::File) -> Option<(usize, usize)> {
+        let tabs = self.tabs.borrow();
+        let active = self.active.get();
+        std::iter::once(active).chain((0..tabs.len()).filter(|i| *i != active)).find_map(|i| {
+            let tab = tabs.get(i)?;
+            let shows = |p: &Rc<Panel>| p.pane.location().equal(dir);
+            let first = tab.active_index();
+            let panels = tab.panels();
+            let at = if panels.get(first).is_some_and(shows) { first } else { panels.iter().position(shows)? };
+            Some((i, at))
+        })
+    }
+
+    /// Namen in einem Bereich markieren; was sie verbergen könnte, wird aufgehoben.
+    fn mark_place(&self, pane: &Rc<Pane>, (_, names, hidden): &Place) {
+        if names.is_empty() {
+            return;
+        }
+        pane.set_filter_text("");
+        pane.set_kind_filter(dm_core::KindFilter::All);
+        if *hidden {
+            pane.reveal_hidden();
+        }
+        pane.select_names(names.clone());
+        self.refresh();
     }
 
     fn search_open(&self) -> bool {

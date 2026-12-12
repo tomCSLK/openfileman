@@ -1675,6 +1675,14 @@ impl Pane {
         }
     }
 
+    /// Versteckte Dateien nur hier zeigen, ohne es als Einstellung zu merken (eine davon soll markiert werden).
+    pub fn reveal_hidden(self: &Rc<Self>) {
+        if !self.show_hidden.replace(true) {
+            self.filter.changed(gtk::FilterChange::LessStrict);
+            self.emit_changed();
+        }
+    }
+
     // ─── Ordnervergleich (2.6) ────────────────────────────────────────────────
 
     /// Einträge für den Vergleich: alles Geladene, versteckte nur, wenn sie gezeigt werden.

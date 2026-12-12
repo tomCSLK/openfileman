@@ -26,22 +26,40 @@ pub fn show(ctx: &Ctx, pane: &Rc<Pane>, changed: impl Fn() + 'static) {
     let sel: Vec<gio::File> = pane.selected().into_iter().map(|(f, _)| f).collect();
     let files = if sel.is_empty() { vec![pane.location()] } else { sel };
     let (ctx, changed) = (ctx.clone(), Rc::new(changed));
+    let parent = Some(ctx.window.clone());
+    load(files, changed, parent, ctx.toasts.clone(), move |e| ctx.toast(e));
+}
+
+/// Eigenes Fenster, aufgerufen von einem anderen Programm (6.1).
+pub fn show_alone(files: Vec<gio::File>) {
+    if !files.is_empty() {
+        load(files, Rc::new(|| ()), None, adw::ToastOverlay::new(), |e| eprintln!("{e}"));
+    }
+}
+
+fn load(
+    files: Vec<gio::File>,
+    changed: Rc<dyn Fn()>,
+    parent: Option<adw::ApplicationWindow>,
+    toasts: adw::ToastOverlay,
+    failed: impl Fn(&str) + 'static,
+) {
     glib::spawn_future_local(async move {
         let mut infos = Vec::new();
         for f in &files {
             match f.query_info_future(ATTRS, gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT).await {
                 Ok(i) => infos.push((f.clone(), i)),
                 Err(e) => {
-                    ctx.toast(&format!("Eigenschaften nicht lesbar: {}", e.message()));
+                    failed(&format!("Eigenschaften nicht lesbar: {}", e.message()));
                     return;
                 }
             }
         }
-        build(&ctx, infos, changed);
+        build(parent.as_ref(), &toasts, infos, changed);
     });
 }
 
-fn build(ctx: &Ctx, infos: Vec<(gio::File, gio::FileInfo)>, changed: Rc<dyn Fn()>) {
+fn build(window: Option<&adw::ApplicationWindow>, toasts: &adw::ToastOverlay, infos: Vec<(gio::File, gio::FileInfo)>, changed: Rc<dyn Fn()>) {
     let single = infos.len() == 1;
     let (first, info) = infos[0].clone();
     let is_dir = |i: &gio::FileInfo| i.file_type() == gio::FileType::Directory;
@@ -138,16 +156,22 @@ fn build(ctx: &Ctx, infos: Vec<(gio::File, gio::FileInfo)>, changed: Rc<dyn Fn()
 
     // Rechte, wenn das Dateisystem sie kennt (bei mehreren: alle)
     if infos.iter().all(|(_, i)| i.has_attribute("unix::mode")) {
-        page.add(&rights_group(ctx, &infos, changed));
+        page.add(&rights_group(toasts, &infos, changed));
     }
 
     let d = adw::Dialog::builder().title("Eigenschaften").content_width(440).content_height(640).build();
     let view = adw::ToolbarView::new();
     view.add_top_bar(&adw::HeaderBar::new());
-    view.set_content(Some(&page));
+    match window {
+        Some(_) => view.set_content(Some(&page)),
+        None => {
+            toasts.set_child(Some(&page));
+            view.set_content(Some(toasts));
+        }
+    }
     d.set_child(Some(&view));
     d.connect_closed(move |_| stop.store(true, Ordering::Relaxed));
-    d.present(Some(&ctx.window));
+    d.present(window);
 }
 
 /// Für die Einordnung (Symbol) reicht ein Eintrag mit Name und Typ.
@@ -282,7 +306,7 @@ fn common<T: PartialEq + Copy>(mut it: impl Iterator<Item = T>) -> Option<T> {
     it.all(|v| v == first).then_some(first)
 }
 
-fn rights_group(ctx: &Ctx, infos: &[(gio::File, gio::FileInfo)], changed: Rc<dyn Fn()>) -> adw::PreferencesGroup {
+fn rights_group(toasts: &adw::ToastOverlay, infos: &[(gio::File, gio::FileInfo)], changed: Rc<dyn Fn()>) -> adw::PreferencesGroup {
     let files: Vec<gio::File> = infos.iter().map(|(f, _)| f.clone()).collect();
     let dirs: Rc<Vec<bool>> = Rc::new(infos.iter().map(|(_, i)| i.file_type() == gio::FileType::Directory).collect());
     let modes: Rc<RefCell<Vec<u32>>> =
@@ -371,7 +395,7 @@ fn rights_group(ctx: &Ctx, infos: &[(gio::File, gio::FileInfo)], changed: Rc<dyn
 
     // Anwenden: neue Modi je Eintrag, GIO setzt sie im Hintergrund; bei Fehler bleibt dort der alte
     let apply: Rc<dyn Fn(ModeFn)> = {
-        let (ctx, modes, busy, show) = (ctx.clone(), modes.clone(), busy.clone(), show.clone());
+        let (toasts, modes, busy, show) = (toasts.clone(), modes.clone(), busy.clone(), show.clone());
         Rc::new(move |f: ModeFn| {
             if busy.get() {
                 return;
@@ -383,7 +407,7 @@ fn rights_group(ctx: &Ctx, infos: &[(gio::File, gio::FileInfo)], changed: Rc<dyn
             }
             modes.replace(new.clone());
             show();
-            let (ctx, modes, show, changed, files) = (ctx.clone(), modes.clone(), show.clone(), changed.clone(), files.clone());
+            let (toasts, modes, show, changed, files) = (toasts.clone(), modes.clone(), show.clone(), changed.clone(), files.clone());
             glib::spawn_future_local(async move {
                 let mut errors = Vec::new();
                 for (i, file) in files.iter().enumerate() {
@@ -409,7 +433,7 @@ fn rights_group(ctx: &Ctx, infos: &[(gio::File, gio::FileInfo)], changed: Rc<dyn
                     } else {
                         format!("Rechte bei {} von {} Elementen nicht geändert: {}", errors.len(), files.len(), errors[0])
                     };
-                    ctx.toast(&text);
+                    toasts.add_toast(adw::Toast::new(&text));
                     show();
                 }
             });

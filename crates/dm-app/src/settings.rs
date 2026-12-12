@@ -31,6 +31,8 @@ pub struct Settings {
     pub sort_desc: bool,
     /// Sofortsuche: „+ Netzlaufwerke“
     pub search_net: bool,
+    /// Ab der Anmeldung im Hintergrund bereit, für „Im Ordner anzeigen“ (6.1)
+    pub background: bool,
 }
 
 impl Default for Settings {
@@ -47,6 +49,7 @@ impl Default for Settings {
             sort: SortColumn::Name,
             sort_desc: false,
             search_net: false,
+            background: false,
         }
     }
 }
@@ -62,7 +65,7 @@ const OLD_GROUP: &str = "Dateimanager";
 const OLD_DIR: &str = "dateimanager";
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
-fn enabled() -> bool {
+pub fn enabled() -> bool {
     std::env::var_os("DM_SCHNAPPSCHUSS").is_none() || std::env::var_os("DM_EINSTELLUNGEN").is_some()
 }
 
@@ -168,6 +171,9 @@ fn load() -> Settings {
     if let Some(v) = boolean("suche_netz") {
         s.search_net = v;
     }
+    if let Some(v) = boolean("hintergrund") {
+        s.background = v;
+    }
     s
 }
 
@@ -186,6 +192,7 @@ fn save() {
     kf.set_string(GROUP, "sortierung", sort_id(s.sort));
     kf.set_boolean(GROUP, "absteigend", s.sort_desc);
     kf.set_boolean(GROUP, "suche_netz", s.search_net);
+    kf.set_boolean(GROUP, "hintergrund", s.background);
     let p = path();
     if let Some(dir) = p.parent() {
         let _ = std::fs::create_dir_all(dir);

@@ -785,5 +785,29 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Prüfhilfe: Der Schnappschuss wiederholt sich, wenn das Fenster gerade neu zeichnet (vorher fehlte das Bild manchmal).
 6. **Einbindung und Paket:** als Standard-Dateimanager eintragen (`inode/directory`), D-Bus
    `org.freedesktop.FileManager1` („Im Ordner anzeigen“ aus Browsern), Einstellungen, `.deb`.
+   Schritte (Nutzer, 2026-12-12; Entpacken auf Vorschlag dazugekommen), jeder einzeln nach „go“:
+   - 6.1 **„Im Ordner anzeigen“** und Betrieb im Hintergrund ab der Anmeldung (zunächst aus).
+     **Umgesetzt 2026-12-12, Test durch den Nutzer erst mit dem Schalter aus 6.4.** `service.rs`, `show_places` in
+     `window.rs`. Der Dienst kennt `ShowItems` (Ordner öffnen, Dateien markieren), `ShowFolders` und `ShowItemProperties`
+     (eigenes Fenster). Ist ein einzelner Ordner schon offen, wird dieser Tab benutzt; mehrere Ordner kommen als Tabs in ein
+     neues Fenster, höchstens 10. Filter werden dabei aufgehoben, versteckte Dateien nur in diesem Bereich eingeblendet.
+     - Den Namen hält immer nur ein Programm, und Zorins Desktop startet „Dateien“ rund 3 s nach dem Autostart selbst.
+       openfileman meldet ihn deshalb an, bevor GTK geladen ist (gut 50 ms nach dem Start). Fällt es aus, übernimmt
+       „Dateien“. Die Dienst-Datei von „Dateien“ bleibt unberührt.
+     - Einstellung `hintergrund` in `einstellungen.ini` (Vorgabe aus): legt `~/.config/autostart/<App-ID>.desktop` an bzw.
+       entfernt sie (nur den eigenen Eintrag). Strg+Q schließt dann nur die Fenster. Der Suchindex lädt 30 s nach der
+       Anmeldung. Speicher: 50 MB ohne Fenster, rund 170 MB mit geladenem Suchindex.
+     Behoben unterwegs: Geschlossene Fenster blieben bis zum Programmende im Speicher (`window::watch`).
+     Grenzen: je geöffnetem Fenster bleiben etwa 0,3 MB zurück (1,4 MB bei 20 000 Dateien).
+     Geprüft in einer getrennten Sitzung (eigener D-Bus, Broadway) neben dem echten „Dateien“. Nicht geprüft: echte
+     Anmeldung, Aufruf aus Browser und Desktop-Symbolen, ob das Fenster unter Wayland nach vorn kommt.
+   - 6.2 **Entpacken** wie im Windows-Explorer, direkt im Programm (Nutzer, 2026-12-12): Archiv markieren und „Entpacken“
+     wählen; „Hier entpacken“ und „Entpacken nach …“, mit Fortschritt und Konfliktfrage wie beim Kopieren.
+   - 6.3 **Einstellungen:** zuerst ein Entwurfsbild zur Abnahme, dann der Dialog hinter dem Knopf in der Seitenleiste
+     (Startordner, Standardansicht, versteckte Dateien, Einfach-/Doppelklick, Vorschaubilder, Suchindex).
+   - 6.4 **Standard-Dateimanager:** Schalter in den Einstellungen (Ordner, USB, Papierkorb, Super+E), dazu der Betrieb im
+     Hintergrund; jederzeit zurückstellbar. „Dateien“ bleibt installiert (Zorins Desktop-Symbole brauchen es).
+   - 6.5 **Paket:** eigenes Programmsymbol, Beschreibung für die Softwareverwaltung, Installieren, Aktualisieren und
+     Entfernen prüfen.
 
 Danach: Feinschliff, Arbeitsbereiche und die Einbindung in die eigene Distro.

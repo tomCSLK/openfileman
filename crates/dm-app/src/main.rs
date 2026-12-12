@@ -24,6 +24,7 @@ mod properties;
 mod quicklook;
 mod renamemany;
 mod search;
+mod service;
 mod settings;
 mod shortcuts;
 mod sidebar;
@@ -48,20 +49,25 @@ fn main() -> glib::ExitCode {
     let app = adw::Application::builder().application_id(APP_ID).flags(flags).build();
     app.connect_startup(|app| {
         load_css();
-        // Suchindex: aus dem Zwischenspeicher laden, veraltet im Hintergrund neu einlesen (4.2)
-        search::start(true);
+        // Suchindex (4.2) aus dem Zwischenspeicher laden, veraltet im Hintergrund neu einlesen; „Im Ordner anzeigen“
+        service::start(app);
+        window::watch(app);
         // Strg+Q: alle Fenster schließen
         let quit = gio::SimpleAction::new("quit", None);
         let a = app.clone();
         quit.connect_activate(move |_, _| {
             let a2 = a.clone();
             match a.active_window() {
-                Some(w) => fileops::confirm_quit(&w, move || a2.quit()),
-                None => a.quit(),
+                Some(w) => fileops::confirm_quit(&w, move || quit_app(&a2)),
+                None => quit_app(&a2),
             }
         });
         app.add_action(&quit);
     });
+    // Beim Start ab der Anmeldung schon vor GTK, sonst ist „Dateien“ schneller
+    if service::is_service_start() && settings::get().background {
+        service::announce(&app);
+    }
     app.connect_activate(|app| window::open(app, &[]));
     // Gesammelte Änderungen an den Einstellungen nicht verlieren
     // und keine halb kopierten Dateien liegen lassen
@@ -119,6 +125,18 @@ fn main() -> glib::ExitCode {
         app.set_accels_for_action(&format!("win.select-tab({n})"), &[&format!("<Alt>{}", n + 1)]);
     }
     app.run()
+}
+
+/// Beenden; im Hintergrundbetrieb nur alle Fenster schließen.
+fn quit_app(app: &adw::Application) {
+    if !service::background() {
+        return app.quit();
+    }
+    settings::flush();
+    fileops::shutdown();
+    for w in app.windows() {
+        w.destroy();
+    }
 }
 
 fn load_css() {

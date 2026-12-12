@@ -4,6 +4,7 @@
 //! - `größer:1M`, `kleiner:500k` (k, M, G, T; 1000er-Schritte wie die Anzeige)
 //! - `geändert:heute|gestern|woche|monat|jahr|2026|2026-09|2026-09-14`
 //! - `typ:bilder|dokumente|videos|audio|archive|code|ordner|dateien`, `ext:pdf`
+//! - `inhalt:wort`, `inhalt:"zwei Wörter"`: Text in der Datei (Inhaltssuche, `content.rs`)
 //!
 //! Die Umlaute dürfen auch als ae/oe/ue/ss geschrieben werden (`groesser:`), englische Schlüssel gehen auch
 //! (`size>`, `larger:`, `modified:`, `type:`).
@@ -115,6 +116,8 @@ pub struct Query {
     pub terms: Vec<String>,
     /// Muster mit * und ?, kleingeschrieben
     pub globs: Vec<String>,
+    /// Wörter, die im Inhalt der Datei stehen müssen, kleingeschrieben
+    pub content: Vec<String>,
     pub min_size: Option<u64>,
     pub max_size: Option<u64>,
     /// geändert ab (einschließlich) / vor (ausschließlich), Unix-Sekunden
@@ -331,6 +334,11 @@ impl Query {
                     q.files_only |= files;
                     q.chips.push(Chip { text: format!("Typ: {}", text.join(", ")), token: tok.clone() });
                 }),
+                "inhalt" | "content" | "text" => {
+                    q.chips.push(Chip { text: format!("Inhalt: {value}"), token: tok.clone() });
+                    q.content.push(fold(&value));
+                    Some(())
+                }
                 "ext" | "endung" | "extension" => {
                     let e = fold(value.trim_start_matches('.'));
                     q.chips.push(Chip { text: format!("Endung: .{e}"), token: tok.clone() });
@@ -357,6 +365,7 @@ impl Query {
     pub fn is_empty(&self) -> bool {
         self.terms.is_empty()
             && self.globs.is_empty()
+            && self.content.is_empty()
             && self.min_size.is_none()
             && self.max_size.is_none()
             && self.after.is_none()
@@ -487,6 +496,11 @@ mod tests {
         assert_eq!(Query::parse("foo:bar \"Plakat Sommer\"", p).terms, ["foo:bar", "plakat sommer"]);
         assert!(Query::parse("  ", p).is_empty());
         assert!(Query::parse(".bashrc", p).wants_hidden());
+        // Inhalt, auch als Wortgruppe
+        let q = Query::parse("plan inhalt:Fest inhalt:\"zwei Wörter\"", p);
+        assert_eq!((q.terms, q.content), (vec!["plan".to_string()], vec!["fest".to_string(), "zwei wörter".to_string()]));
+        assert_eq!(q.chips[1].text, "Inhalt: zwei Wörter");
+        assert_eq!(remove_token("plan inhalt:\"zwei Wörter\"", "inhalt:zwei Wörter"), "plan");
     }
 
     #[test]

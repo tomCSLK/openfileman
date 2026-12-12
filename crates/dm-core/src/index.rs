@@ -15,25 +15,28 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::query::{Query, TypeGroup};
 
-const NONE: u32 = u32::MAX;
-const DIR: u8 = 1;
+pub(crate) const NONE: u32 = u32::MAX;
+pub(crate) const DIR: u8 = 1;
 /// Der Eintrag oder ein Ordner darüber beginnt mit „.“
-const HIDDEN: u8 = 2;
-const SYMLINK: u8 = 4;
+pub(crate) const HIDDEN: u8 = 2;
+pub(crate) const SYMLINK: u8 = 4;
 /// Wurzel eines Dateisystems (Name = voller Pfad), selbst kein Treffer
-const ROOT: u8 = 8;
+pub(crate) const ROOT: u8 = 8;
 /// Liegt auf einem Netzlaufwerk (nur mit „+ Netzlaufwerke“ gesucht)
-const NET: u8 = 16;
+pub(crate) const NET: u8 = 16;
+
+/// Bau- und Paketordner: weder überwacht noch nach Inhalten durchsucht.
+pub(crate) const SKIP_DIRS: [&str; 6] = ["target", "node_modules", "__pycache__", "venv", "build", ".git"];
 
 #[derive(Clone, Copy, Debug, Default)]
-struct Node {
-    parent: u32,
-    off: u32,
-    len: u16,
-    flags: u8,
-    group: u8,
-    mtime: u32,
-    size: u64,
+pub(crate) struct Node {
+    pub(crate) parent: u32,
+    pub(crate) off: u32,
+    pub(crate) len: u16,
+    pub(crate) flags: u8,
+    pub(crate) group: u8,
+    pub(crate) mtime: u32,
+    pub(crate) size: u64,
 }
 
 /// Ein Dateisystem im Index.
@@ -44,9 +47,9 @@ pub struct Root {
 }
 
 pub struct Index {
-    nodes: Vec<Node>,
+    pub(crate) nodes: Vec<Node>,
     names: String,
-    lower: String,
+    pub(crate) lower: String,
     roots: Vec<Root>,
     /// Wann eingelesen (Unix-Sekunden)
     pub built: i64,
@@ -650,7 +653,6 @@ impl Index {
     /// Ordner zum Überwachen: `top` und darunter in die Breite (flache Ebenen zuerst), ohne versteckte,
     /// Verknüpfungen, Netz und Bau- bzw. Paketordner (`target`, `node_modules` …), höchstens `budget`.
     pub fn watch_dirs(&self, top: &Path, budget: usize) -> Vec<PathBuf> {
-        const SKIP: [&str; 5] = ["target", "node_modules", "__pycache__", "venv", "build"];
         let ch = self.children();
         let Some(t) = self.find_in(top, &ch) else { return Vec::new() };
         let mut list = vec![t];
@@ -660,7 +662,7 @@ impl Index {
             i += 1;
             for &c in ch.of(d) {
                 let f = self.nodes[c as usize].flags;
-                if f & DIR == 0 || f & (HIDDEN | SYMLINK | NET) != 0 || SKIP.contains(&self.name(c)) {
+                if f & DIR == 0 || f & (HIDDEN | SYMLINK | NET) != 0 || SKIP_DIRS.contains(&self.name(c)) {
                     continue;
                 }
                 if list.len() >= budget {
@@ -672,7 +674,7 @@ impl Index {
         list.into_iter().map(|id| self.path(id)).collect()
     }
 
-    fn under(&self, mut id: u32, dir: u32) -> bool {
+    pub(crate) fn under(&self, mut id: u32, dir: u32) -> bool {
         loop {
             let p = self.nodes[id as usize].parent;
             if p == dir {
@@ -687,7 +689,7 @@ impl Index {
 
     /// Ort für die Spalte „Eingrenzen“: im persönlichen Ordner dessen Unterordner (`~/Bilder`), sonst die
     /// Wurzel eines anderen Dateisystems (USB-Stick) bzw. der erste Ordner unter `/` (`/usr`).
-    fn place(&self, id: u32, home: Option<u32>) -> Option<u32> {
+    pub(crate) fn place(&self, id: u32, home: Option<u32>) -> Option<u32> {
         let mut chain: Vec<u32> = Vec::with_capacity(16);
         let mut cur = id;
         loop {

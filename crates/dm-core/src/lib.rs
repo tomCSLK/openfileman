@@ -4,8 +4,10 @@
 pub mod archive;
 pub mod category;
 pub mod compare;
+pub mod content;
 pub mod discover;
 pub mod entry;
+pub mod extract;
 pub mod index;
 pub mod listing;
 pub mod net;

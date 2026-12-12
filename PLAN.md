@@ -629,8 +629,39 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      `DM_ANMELDEN="benutzer|passwort[|domäne]"` (Versuche mit „;“, `gast`, `abbrechen`; `DM_ANMELDEN_MS`),
      `DM_NETZFUND="name|art|rechner[|port];…"` (nachgebaute Treffer, `DM_NETZFUND_MS` hält die Suche offen),
      `DM_AUFKLAPPEN="Name"` (gefundenen Server aufklappen).
-   - 4b.4 **Inhaltssuche:** Text in Dateien finden (eigener Index). Vorher klären: welche Dateiarten (Text,
-     Code, PDF, Office), Größe des Index, nur persönlicher Ordner oder mehr, Darstellung in der Sofortsuche.
+   - 4b.4 **Inhaltssuche** (Vorschlag und „go für 4b.4“ am 2026-12-12; **umgesetzt 2026-12-12, Test durch den
+     Nutzer offen**; Kern `extract.rs`, `content.rs`, Oberfläche `search.rs`). Text in Dateien finden, anders als
+     zuerst geplant **ohne eigenen Textindex**: Messung auf dem Laptop rund 56 000 Text- und Code-Dateien (880 MB)
+     im persönlichen Ordner, ganz durchsucht in 0,5 s (beim ersten Mal 3,4 s); ein Textindex läge bei mehreren
+     hundert MB, müsste nachgezogen werden und wäre eine zweite Kopie der Dokumente.
+     *Kern:* Der Namensindex wählt die Dateien aus (Bereich, Name/Muster, Größe), gelesen werden sie bei jeder Suche
+     frisch, parallel (ein Kern bleibt frei), zuletzt geänderte zuerst, abbrechbar. Alle Wörter müssen vorkommen
+     (ohne Groß-/Kleinschreibung, auch Umlaute), `"zwei Wörter"` auch über einen Zeilenumbruch. Arten: Text und Code
+     (UTF-8, UTF-16 mit Kennung, sonst Windows-1252; bis 10 MB), PDF über `pdftotext` (Paket `poppler-utils`, jetzt
+     Abhängigkeit; Grenze 20 s), Word/Excel/PowerPoint (neues Format), LibreOffice, EPUB (bis 100 MB). Nicht: gescannte
+     PDF ohne Text, `.doc/.xls/.ppt`, Bilder, Archive, Verknüpfungen, Bau- und Paketordner unterhalb des Bereichs
+     (`target`, `node_modules`, `build`, `venv`, `__pycache__`, `.git`). In HTML-Quelltext wird der Rohtext durchsucht
+     (`f&uuml;r` findet man nicht mit „für“). Nur der Text von PDF und Office wird gemerkt
+     (`~/.cache/openfileman/texte.bin`, Rechte 0600, höchstens 64 MB, nur Dateien aus dem persönlichen Ordner;
+     gelöschte und geänderte fallen beim nächsten Laden weg). Ein begonnenes PDF wird trotz Weitertippen fertig gelesen.
+     *Oberfläche:* Umschalter „Name | Inhalt“ neben dem Bereich (Strg+I), dazu `inhalt:wort` im Suchtext, auch
+     zusammen mit Namen (`plan inhalt:sommerfest`). Bereich „Dieser Ordner“ oder „Persönlicher Ordner“; „Ganzer
+     Rechner“ und „+ Netzlaufwerke“ sind ausgegraut, auf einem Netzlaufwerk kommt ein Hinweis. Zweite Zeile je Treffer
+     mit Ausschnitt, markierten Fundstellen und „3 Stellen“ (Zeilennummer im Tooltip); Treffer erscheinen laufend
+     („12 Treffer · 3.400 von 58.420 Dateien durchsucht …“). Typ, Ort und Geändert filtern die gefundenen Dateien ohne
+     neues Lesen. F5 sucht erneut; Änderungen während offener Suche lösen sonst keine neue Suche aus (nur ein ganz neu
+     eingelesener Index). Ab 2 Zeichen. Enter im Ordner-Suchfeld sucht immer nach Namen.
+     *Gemessen* (58 420 Dateien): erster Treffer nach rund 20 ms, erste Suche 1,7 s, danach 0,45 s; mit Anzeige
+     „und“ (34 101 Treffer) 2,1 s. Geprüft mit Testbaum (Umlaute, Latin-1, Wortgruppe, Bereich, Ort, Strg+Enter, hell und
+     dunkel), mit echten DOCX/ODT/PDF/XLSX/PPTX und schnellem Tippen im echten Ordner; nicht geprüft: Netzlaufwerk
+     (Hinweis), echte Tastendrücke (Strg+I, F5). 6 neue Tests im Kern, Handtest
+     `cargo test --release -p dm-core inhalt_platte -- --ignored --nocapture`.
+     *Nebenbei behoben:* Ein gewählter Ort der Spalte „Eingrenzen“ wurde über seine Nummer im Index gemerkt und konnte
+     nach dem Auffrischen auf einen anderen Ordner zeigen; jetzt über den Pfad.
+     *Bekannt (schon seit 4.2):* Dateien direkt im persönlichen Ordner stehen unter „Ort“ einzeln mit ihrem Namen,
+     ein Klick darauf findet nichts; besser wäre „~“ (Vorschlag).
+     Nicht im Entwurf: Umschalter und zweite Zeile (mit dem Vorschlag abgenommen).
+     Damit ist die Zwischenphase 4b vollständig.
    Nicht gewählt: Abschnitt „Lesezeichen“ in der Seitenleiste. Weiter offen: Abnahme des ergänzten
    Ordnerbaum-Entwurfs. **Name** entschieden (Nutzer, 2026-12-11): **openfileman**.
    - **Umbenennung in openfileman** (umgesetzt 2026-12-11, nach „go“): Programm, Paket und Menüeintrag

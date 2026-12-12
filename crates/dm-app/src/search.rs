@@ -4,16 +4,22 @@
 //!
 //! Der Index (Kern `index.rs`) gehört dem ganzen Programm: beim Start aus dem Zwischenspeicher geladen
 //! (`~/.cache/openfileman/index.bin`), ist er älter als 15 Minuten, wird im Hintergrund neu eingelesen.
+//!
+//! Umschalter „Name | Inhalt“ (Schritt 4b.4, Strg+I): Text in Dateien finden (Kern `content.rs`). Der Index
+//! wählt die Dateien aus, gelesen werden sie bei jeder Suche frisch; Treffer erscheinen laufend, mit der
+//! Fundstelle als zweiter Zeile. Nur „Dieser Ordner“ und „Persönlicher Ordner“, nicht auf Netzlaufwerken.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use adw::prelude::*;
+use dm_core::content::{self, Batch, Found};
+use dm_core::extract::TextCache;
 use dm_core::index::{Index, Options, Periods, Results, Scope};
 use dm_core::query::{self, Query, TypeGroup};
 use gtk::{gio, glib};
@@ -24,6 +30,10 @@ use crate::fileops::test_env;
 const STALE: i64 = 15 * 60;
 /// So viele Treffer zeigt die Liste (gezählt werden alle).
 const LIMIT: usize = 1000;
+/// Inhaltssuche: so lange nach dem letzten Zeichen warten, bevor Dateien gelesen werden …
+const CONTENT_DELAY: Duration = Duration::from_millis(180);
+/// … und so oft werden laufend neue Treffer gezeigt.
+const CONTENT_TICK: Duration = Duration::from_millis(150);
 
 // ─── Index-Dienst ──────────────────────────────────────────────────────────────────────────────────
 //
@@ -411,6 +421,13 @@ fn apply_watches(list: Vec<PathBuf>) {
     }
 }
 
+/// Gemerkter Text von PDF- und Office-Dateien, für alle Fenster gemeinsam (beim ersten Gebrauch geladen,
+/// nicht im Oberflächen-Faden aufrufen).
+fn texts() -> &'static TextCache {
+    static TEXTS: OnceLock<TextCache> = OnceLock::new();
+    TEXTS.get_or_init(|| TextCache::open(cache_path().map(|p| p.with_file_name("texte.bin")), &glib::home_dir()))
+}
+
 fn now() -> i64 {
     glib::real_time() / 1_000_000
 }
@@ -450,7 +467,9 @@ fn watched() -> usize {
 
 /// „1,2 Mio. Dateien“, „852.533 Dateien“
 fn count_text(n: usize) -> String {
-    if n >= 1_000_000 {
+    if n == 1 {
+        "1 Datei".into()
+    } else if n >= 1_000_000 {
         format!("{} Mio. Dateien", format!("{:.1}", n as f64 / 1e6).replace('.', ","))
     } else {
         format!("{} Dateien", thousands(n))
@@ -552,6 +571,7 @@ const TYPE_KEYS: &[&str] = &["typ", "type", "art"];
 const DATE_KEYS: &[&str] = &["geaendert", "modified", "datum", "date"];
 
 /// Eine Zeile der Trefferliste.
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Row {
     name: String,
     mark: Option<(usize, usize)>,
@@ -561,22 +581,45 @@ struct Row {
     size: u64,
     mtime: i64,
     is_dir: bool,
+    /// Inhaltssuche: Ausschnitt mit Fundstellen, Zeile in der Datei
+    hit: Option<Found>,
 }
 
 fn row_of(o: &glib::Object) -> std::cell::Ref<'_, Row> {
     o.downcast_ref::<glib::BoxedAnyObject>().expect("Trefferzeile").borrow::<Row>()
 }
 
+/// Text mit gelb hinterlegten Fundstellen (Byte-Bereiche, aufsteigend).
+fn marked(text: &str, marks: &[(usize, usize)]) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for &(a, b) in marks {
+        let (Some(before), Some(hit)) = (text.get(at..a), text.get(a..b)) else { continue };
+        out.push_str(&glib::markup_escape_text(before));
+        out.push_str(&format!(
+            "<span background=\"#fbe39a\" foreground=\"#1f1f23\">{}</span>",
+            glib::markup_escape_text(hit)
+        ));
+        at = b;
+    }
+    out.push_str(&glib::markup_escape_text(&text[at..]));
+    out
+}
+
 fn name_markup(r: &Row) -> String {
-    let esc = |s: &str| glib::markup_escape_text(s).to_string();
-    match r.mark {
-        Some((a, b)) if b <= r.name.len() && r.name.is_char_boundary(a) && r.name.is_char_boundary(b) => format!(
-            "{}<span background=\"#fbe39a\" foreground=\"#1f1f23\">{}</span>{}",
-            esc(&r.name[..a]),
-            esc(&r.name[a..b]),
-            esc(&r.name[b..])
-        ),
-        _ => esc(&r.name),
+    marked(&r.name, r.mark.as_slice())
+}
+
+/// „1 Stelle“, „3 Stellen“
+fn places_text(n: u32) -> String {
+    if n == 1 { "1 Stelle".into() } else { format!("{} Stellen", thousands(n as usize)) }
+}
+
+/// „480 ms“, „1,7 s“
+fn duration_text(d: Duration) -> String {
+    match d.as_millis() {
+        ms @ ..1000 => format!("{} ms", ms.max(1)),
+        _ => format!("{:.1} s", d.as_secs_f64()).replace('.', ","),
     }
 }
 
@@ -597,12 +640,71 @@ pub struct Context {
     pub hidden: bool,
 }
 
+/// Was das Lesen der Dateien bestimmt; alles andere (Typ, Ort, Datum) filtert die gefundenen danach.
+#[derive(Clone, PartialEq)]
+struct ScanKey {
+    content: Vec<String>,
+    terms: Vec<String>,
+    globs: Vec<String>,
+    size: (Option<u64>, Option<u64>),
+    scope: PathBuf,
+    hidden: bool,
+}
+
+/// Eine Inhaltssuche, laufend oder fertig. Sie behält den Index, mit dem sie begann.
+struct Scan {
+    key: ScanKey,
+    index: Arc<Index>,
+    cancel: Arc<AtomicBool>,
+    /// Zeiträume und Filter aus dem aktuellen Suchtext
+    query: Query,
+    home: Option<u32>,
+    /// Bereich steht im Index und liegt nicht auf einem Netzlaufwerk
+    scope: ScopeState,
+    found: Vec<Found>,
+    scanned: usize,
+    total: usize,
+    too_big: usize,
+    started: Instant,
+    elapsed: Option<Duration>,
+    /// Anzeige ist angestoßen
+    tick: bool,
+    facets_at: Option<Instant>,
+}
+
+impl Drop for Scan {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScopeState {
+    Ok,
+    Missing,
+    Net,
+}
+
+enum ScanMsg {
+    Start { home: Option<u32>, scope: ScopeState, total: usize, too_big: usize },
+    Batch(Batch),
+    Done,
+}
+
 type OpenDir = Rc<dyn Fn(gio::File, Option<String>)>;
 
 pub struct SearchView {
     pub root: gtk::Box,
     text: gtk::Text,
     scopes: [gtk::ToggleButton; 4],
+    /// Umschalter „Name | Inhalt“
+    modes: [gtk::ToggleButton; 2],
+    hint: gtk::Label,
+    /// Es wird nach Inhalt gesucht (Umschalter oder `inhalt:` im Suchtext)
+    content_on: Cell<bool>,
+    /// Vor der Inhaltssuche war „Ganzer Rechner“ gewählt
+    was_computer: Cell<bool>,
+    scan: RefCell<Option<Scan>>,
     chips: gtk::Box,
     status: gtk::Label,
     facets: gtk::Box,
@@ -611,8 +713,10 @@ pub struct SearchView {
     list: gtk::ColumnView,
     footer: gtk::Label,
     area: Cell<Area>,
-    /// gewählter Ort aus der Spalte „Eingrenzen“ (Eintrag im Index und Anzeige)
-    place: RefCell<Option<(u32, String)>>,
+    /// gewählter Ort aus der Spalte „Eingrenzen“ (Ordner und Anzeige)
+    place: RefCell<Option<(PathBuf, String)>>,
+    /// Eintrag des Orts im Index (die Nummern ändern sich, wenn der Index aufgefrischt wird)
+    place_cache: RefCell<Option<(usize, PathBuf, u32)>>,
     context: RefCell<Context>,
     generation: Cell<u64>,
     pending: Cell<bool>,
@@ -626,6 +730,26 @@ pub struct SearchView {
     on_open_dir: RefCell<Option<OpenDir>>,
     _listener: RefCell<Option<Rc<dyn Fn()>>>,
 }
+
+/// Trefferzeile zu einem Eintrag des Index.
+fn index_row(index: &Index, id: u32, mark: Option<(usize, usize)>, home_path: &Path) -> Row {
+    let path = index.path(id);
+    Row {
+        name: index.name(id).to_string(),
+        mark,
+        dir: path.parent().map(|p| display_path(p, home_path)).unwrap_or_default(),
+        tag: if index.is_net(id) { net_label(&path).map_or("NAS", |(_, t)| t) } else { tag_of(&path) },
+        path,
+        size: index.size(id),
+        mtime: index.mtime(id),
+        is_dir: index.is_dir(id),
+        hit: None,
+    }
+}
+
+const HINT_NAME: &str = "auch: *.jpg · größer:1M · geändert:2026";
+const HINT_CONTENT: &str = "auch: *.pdf · \"zwei Wörter\" · geändert:2026";
+const TIP_NET: &str = "Eingebundene Netzlaufwerke mitdurchsuchen (werden dazu eingelesen)";
 
 fn home() -> PathBuf {
     test_env("DM_INDEX_HOME").map(PathBuf::from).unwrap_or_else(glib::home_dir)
@@ -649,25 +773,41 @@ impl SearchView {
         let text = gtk::Text::builder().hexpand(true).placeholder_text("Überall suchen").build();
         text.update_property(&[gtk::accessible::Property::Label("Suchbegriff")]);
         field.append(&text);
-        let hint = gtk::Label::new(Some("auch: *.jpg · größer:1M · geändert:2026"));
+        let hint = gtk::Label::new(Some(HINT_NAME));
+        hint.set_ellipsize(gtk::pango::EllipsizeMode::End);
         hint.add_css_class("dm-bigsearch-hint");
         field.append(&hint);
         header.append(&field);
-        let scope_box = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-        scope_box.add_css_class("dm-scopes");
-        let mk = |label: &str| {
+        let mk = |parent: &gtk::Box, label: &str| {
             let b = gtk::ToggleButton::with_label(label);
             b.add_css_class("flat");
-            scope_box.append(&b);
+            parent.append(&b);
             b
         };
-        let scopes = [mk("Dieser Ordner"), mk("Persönlicher Ordner"), mk("Ganzer Rechner"), mk("+ Netzlaufwerke")];
+        let mode_box = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        mode_box.add_css_class("dm-scopes");
+        let modes = [mk(&mode_box, "Name"), mk(&mode_box, "Inhalt")];
+        modes[1].set_group(Some(&modes[0]));
+        modes[0].set_active(true);
+        modes[0].set_tooltip_text(Some("Nach Datei- und Ordnernamen suchen (Strg+I wechselt)"));
+        modes[1].set_tooltip_text(Some(
+            "Text in Dateien suchen: Text, Code, PDF, Word, Excel, PowerPoint, LibreOffice, EPUB (Strg+I wechselt)",
+        ));
+        header.append(&mode_box);
+        let scope_box = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        scope_box.add_css_class("dm-scopes");
+        let scopes = [
+            mk(&scope_box, "Dieser Ordner"),
+            mk(&scope_box, "Persönlicher Ordner"),
+            mk(&scope_box, "Ganzer Rechner"),
+            mk(&scope_box, "+ Netzlaufwerke"),
+        ];
         for b in &scopes[1..3] {
             b.set_group(Some(&scopes[0]));
         }
         scopes[2].set_active(true);
         scopes[3].set_active(crate::settings::get().search_net);
-        scopes[3].set_tooltip_text(Some("Eingebundene Netzlaufwerke mitdurchsuchen (werden dazu eingelesen)"));
+        scopes[3].set_tooltip_text(Some(TIP_NET));
         header.append(&scope_box);
         header.append(&gtk::WindowControls::new(gtk::PackType::End));
 
@@ -722,7 +862,7 @@ impl SearchView {
         let sp = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         sp.set_hexpand(true);
         footer_box.append(&sp);
-        for (key, t) in [("↑ ↓", "auswählen"), ("Enter", "öffnen"), ("Strg+Enter", "Ordner öffnen"), ("Esc", "Suche schließen")] {
+        for (key, t) in [("↑ ↓", "auswählen"), ("Strg+I", "Name/Inhalt"), ("Enter", "öffnen"), ("Strg+Enter", "Ordner öffnen"), ("Esc", "Suche schließen")] {
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 5);
             let k = gtk::Label::new(Some(key));
             k.add_css_class("dm-kbd");
@@ -743,6 +883,11 @@ impl SearchView {
             root,
             text,
             scopes,
+            modes,
+            hint,
+            content_on: Cell::new(false),
+            was_computer: Cell::new(false),
+            scan: RefCell::new(None),
             chips,
             status,
             facets,
@@ -752,6 +897,7 @@ impl SearchView {
             footer,
             area: Cell::new(Area::Computer),
             place: RefCell::new(None),
+            place_cache: RefCell::new(None),
             context: RefCell::new(Context::default()),
             generation: Cell::new(0),
             pending: Cell::new(false),
@@ -787,6 +933,20 @@ impl SearchView {
             });
         }
         this.scopes[3].connect_toggled(|b| set_net(b.is_active()));
+        for b in &this.modes {
+            let w = Rc::downgrade(&this);
+            b.connect_toggled(move |b| {
+                if b.is_active() {
+                    with(&w, |s| {
+                        s.schedule();
+                        s.text.grab_focus_without_selecting();
+                    });
+                }
+            });
+        }
+        // Suche verlassen: nichts mehr lesen, Treffer (und ihren Index) freigeben
+        let w = Rc::downgrade(&this);
+        this.root.connect_unmap(move |_| with(&w, |s| drop(s.scan.take())));
         let w = Rc::downgrade(&this);
         this.list.connect_activate(move |_, pos| with(&w, |s| s.open_at(pos, false)));
         let w = Rc::downgrade(&this);
@@ -830,11 +990,13 @@ impl SearchView {
             None => "Nur für Ordner auf diesem Rechner oder einem eingebundenen Netzlaufwerk",
         }));
         if !here_ok && self.area.get() == Area::Here {
-            self.scopes[2].set_active(true);
+            self.scopes[if self.content_on.get() { 1 } else { 2 }].set_active(true);
         }
         self.context.replace(ctx);
         self.scope_cache.replace(None);
         if let Some(t) = text.filter(|t| !t.is_empty()) {
+            // aus dem Ordner-Suchfeld: dort geht es um Namen
+            self.modes[0].set_active(true);
             self.text.set_text(t);
         }
         self.schedule();
@@ -875,10 +1037,16 @@ impl SearchView {
         let text = self.text.text().to_string();
         let periods = Periods::now();
         let mut q = Query::parse(&text, periods);
-        let place = self.place.borrow().clone();
-        q.within = place.as_ref().map(|(id, _)| *id);
-        self.show_chips(&q, place.as_ref().map(|(_, l)| l.as_str()));
+        let by_content = self.modes[1].is_active();
+        if by_content {
+            let terms = std::mem::take(&mut q.terms);
+            q.content.extend(terms);
+        }
+        let content_on = by_content || !q.content.is_empty();
+        self.switch_content(content_on);
+        self.show_chips(&q, self.place.borrow().as_ref().map(|(_, l)| l.as_str()));
         let Some(index) = index else {
+            self.scan.replace(None);
             self.store.remove_all();
             self.facets_clear();
             self.status.set_markup(&match state.scanning {
@@ -890,6 +1058,16 @@ impl SearchView {
         };
         let ctx = self.context.borrow().clone();
         let area = self.area.get();
+        if content_on {
+            let scope = match area {
+                Area::Here => ctx.here.clone().unwrap_or_else(home),
+                _ => home(),
+            };
+            self.run_content(index, q, scope, ctx.hidden, gen_now, keep);
+            return;
+        }
+        self.scan.replace(None);
+        q.within = self.place_id(&index);
         let key = Arc::as_ptr(&index) as usize;
         let scope_path = match area {
             Area::Here => ctx.here.clone(),
@@ -953,40 +1131,301 @@ impl SearchView {
         });
     }
 
-    fn show(self: &Rc<Self>, index: Arc<Index>, r: Results, q: Query, st: &State, scope_ok: bool, keep: bool) {
+    /// Gewählter Ort als Eintrag dieses Index; gibt es den Ordner nicht mehr, fällt der Filter weg.
+    fn place_id(&self, index: &Arc<Index>) -> Option<u32> {
+        let path = self.place.borrow().as_ref().map(|(p, _)| p.clone())?;
+        let key = Arc::as_ptr(index) as usize;
+        if let Some((k, p, id)) = self.place_cache.borrow().as_ref()
+            && *k == key
+            && *p == path
+        {
+            return Some(*id);
+        }
+        let id = index.find(&path);
+        match id {
+            Some(id) => drop(self.place_cache.replace(Some((key, path, id)))),
+            None => drop(self.place.replace(None)),
+        }
+        id
+    }
+
+    // ─── Inhaltssuche ───
+
+    /// Kopfzeile auf Namens- bzw. Inhaltssuche einstellen. Der ganze Rechner und Netzlaufwerke gehen nur
+    /// nach Namen: dafür müsste alles gelesen werden, im Netz über die Leitung.
+    fn switch_content(&self, on: bool) {
+        self.hint.set_text(if on { HINT_CONTENT } else { HINT_NAME });
+        // Platz für längere Eingaben
+        self.hint.set_visible(self.text.text().chars().count() <= 16);
+        self.text.set_placeholder_text(Some(if self.modes[1].is_active() { "Text in Dateien suchen" } else { "Überall suchen" }));
+        if self.content_on.replace(on) == on {
+            return;
+        }
+        const ONLY_NAMES: &str = "Nur bei der Suche nach Namen";
+        for (i, tip) in [(2, None), (3, Some(TIP_NET))] {
+            self.scopes[i].set_sensitive(!on);
+            self.scopes[i].set_tooltip_text(if on { Some(ONLY_NAMES) } else { tip });
+        }
+        if on {
+            let computer = self.area.get() == Area::Computer;
+            self.was_computer.set(computer);
+            if computer {
+                self.scopes[1].set_active(true);
+            }
+        } else if self.was_computer.replace(false) && self.area.get() == Area::Home {
+            self.scopes[2].set_active(true);
+        }
+    }
+
+    /// Suche anzeigen, die zum Suchtext passt; gelesen wird nur neu, wenn sich Begriff, Name, Größe oder
+    /// Bereich geändert haben (Typ, Ort und Datum filtern die gefundenen Dateien).
+    fn run_content(self: &Rc<Self>, index: Arc<Index>, q: Query, scope: PathBuf, hidden: bool, gen_now: u64, keep: bool) {
+        if !q.content.iter().any(|t| t.trim().chars().count() >= 2) {
+            self.scan.replace(None);
+            self.last.replace(None);
+            self.set_rows(Vec::new(), false, false);
+            self.facets_clear();
+            self.status.set_text(if q.content.is_empty() {
+                "Text eingeben, der in den Dateien stehen soll"
+            } else {
+                "Mindestens 2 Zeichen eingeben"
+            });
+            self.update_footer();
+            return;
+        }
+        let key = ScanKey {
+            content: q.content.clone(),
+            terms: q.terms.clone(),
+            globs: q.globs.clone(),
+            size: (q.min_size, q.max_size),
+            scope,
+            hidden,
+        };
+        {
+            let mut scan = self.scan.borrow_mut();
+            if let Some(s) = scan.as_mut().filter(|s| s.key == key) {
+                // Wurde der Index inzwischen ganz neu eingelesen, kann es neue Dateien geben. Einzelne
+                // nachgezogene Ordner stoßen nichts an, sonst liefe die Suche bei Betrieb ständig neu.
+                if s.elapsed.is_none() || s.index.built == index.built {
+                    s.query = q;
+                    s.facets_at = None;
+                    drop(scan);
+                    self.show_content(keep);
+                    return;
+                }
+            }
+        }
+        // erst lesen, wenn kurz nichts mehr getippt wurde; eine laufende Suche endet sofort
+        if let Some(s) = self.scan.borrow().as_ref() {
+            s.cancel.store(true, Ordering::Relaxed);
+        }
+        self.status.set_text("Durchsuche Dateien …");
+        let w = Rc::downgrade(self);
+        glib::timeout_add_local_once(CONTENT_DELAY, move || {
+            with(&w, |s| {
+                if s.generation.get() == gen_now && s.root.is_mapped() {
+                    s.start_scan(index, q, key, keep);
+                }
+            })
+        });
+    }
+
+    fn start_scan(self: &Rc<Self>, index: Arc<Index>, q: Query, key: ScanKey, keep: bool) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let scan = Scan {
+            key: key.clone(),
+            index: index.clone(),
+            cancel: cancel.clone(),
+            query: q.clone(),
+            home: None,
+            scope: ScopeState::Ok,
+            found: Vec::new(),
+            scanned: 0,
+            total: 0,
+            too_big: 0,
+            started: Instant::now(),
+            elapsed: None,
+            tick: false,
+            facets_at: None,
+        };
+        self.scan.replace(Some(scan));
+        let (tx, rx) = async_channel::unbounded();
+        let stop = cancel.clone();
+        // ein Kern bleibt für die Oberfläche frei
+        let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).saturating_sub(1).max(1);
         let home_path = home();
-        let before = keep
-            .then(|| self.selection.selected_item().map(|o| row_of(&o).path.clone()))
-            .flatten();
-        let rows: Vec<glib::BoxedAnyObject> = r
-            .hits
+        drop(gio::spawn_blocking(move || {
+            let home = index.find(&home_path);
+            let id = index.find(&key.scope);
+            let scope = match id {
+                _ if is_gvfs(&key.scope) => ScopeState::Net,
+                Some(id) if index.is_net(id) => ScopeState::Net,
+                Some(_) => ScopeState::Ok,
+                None => ScopeState::Missing,
+            };
+            let files = match id {
+                Some(id) if scope == ScopeState::Ok => content::candidates(&index, &q, id, key.hidden),
+                _ => Default::default(),
+            };
+            let start = ScanMsg::Start { home, scope, total: files.ids.len(), too_big: files.too_big };
+            let _ = tx.try_send(start);
+            content::scan(&index, &files.ids, &key.content, texts(), threads, &stop, &|b| {
+                let _ = tx.try_send(ScanMsg::Batch(b));
+            });
+            let _ = tx.try_send(ScanMsg::Done);
+            if let Err(e) = texts().save() {
+                eprintln!("Zwischenspeicher der Inhaltssuche nicht geschrieben: {e}");
+            }
+        }));
+        let w = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            while let Ok(msg) = rx.recv().await {
+                // ersetzt oder verlassen
+                if cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                let Some(view) = w.upgrade() else { return };
+                let mut guard = view.scan.borrow_mut();
+                let Some(s) = guard.as_mut() else { return };
+                match msg {
+                    ScanMsg::Start { home, scope, total, too_big } => {
+                        (s.home, s.scope, s.total, s.too_big) = (home, scope, total, too_big);
+                    }
+                    ScanMsg::Batch(b) => {
+                        s.scanned += b.scanned;
+                        s.found.extend(b.hits);
+                        if !std::mem::replace(&mut s.tick, true) {
+                            let (w, cancel) = (w.clone(), cancel.clone());
+                            glib::timeout_add_local_once(CONTENT_TICK, move || {
+                                if cancel.load(Ordering::Relaxed) {
+                                    return;
+                                }
+                                with(&w, |v| {
+                                    let running = v.scan.borrow_mut().as_mut().is_some_and(|s| {
+                                        s.tick = false;
+                                        s.elapsed.is_none()
+                                    });
+                                    if running {
+                                        v.show_content(true);
+                                    }
+                                });
+                            });
+                        }
+                    }
+                    ScanMsg::Done => {
+                        s.elapsed = Some(s.started.elapsed());
+                        s.facets_at = None;
+                        drop(guard);
+                        view.show_content(keep || view.store.n_items() > 0);
+                    }
+                }
+            }
+        });
+    }
+
+    /// Bisher gefundene Dateien zeigen, gefiltert nach Typ, Ort und Datum.
+    fn show_content(self: &Rc<Self>, keep: bool) {
+        let mut guard = self.scan.borrow_mut();
+        let Some(s) = guard.as_mut() else { return };
+        let index = s.index.clone();
+        let mut q = s.query.clone();
+        q.within = self.place_id(&index);
+        let (shown, facets) = content::filter(&index, &s.found, &q, s.home, Periods::now());
+        let home_path = home();
+        let rows: Vec<Row> = shown
             .iter()
-            .map(|h| {
-                let path = index.path(h.id);
-                let dir = path.parent().map(|p| display_path(p, &home_path)).unwrap_or_default();
-                glib::BoxedAnyObject::new(Row {
-                    name: index.name(h.id).to_string(),
-                    mark: h.mark,
-                    tag: if index.is_net(h.id) { net_label(&path).map_or("NAS", |(_, t)| t) } else { tag_of(&path) },
-                    path,
-                    dir,
-                    size: index.size(h.id),
-                    mtime: index.mtime(h.id),
-                    is_dir: index.is_dir(h.id),
-                })
+            .take(LIMIT)
+            .map(|&i| {
+                let f = &s.found[i];
+                let mark = if q.terms.is_empty() {
+                    None
+                } else {
+                    q.match_name(&dm_core::index::fold(index.name(f.id))).and_then(|(_, m)| m)
+                };
+                Row { hit: Some(f.clone()), ..index_row(&index, f.id, mark, &home_path) }
             })
             .collect();
-        // Auswahl nach einer Index-Änderung beim selben Treffer lassen, sonst den besten wählen
-        let again = before.and_then(|p| rows.iter().position(|o| o.borrow::<Row>().path == p));
-        self.store.splice(0, self.store.n_items(), &rows);
+        let head = match s.scope {
+            ScopeState::Net => "Auf Netzlaufwerken wird nur nach Namen gesucht".to_string(),
+            ScopeState::Missing => "Dieser Ort ist nicht im Index".to_string(),
+            ScopeState::Ok => match s.elapsed {
+                Some(t) => format!(
+                    "<b>{} Treffer</b> in {} · {} durchsucht",
+                    thousands(shown.len()),
+                    duration_text(t),
+                    count_text(s.total)
+                ),
+                None => format!(
+                    "<b>{} Treffer</b> · {} von {} durchsucht …",
+                    thousands(shown.len()),
+                    thousands(s.scanned),
+                    count_text(s.total)
+                ),
+            },
+        };
+        let pdf = if dm_core::extract::has_pdftotext() { "" } else { " · ohne PDF (Paket poppler-utils fehlt)" };
+        let tip = format!(
+            "Durchsucht werden Text, Code, PDF, Word, Excel, PowerPoint, LibreOffice und EPUB, nicht aber gescannte PDF \
+             ohne Text, altes Office-Format (.doc, .xls, .ppt) und Bauordner wie target und node_modules.\n\
+             Zu groß und ausgelassen: {} (Text über 10 MB, PDF und Office über 100 MB).\nF5 sucht erneut.",
+            count_text(s.too_big)
+        );
+        // die Spalte nicht bei jedem Häppchen neu aufbauen, sonst gehen Klicks darin verloren
+        let redraw = s.facets_at.is_none_or(|t| t.elapsed() > Duration::from_millis(600));
+        if redraw {
+            s.facets_at = Some(Instant::now());
+        }
+        let running = s.elapsed.is_none();
+        let r = Results { hits: Vec::new(), total: shown.len(), facets, elapsed: s.elapsed.unwrap_or_default() };
+        drop(guard);
+        self.set_rows(rows, keep, running);
+        self.status.set_markup(&format!("{head}{pdf}"));
+        self.status.set_tooltip_text(Some(&tip));
+        if redraw {
+            self.show_facets(&index, &r, &q);
+        }
+        self.last.replace(Some((index, r, q)));
+        self.update_footer();
+    }
+
+    // ─── Anzeigen ───
+
+    /// Trefferliste ersetzen, nur der geänderte Teil (Bildlauf und Auswahl bleiben ruhig). `keep`: Auswahl
+    /// beim selben Treffer lassen; `growing`: es kommen noch Treffer, der oberste bleibt gewählt, solange
+    /// niemand einen anderen gewählt hat.
+    fn set_rows(&self, rows: Vec<Row>, keep: bool, growing: bool) {
+        let top = growing && self.selection.selected() == 0;
+        let before = (keep && !top)
+            .then(|| self.selection.selected_item().map(|o| row_of(&o).path.clone()))
+            .flatten();
+        let again = before.and_then(|p| rows.iter().position(|r| r.path == p));
+        let old = self.store.n_items() as usize;
+        let same = |i: usize, r: &Row| self.store.item(i as u32).is_some_and(|o| *row_of(&o) == *r);
+        let max = old.min(rows.len());
+        let head = (0..max).take_while(|&i| same(i, &rows[i])).count();
+        let tail = (0..max - head).take_while(|&i| same(old - 1 - i, &rows[rows.len() - 1 - i])).count();
+        let n = rows.len();
+        let new: Vec<glib::BoxedAnyObject> =
+            rows.into_iter().skip(head).take(n - head - tail).map(glib::BoxedAnyObject::new).collect();
+        if !new.is_empty() || old != n {
+            self.store.splice(head as u32, (old - head - tail) as u32, &new);
+        }
         match again {
             Some(pos) => self.selection.set_selected(pos as u32),
-            None if !rows.is_empty() => {
+            None if n > 0 => {
                 self.selection.set_selected(0);
-                self.list.scroll_to(0, None, gtk::ListScrollFlags::NONE, None);
+                if !(keep && top) {
+                    self.list.scroll_to(0, None, gtk::ListScrollFlags::NONE, None);
+                }
             }
             None => {}
         }
+    }
+
+    fn show(self: &Rc<Self>, index: Arc<Index>, r: Results, q: Query, st: &State, scope_ok: bool, keep: bool) {
+        let home_path = home();
+        let rows = r.hits.iter().map(|h| index_row(&index, h.id, h.mark, &home_path)).collect();
+        self.set_rows(rows, keep, false);
         // Zählzeile: „238 Treffer in 9 ms · Index aktuell (vor 2 Min.) · 1,2 Mio. Dateien“
         let mut state = match st.scanning {
             Some(n) if n > 0 => format!("Index wird aufgefrischt … {}", count_text(n)),
@@ -1169,21 +1608,22 @@ impl SearchView {
         // Ort (die häufigsten)
         let g = self.facet_group("Ort");
         let home_path = home();
-        let chosen = self.place.borrow().as_ref().map(|(id, _)| *id);
-        if let Some((id, label)) = self.place.borrow().clone()
-            && !r.facets.places.iter().any(|(p, _)| *p == id)
+        let top: Vec<(PathBuf, usize)> = r.facets.places.iter().take(8).map(|&(id, n)| (index.path(id), n)).collect();
+        let chosen = self.place.borrow().clone();
+        if let Some((path, label)) = &chosen
+            && !top.iter().any(|(p, _)| p == path)
         {
-            self.facet_item(&g, &label, Some(r.total), true, |s| {
+            self.facet_item(&g, label, Some(r.total), true, |s| {
                 s.place.replace(None);
                 s.schedule();
             });
         }
-        for &(id, n) in r.facets.places.iter().take(8) {
-            let label = display_path(&index.path(id), &home_path);
-            let on = chosen == Some(id);
+        for (path, n) in top {
+            let label = display_path(&path, &home_path);
+            let on = chosen.as_ref().is_some_and(|(p, _)| *p == path);
             let l2 = label.clone();
             self.facet_item(&g, &label, Some(n), on, move |s| {
-                s.place.replace(if on { None } else { Some((id, l2.clone())) });
+                s.place.replace(if on { None } else { Some((path.clone(), l2.clone())) });
                 s.schedule();
             });
         }
@@ -1218,7 +1658,19 @@ impl SearchView {
             let img = gtk::Image::new();
             img.set_pixel_size(18);
             b.append(&img);
-            b.append(&gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build());
+            let lines = gtk::Box::new(gtk::Orientation::Vertical, 1);
+            lines.set_valign(gtk::Align::Center);
+            lines.set_hexpand(true);
+            lines.append(&gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build());
+            // Inhaltssuche: Ausschnitt mit Fundstelle, rechts die Zahl der Fundstellen
+            let second = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+            second.add_css_class("dm-snippet");
+            second.append(
+                &gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build(),
+            );
+            second.append(&gtk::Label::new(None));
+            lines.append(&second);
+            b.append(&lines);
             li.set_child(Some(&b));
         });
         f.connect_bind(move |_, li| {
@@ -1236,9 +1688,21 @@ impl SearchView {
                     img.set_paintable(Some(&t));
                 }
             }
-            if let Some(l) = b.last_child().and_downcast::<gtk::Label>() {
+            let Some(lines) = b.last_child() else { return };
+            if let Some(l) = lines.first_child().and_downcast::<gtk::Label>() {
                 l.set_markup(&name_markup(&r));
                 l.set_tooltip_text(r.path.to_str());
+            }
+            if let Some(second) = lines.last_child() {
+                second.set_visible(r.hit.is_some());
+                if let Some(h) = &r.hit
+                    && let Some(text) = second.first_child().and_downcast::<gtk::Label>()
+                    && let Some(count) = second.last_child().and_downcast::<gtk::Label>()
+                {
+                    text.set_markup(&marked(&h.snippet, &h.marks));
+                    text.set_tooltip_text(h.line.map(|n| format!("Zeile {}: {}", thousands(n as usize), h.snippet)).as_deref().or(Some(&h.snippet)));
+                    count.set_text(&places_text(h.count));
+                }
             }
         });
         let c = gtk::ColumnViewColumn::new(Some("Name"), Some(f));
@@ -1350,6 +1814,16 @@ impl SearchView {
                     s.close();
                     glib::Propagation::Stop
                 }
+                Key::i | Key::I if ctrl => {
+                    s.modes[usize::from(!s.modes[1].is_active())].set_active(true);
+                    glib::Propagation::Stop
+                }
+                // Inhaltssuche wiederholen (Dateien können sich geändert haben)
+                Key::F5 | Key::r | Key::R if s.content_on.get() && (ctrl || key == Key::F5) => {
+                    s.scan.replace(None);
+                    s.schedule();
+                    glib::Propagation::Stop
+                }
                 Key::Return | Key::KP_Enter
                     if n > 0
                         && sel != gtk::INVALID_LIST_POSITION
@@ -1378,10 +1852,15 @@ impl SearchView {
     }
 
     /// Prüfhilfen: `DM_SUCHE` (Suchtext), `DM_SUCHBEREICH=ordner|persoenlich|rechner`, `DM_SUCHORT=N` (N-ten
-    /// Ort der Spalte „Eingrenzen“ wählen), `DM_ANTWORT=open|folder` (ersten Treffer öffnen).
+    /// Ort der Spalte „Eingrenzen“ wählen), `DM_SUCHMODUS=inhalt` (Umschalter auf „Inhalt“),
+    /// `DM_SUCHFOLGE="text|@inhalt|@ab|…"` mit `DM_SUCHFOLGE_MS` (Schritte nacheinander, Zählzeile im Terminal),
+    /// `DM_ANTWORT=open|folder` (ersten Treffer öffnen).
     fn test_fill(self: &Rc<Self>) {
         if let Some(t) = test_env("DM_SUCHE") {
             self.text.set_text(&t);
+        }
+        if test_env("DM_SUCHMODUS").as_deref() == Some("inhalt") {
+            self.modes[1].set_active(true);
         }
         if test_env("DM_SUCHNETZ").is_some() {
             self.scopes[3].set_active(true);
@@ -1390,6 +1869,26 @@ impl SearchView {
             Some("ordner") => self.scopes[0].set_active(true),
             Some("persoenlich") => self.scopes[1].set_active(true),
             _ => {}
+        }
+        // nacheinander eintippen bzw. umschalten, dazu je Schritt die Zählzeile
+        if let Some(steps) = test_env("DM_SUCHFOLGE") {
+            let pause = test_env("DM_SUCHFOLGE_MS").and_then(|v| v.parse().ok()).unwrap_or(300);
+            let w = Rc::downgrade(self);
+            glib::spawn_future_local(async move {
+                for step in steps.split('|').chain([""]) {
+                    glib::timeout_future(Duration::from_millis(pause)).await;
+                    let Some(s) = w.upgrade() else { return };
+                    eprintln!("{} | {} | gewählt {:?}", s.text.text(), s.status.text(), s.selection.selected());
+                    match step {
+                        "" => {}
+                        "@name" => s.modes[0].set_active(true),
+                        "@inhalt" => s.modes[1].set_active(true),
+                        "@ab" => s.selection.set_selected(s.selection.selected() + 1),
+                        "@index" => start(true),
+                        t => s.text.set_text(t),
+                    }
+                }
+            });
         }
         let place = test_env("DM_SUCHORT").and_then(|n| n.parse::<usize>().ok());
         let answer = test_env("DM_ANTWORT");
@@ -1401,7 +1900,11 @@ impl SearchView {
             let Some(s) = w.upgrade() else { return };
             if let Some(n) = place {
                 let pick = s.last.borrow().as_ref().and_then(|(i, r, _)| {
-                    r.facets.places.get(n).map(|(id, _)| (*id, display_path(&i.path(*id), &home())))
+                    r.facets.places.get(n).map(|(id, _)| {
+                        let p = i.path(*id);
+                        let label = display_path(&p, &home());
+                        (p, label)
+                    })
                 });
                 s.place.replace(pick);
                 s.schedule();
@@ -1429,6 +1932,7 @@ mod tests {
     fn anzeige() {
         assert_eq!(count_text(1_251_763), "1,3 Mio. Dateien");
         assert_eq!(count_text(852_533), "852.533 Dateien");
+        assert_eq!(count_text(1), "1 Datei");
         assert_eq!(thousands(238), "238");
         assert_eq!(age_text(130), "vor 2 Min.");
         assert_eq!(age_text(10), "gerade eben");
@@ -1444,16 +1948,17 @@ mod tests {
         let r = Row {
             name: "Plakat <Sommerfest>.png".into(),
             mark: Some((8, 18)),
-            path: PathBuf::new(),
-            dir: String::new(),
-            tag: "",
-            size: 0,
-            mtime: 0,
-            is_dir: false,
+            ..Row::default()
         };
         assert_eq!(
             name_markup(&r),
             "Plakat &lt;<span background=\"#fbe39a\" foreground=\"#1f1f23\">Sommerfest</span>&gt;.png"
         );
+        assert_eq!(marked("a<b", &[]), "a&lt;b");
+        assert_eq!(marked("Fest & Fest", &[(0, 4), (7, 11)]).matches("<span").count(), 2);
+        assert_eq!(marked("für", &[(1, 2)]), "für", "Bereich mitten im Zeichen wird übergangen");
+        assert_eq!((places_text(1), places_text(1200)), ("1 Stelle".into(), "1.200 Stellen".into()));
+        assert_eq!(duration_text(Duration::from_millis(1684)), "1,7 s");
+        assert_eq!(duration_text(Duration::from_micros(300)), "1 ms");
     }
 }

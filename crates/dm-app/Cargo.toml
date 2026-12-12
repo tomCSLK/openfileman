@@ -39,7 +39,8 @@ Testfassung: noch nicht als Standard-Dateimanager eingetragen.
 """
 # $auto: libc, GTK 4, libadwaita und die übrigen gelinkten Bibliotheken. Netzorte (SMB, SFTP, WebDAV) gehen über
 # gvfs, die Netzlaufwerke in der Suche über gvfs-fuse; auf Zorin ist beides dabei.
-depends = "$auto"
+# pdftotext (poppler-utils) liest für die Inhaltssuche den Text aus PDF-Dateien
+depends = "$auto, poppler-utils"
 recommends = "gvfs-backends, gvfs-fuse"
 # Früherer Name der Testpakete: wird beim Einspielen ersetzt
 conflicts = "dateimanager"

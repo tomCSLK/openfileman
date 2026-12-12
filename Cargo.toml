@@ -23,6 +23,8 @@ flate2 = "1"
 lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "encoder", "optimization", "xz"] }
 # Aufnahmedatum aus Fotos (JPEG, TIFF/RAW, HEIF, PNG, WebP); BSD-2-Clause
 kamadak-exif = "0.6"
+# Schnelle Textsuche für die Inhaltssuche (MIT OR Unlicense)
+memchr = "2"
 
 [profile.release]
 opt-level = 3

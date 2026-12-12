@@ -15,6 +15,7 @@ tar.workspace = true
 flate2.workspace = true
 lzma-rust2.workspace = true
 kamadak-exif.workspace = true
+memchr.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -721,7 +721,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      über 100 %, Zoom 5–800 % (+, −, Mausrad am Zeiger, Touchpad, Doppelklick, 0 einpassen, 1 Originalgröße),
      Ziehen verschiebt, R/Umschalt+R dreht; Drehung aus der Kamera wird beachtet. Zuerst wird in Fenstergröße
      gelesen, die volle Auflösung (bis 12 000 px je Seite) erst beim Vergrößern; 6000 × 4000 in rund 0,1–0,17 s.
-     Ergänzungen zum Entwurf: PDF, Videos usw. zeigen bis 5.4/5.5 ihr Vorschaubild statt des Symbols; Klick neben
+     Ergänzungen zum Entwurf: was keine eigene Ansicht hat, zeigt sein Vorschaubild statt des Symbols; Klick neben
      die Karte schließt; Enter schließt die Ansicht und öffnet; bis 1 s nach dem Tippen in der Liste ist die
      Leertaste ein Leerzeichen im Suchtext. In der Sofortsuche gibt es noch keine Schnellansicht.
      Dabei behoben: Fand der in der Liste getippte Suchtext nichts mehr, gingen weitere Zeichen verloren (jetzt
@@ -734,6 +734,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      mit Strichsymbolen; `cargo deb -p dm-app`, kein Release und kein Tag. Ersetzt 0.1.0-1 und das frühere
      `dateimanager`. **0.2.1-1** (am selben Tag): dazu die Kopfleiste mit Strichsymbolen.
      **0.2.2-1** (am selben Tag): dazu 5.3 (Text, Code, Markdown).
+     **0.2.3-1** (am selben Tag): dazu 5.4 und 5.5 (PDF, Archive, Office, Video, Musik).
    - 5.3 **Text, Code, Markdown:** Code farbig mit Zeilennummern (GtkSourceView; zum Bauen `libgtksourceview-5-dev`),
      Markdown formatiert, sehr große Dateien nur der Anfang mit Hinweis.
      **Umgesetzt 2026-12-12, Test durch den Nutzer offen.** `dm-core/plain.rs` (Anfang lesen, Kodierung, Grenzen),
@@ -754,8 +755,34 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Strg+Mausrad über Broadway; 48-MB-Protokoll in 50 ms, großes Markdown in rund 200 ms. Nicht geprüft:
      Netzlaufwerke, Klick auf Verweise, Kopieren unter Wayland.
    - 5.4 **PDF und Archive:** PDF zum Blättern durch alle Seiten, Archive als Inhaltsliste ohne Entpacken.
+     **Umgesetzt 2026-12-12, Test durch den Nutzer offen.** `dm-core/pdf.rs`, `dm-core/contents.rs`,
+     `dm-core/sandbox.rs` (aus `thumbs.rs` herausgezogen), `dm-app/pdfpage.rs`, `dm-app/archivepage.rs`.
+     - PDF: alle Seiten untereinander, gezeichnet mit `pdftoppm` in der Sandbox (Poppler ist GPL, deshalb als
+       Programm und nicht als Bibliothek), nur die sichtbaren Seiten und ihre Nachbarn. Im Fuß „Seite 3 von 12“, − / + ,
+       Prozent (Klick: Originalgröße), „Seitenbreite“ (Standard) und „Ganze Seite“. Tasten: ↑ ↓, Bild auf/ab,
+       Pos1/Ende, + −, 0 Seitenbreite, 1 Originalgröße, G ganze Seite (dann blättert Bild auf/ab seitenweise),
+       Strg+Mausrad. Mit Kennwort geschützt: Symbol und Hinweis. Höchstens 3 000 Seiten. Text markieren geht nicht.
+     - Archive: Ordnerbaum mit Datum und Größe, Klick klappt auf und zu, + / − bzw. Knöpfe für alle Ordner; bis 200
+       Einträge gleich alles offen. ZIP, TAR (auch gz, xz, bz2, zst) und `.deb` selbst gelesen, alles andere (7z, RAR,
+       ISO …) über das Programm `7z` in der Sandbox; fehlt es, steht das unter dem Namen. Höchstens 20 000 Einträge
+       und 5 s, dann ein Hinweis. Bei verschlüsselten Archiven mit lesbarer Liste steht der Hinweis darunter.
+     Behoben unterwegs: TAR im alten Format ohne Kennung (so baut `cargo deb`), Zeitzone bei 7z.
    - 5.5 **Office, Video, Musik:** Word, Excel, PowerPoint als reiner Text (`extract.rs`), Video und Musik mit
      Abspielknopf.
+     **Umgesetzt 2026-12-12, Test durch den Nutzer offen.** `dm-core/office.rs`, `textpage.rs`, `quicklook.rs`.
+     - Office: DOCX, PPTX („Folie n“), ODT, ODP und EPUB als Text mit Überschriften, Listen und Tabellen; XLSX und ODS als
+       ausgerichtete Spalten (bis 2 000 Zeilen, 60 Spalten, 40 Zeichen je Zelle). Kein Layout, keine Bilder; unter dem
+       Namen steht „nur der Text“. Alte Formate (DOC, XLS, PPT) zeigen weiter Symbol bzw. Vorschaubild.
+     - Video und Musik: Abspielknopf auf Standbild bzw. Symbol, Taste P spielt und hält an, Umschalt+← → springt 10 s.
+       Abspielleiste mit Lautstärke unter der Bühne. Geladen wird erst beim Abspielen, beim Blättern und Schließen ist
+       Schluss. GStreamer ist im Paket empfohlen, nicht Pflicht; was nicht geht, meldet ein kurzer Hinweis.
+     Anders als PDF, 7z und die Vorschaubilder läuft GStreamer im Programm selbst und nicht in der Sandbox, deshalb nur
+     auf Knopfdruck.
+     Geprüft (5.4 und 5.5, künstliche Dateien): Schnappschüsse hell/dunkel, Blättern durch alle Arten, echte Tasten, Klicks,
+     Mausrad und Strg+Mausrad über Broadway; Zeiten 30–210 ms. ODS, ODP und EPUB nur in den Kern-Tests. Kein eigenes
+     Entwurfsbild, Rahmen und Knöpfe wie im Entwurf. Nicht geprüft: Netzlaufwerke, RAR und ISO, hörbarer Ton, sehr große
+     PDFs, Maus unter Wayland.
+     Prüfhilfe: Der Schnappschuss wiederholt sich, wenn das Fenster gerade neu zeichnet (vorher fehlte das Bild manchmal).
 6. **Einbindung und Paket:** als Standard-Dateimanager eintragen (`inode/directory`), D-Bus
    `org.freedesktop.FileManager1` („Im Ordner anzeigen“ aus Browsern), Einstellungen, `.deb`.
 

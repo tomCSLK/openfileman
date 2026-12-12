@@ -1,5 +1,5 @@
 //! Text in der Schnellansicht (Schritt 5.3): Code farbig mit Zeilennummern, Markdown formatiert, sonst einfacher
-//! Text, alles als helles Blatt an der Stelle, an der sonst das Bild sitzt. Nur zum Lesen und Kopieren.
+//! Text, seit 5.5 auch der Text aus Office-Dokumenten, alles als helles Blatt an der Stelle, an der sonst das Bild sitzt. Nur zum Lesen und Kopieren.
 //!
 //! Von großen Dateien wird nur der Anfang gelesen ([`dm_core::plain`]); ein Streifen unter dem Text sagt es.
 
@@ -8,7 +8,8 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use dm_core::markdown::{self, Doc, Kind, Run};
-use dm_core::plain;
+use dm_core::extract::Source;
+use dm_core::{office, plain};
 use gtk::{gdk, gio, glib, pango};
 use sourceview::prelude::*;
 
@@ -26,6 +27,8 @@ const MAX_TABLES: usize = 60;
 
 /// Gelesener Text, noch ohne Widgets.
 pub struct Read {
+    /// Aus einem Office-Dokument: kein Quelltext, keine Sprache
+    office: bool,
     pub start: plain::Start,
     /// Typ aus Name und Inhalt
     pub content_type: String,
@@ -68,7 +71,20 @@ pub fn read(file: &gio::File, cancel: &gio::Cancellable) -> Option<Read> {
     let start = plain::start(data, whole)?;
     let mut doc = markdown.then(|| markdown::parse(&start.text));
     let doc_cut = doc.as_mut().is_some_and(limit_blocks);
-    Some(Read { start, content_type, bytes, doc, doc_cut })
+    Some(Read { office: false, start, content_type, bytes, doc, doc_cut })
+}
+
+/// Text aus einem Office-Dokument (Hintergrund); `None`: keiner darin oder nicht lesbar.
+pub fn read_office(path: &std::path::Path, source: Source) -> Option<Read> {
+    let empty = plain::Start { text: String::new(), lines: 0, cut: false, long_lines: false };
+    let (start, doc, doc_cut) = match office::read(path, source)? {
+        office::Preview::Text(mut doc, cut) => {
+            let cut = limit_blocks(&mut doc) || cut;
+            (empty, Some(doc), cut)
+        }
+        office::Preview::Sheets(start) => (start, None, false),
+    };
+    Some(Read { office: true, start, content_type: String::new(), bytes: 0, doc, doc_cut })
 }
 
 fn limit_blocks(doc: &mut Doc) -> bool {
@@ -100,6 +116,7 @@ pub struct TextPage {
     links: RefCell<Vec<(i32, i32, String)>>,
     tables: RefCell<Vec<Table>>,
     has_text: Cell<bool>,
+    has_source: Cell<bool>,
     changed: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
@@ -163,6 +180,7 @@ impl TextPage {
             links: RefCell::default(),
             tables: RefCell::default(),
             has_text: Cell::new(false),
+            has_source: Cell::new(false),
             changed: RefCell::new(None),
         });
         if let Some(display) = gdk::Display::default() {
@@ -213,7 +231,7 @@ impl TextPage {
     }
 
     pub fn has_markdown(&self) -> bool {
-        self.doc.borrow().is_some()
+        self.doc.borrow().is_some() && self.has_source.get()
     }
 
     pub fn formatted(&self) -> bool {
@@ -230,8 +248,11 @@ impl TextPage {
 
     /// Text zeigen. Liefert den Namen der erkannten Sprache.
     pub fn show(self: &Rc<Self>, name: &str, size: u64, read: Read) -> Option<String> {
-        let Read { start, content_type, bytes, doc, doc_cut } = read;
-        let language = sourceview::LanguageManager::default().guess_language(Some(name), Some(&content_type));
+        let Read { office, start, content_type, bytes, doc, doc_cut } = read;
+        let language = match office {
+            true => None,
+            false => sourceview::LanguageManager::default().guess_language(Some(name), Some(&content_type)),
+        };
         let buffer = sourceview::Buffer::new(None);
         buffer.set_highlight_matching_brackets(false);
         buffer.set_language(language.as_ref());
@@ -240,10 +261,12 @@ impl TextPage {
         self.code.set_buffer(Some(&buffer));
         self.code.set_show_line_numbers(language.is_some());
         // Fließtext umbrechen, Code nicht
-        self.wrap.set(language.is_none() || doc.is_some());
+        self.wrap.set((language.is_none() || doc.is_some()) && !office);
         self.apply_wrap();
         let mut notes = Vec::new();
-        if start.cut {
+        if office && (start.cut || doc_cut) {
+            notes.push("Nur der Anfang. „Öffnen“ zeigt das ganze Dokument.".to_string());
+        } else if start.cut {
             notes.push(format!(
                 "Nur der Anfang: {} Zeilen ({} von {}). „Öffnen“ zeigt die ganze Datei.",
                 crate::preview::grouped(start.lines as u64),
@@ -254,13 +277,14 @@ impl TextPage {
         if start.long_lines {
             notes.push("Sehr lange Zeilen sind gekürzt (…).".to_string());
         }
-        if doc_cut {
+        if doc_cut && !office {
             notes.push("Formatiert ist nur der erste Teil, „Quelltext“ zeigt mehr.".to_string());
         }
         self.note.set_text(&notes.join(" "));
         self.note.set_visible(!notes.is_empty());
         let rich = doc.is_some();
         self.doc.replace(doc);
+        self.has_source.set(!office);
         self.has_text.set(true);
         self.set_colors();
         self.render();
@@ -343,20 +367,7 @@ impl TextPage {
 
     /// Blättern per Taste; `false`: keine Taste dafür.
     pub fn scroll_key(&self, key: gdk::Key) -> bool {
-        use gdk::Key as K;
-        let a = self.view().1.vadjustment();
-        let page = a.page_size();
-        let to = match key {
-            K::Up | K::KP_Up => a.value() - 60.0,
-            K::Down | K::KP_Down => a.value() + 60.0,
-            K::Page_Up | K::KP_Page_Up => a.value() - page * 0.9,
-            K::Page_Down | K::KP_Page_Down => a.value() + page * 0.9,
-            K::Home | K::KP_Home => a.lower(),
-            K::End | K::KP_End => a.upper(),
-            _ => return false,
-        };
-        a.set_value(to.clamp(a.lower(), (a.upper() - page).max(a.lower())));
-        true
+        scroll_key(&self.view().1.vadjustment(), key)
     }
 
     fn apply_wrap(&self) {
@@ -507,6 +518,22 @@ impl TextPage {
         let links = self.links.borrow();
         links.iter().find(|(from, to, _)| (*from..*to).contains(&at)).map(|l| l.2.clone()).filter(|t| is_web(t))
     }
+}
+
+pub(crate) fn scroll_key(a: &gtk::Adjustment, key: gdk::Key) -> bool {
+    use gdk::Key as K;
+    let page = a.page_size();
+    let to = match key {
+        K::Up | K::KP_Up => a.value() - 60.0,
+        K::Down | K::KP_Down => a.value() + 60.0,
+        K::Page_Up | K::KP_Page_Up => a.value() - page * 0.9,
+        K::Page_Down | K::KP_Page_Down => a.value() + page * 0.9,
+        K::Home | K::KP_Home => a.lower(),
+        K::End | K::KP_End => a.upper(),
+        _ => return false,
+    };
+    a.set_value(to.clamp(a.lower(), (a.upper() - page).max(a.lower())));
+    true
 }
 
 fn is_web(target: &str) -> bool {

@@ -1686,10 +1686,25 @@ fn snapshot_and_quit(window: &adw::ApplicationWindow, path: std::path::PathBuf) 
         } else {
             w.clone().upcast()
         };
-        let paintable = gtk::WidgetPaintable::new(Some(&target));
-        let snap = gtk::Snapshot::new();
-        paintable.snapshot(&snap, target.width() as f64, target.height() as f64);
-        if let (Some(node), Some(renderer)) = (snap.to_node(), target.renderer()) {
+        // Zeichnet das Fenster gerade neu, kommt nichts zurück: kurz warten und wiederholen
+        let main = glib::MainContext::default();
+        let node = (0..40).find_map(|_| {
+            let paintable = gtk::WidgetPaintable::new(Some(&target));
+            let snap = gtk::Snapshot::new();
+            paintable.snapshot(&snap, target.width() as f64, target.height() as f64);
+            let node = snap.to_node();
+            if node.is_none() {
+                let end = std::time::Instant::now() + std::time::Duration::from_millis(50);
+                while std::time::Instant::now() < end {
+                    main.iteration(false);
+                }
+            }
+            node
+        });
+        if node.is_none() {
+            eprintln!("Schnappschuss fehlgeschlagen: kein Bild vom Fenster");
+        }
+        if let (Some(node), Some(renderer)) = (node, target.renderer()) {
             let tex = renderer.render_texture(&node, None);
             if let Err(e) = tex.save_to_png(&path) {
                 eprintln!("Schnappschuss fehlgeschlagen: {e}");

@@ -749,3 +749,19 @@ button.dm-quick-nav { min-width: 44px; min-height: 44px; padding: 0; margin: 0 1
 .dm-md-table label.head { font-weight: 700; background-color: alpha(@window_fg_color, 0.06); }
 .dm-md-table label.last { border-right: none; }
 .dm-md-table label.bottom { border-bottom: none; }
+/* PDF, Archive, Video und Musik (5.4, 5.5) */
+.dm-pdf-page { background-color: white; box-shadow: 0 0 0 1px alpha(black, 0.12), 0 2px 10px alpha(black, 0.16); }
+.dm-archive-head { padding: 9px 20px 9px 16px; font-size: 12px; font-weight: 600; border-bottom: 1px solid alpha(currentColor, 0.14); }
+.dm-archive-list { background-color: transparent; color: @view_fg_color; font-size: 13px; }
+.dm-archive-list > row { padding: 4px 20px 4px 12px; }
+button.dm-quick-play {
+  min-width: 72px;
+  min-height: 72px;
+  padding: 0;
+  border-radius: 36px;
+  background-color: rgba(0, 0, 0, 0.6);
+  background-image: none;
+  color: white;
+}
+button.dm-quick-play:hover { background-color: rgba(0, 0, 0, 0.75); }
+.dm-quick-media { padding: 6px 18px; background-color: @window_bg_color; border-top: 1px solid alpha(currentColor, 0.14); }

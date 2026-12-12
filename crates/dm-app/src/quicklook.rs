@@ -1,7 +1,8 @@
 //! Schnellansicht (Schritt 5.2, Entwurf „Schnellansicht“): Leertaste in der Liste legt die markierte Datei groß
 //! über das abgedunkelte Fenster. Bilder mit Zoom und Drehen (nur in der Ansicht, die Datei bleibt unverändert),
-//! Text, Code und Markdown als Blatt ([`TextPage`], Schritt 5.3), alles andere mit Symbol bzw. Vorschaubild und
-//! Eigenschaften.
+//! Text, Code, Markdown und Office als Blatt ([`TextPage`]), PDF zum Blättern ([`PdfPage`]), Archive als Inhaltsliste
+//! ([`ArchivePage`]), alles andere mit Symbol bzw. Vorschaubild und Eigenschaften, Video und Musik dort mit
+//! Abspielknopf.
 //!
 //! Das Widget kennt die Liste nicht: Blättern, Öffnen und Schließen meldet es als [`Event`] ans Fenster, das
 //! danach mit [`QuickLook::show`] die nächste Datei zeigt. Lesen läuft im Hintergrund und wird beim Weiterblättern
@@ -9,14 +10,18 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use adw::prelude::*;
-use dm_core::extract::Source;
-use dm_core::{Category, Entry};
+use dm_core::extract::{self, Source};
+use dm_core::{Category, Entry, contents, pdf};
 use gtk::{gdk, gio, glib};
 
+use crate::archivepage::ArchivePage;
 use crate::icons::{self, draw};
+use crate::pdfpage::{Fit, PdfPage};
 use crate::preview::{self, Facts};
 use crate::textpage::{self, TextPage};
 use crate::thumbs::{self, IMAGE_MAX_BYTES};
@@ -66,6 +71,8 @@ pub struct QuickLook {
     stage: gtk::Stack,
     canvas: Canvas,
     text: Rc<TextPage>,
+    pdf: Rc<PdfPage>,
+    archive: Rc<ArchivePage>,
     spinner: gtk::Spinner,
     art: gtk::Image,
     art_picture: gtk::Picture,
@@ -85,6 +92,17 @@ pub struct QuickLook {
     modes: gtk::Box,
     formatted: gtk::Button,
     source: gtk::Button,
+    pdf_tools: gtk::Box,
+    pdf_percent: gtk::Button,
+    pdf_width: gtk::Button,
+    pdf_whole: gtk::Button,
+    pdf_position: gtk::Label,
+    archive_tools: gtk::Box,
+    /// Video oder Musik: erst ab dem Druck auf „Abspielen“ geladen, nicht schon beim Blättern
+    media: RefCell<Option<gtk::MediaFile>>,
+    play: gtk::Button,
+    video: gtk::Picture,
+    controls: gtk::MediaControls,
     toasts: adw::ToastOverlay,
     facts: RefCell<Facts>,
     current: RefCell<Option<(gio::File, Entry)>>,
@@ -157,8 +175,18 @@ impl QuickLook {
         texts.append(&grid);
         let about = gtk::Box::new(gtk::Orientation::Horizontal, 56);
         about.set_halign(gtk::Align::Center);
-        about.append(&art);
-        about.append(&art_picture);
+        // Abspielknopf über Symbol bzw. Standbild
+        let art_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        art_box.append(&art);
+        art_box.append(&art_picture);
+        let play = tool(draw::PLAY, 30, 2.0, "Abspielen (P)");
+        play.add_css_class("dm-quick-play");
+        play.set_halign(gtk::Align::Center);
+        play.set_valign(gtk::Align::Center);
+        play.set_visible(false);
+        let art_area = gtk::Overlay::builder().child(&art_box).valign(gtk::Align::Center).build();
+        art_area.add_overlay(&play);
+        about.append(&art_area);
         about.append(&texts);
         // Schmales Fenster: lieber scrollen, als das Fenster breiter zu erzwingen
         let about = gtk::ScrolledWindow::builder().child(&about).margin_start(PAD.0 as i32).margin_end(PAD.0 as i32).build();
@@ -167,13 +195,24 @@ impl QuickLook {
         stage.add_named(&canvas, Some("picture"));
         stage.add_named(&about, Some("about"));
         let text = TextPage::new();
-        text.root.set_margin_start(PAD.0 as i32);
-        text.root.set_margin_end(PAD.0 as i32);
-        text.root.set_margin_top(PAD.1 as i32);
-        text.root.set_margin_bottom(PAD.1 as i32);
-        let sheet = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        sheet.append(&text.root);
-        stage.add_named(&sheet, Some("text"));
+        let archive = ArchivePage::new();
+        for (sheet, name) in [(&text.root, "text"), (&archive.root, "archive")] {
+            sheet.set_margin_start(PAD.0 as i32);
+            sheet.set_margin_end(PAD.0 as i32);
+            sheet.set_margin_top(PAD.1 as i32);
+            sheet.set_margin_bottom(PAD.1 as i32);
+            stage.add_named(sheet, Some(name));
+        }
+        let pdf = PdfPage::new();
+        stage.add_named(&pdf.root, Some("pdf"));
+        let video = gtk::Picture::builder().content_fit(gtk::ContentFit::Contain).can_shrink(true).build();
+        video.set_margin_start(PAD.0 as i32);
+        video.set_margin_end(PAD.0 as i32);
+        video.set_margin_top(PAD.1 as i32);
+        video.set_margin_bottom(PAD.1 as i32);
+        stage.add_named(&video, Some("video"));
+        let controls = gtk::MediaControls::builder().visible(false).build();
+        controls.add_css_class("dm-quick-media");
         let spinner = gtk::Spinner::builder().halign(gtk::Align::Center).valign(gtk::Align::Center).build();
         spinner.set_size_request(32, 32);
         let area = gtk::Overlay::new();
@@ -193,6 +232,12 @@ impl QuickLook {
         let toasts = adw::ToastOverlay::new();
         toasts.set_vexpand(true);
         toasts.set_child(Some(&area));
+        let hidden_tools = || {
+            let b = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+            b.set_valign(gtk::Align::Center);
+            b.set_visible(false);
+            b
+        };
 
         // ─── Fuß ───
         let position = gtk::Label::new(None);
@@ -238,9 +283,7 @@ impl QuickLook {
         modes.append(&formatted);
         modes.append(&source);
         modes.append(&gtk::Separator::new(gtk::Orientation::Vertical));
-        let text_tools = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        text_tools.set_valign(gtk::Align::Center);
-        text_tools.set_visible(false);
+        let text_tools = hidden_tools();
         text_tools.append(&modes);
         for b in [&smaller, &text_percent, &larger, &wrap] {
             text_tools.append(b);
@@ -248,9 +291,33 @@ impl QuickLook {
         for b in [&formatted, &source, &smaller, &text_percent, &larger, &wrap] {
             b.add_css_class("flat");
         }
+        // Für PDF: Seite und Zoom
+        let pdf_out = tool(draw::MINUS, 16, 2.0, "Verkleinern (−)");
+        let pdf_into = tool(draw::PLUS, 16, 2.0, "Vergrößern (+)");
+        let pdf_percent = text_button("100 %", "Originalgröße (1)");
+        let pdf_width = text_button("Seitenbreite", "An die Breite anpassen (0)");
+        let pdf_whole = text_button("Ganze Seite", "Ganze Seite zeigen (G)");
+        let pdf_position = gtk::Label::new(None);
+        pdf_position.add_css_class("numeric");
+        pdf_position.set_margin_end(6);
+        let pdf_tools = hidden_tools();
+        pdf_tools.append(&pdf_position);
+        for b in [&pdf_out, &pdf_percent, &pdf_into, &pdf_width, &pdf_whole] {
+            b.add_css_class("flat");
+            pdf_tools.append(b);
+        }
+        // Für Archive
+        let expand = text_button("Alles ausklappen", "Alle Ordner ausklappen (+)");
+        let collapse = text_button("Einklappen", "Alle Ordner einklappen (−)");
+        let archive_tools = hidden_tools();
+        for b in [&expand, &collapse] {
+            b.add_css_class("flat");
+            archive_tools.append(b);
+        }
         let both = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        both.append(&tools);
-        both.append(&text_tools);
+        for t in [&tools, &text_tools, &pdf_tools, &archive_tools] {
+            both.append(t);
+        }
         let hints = gtk::Box::new(gtk::Orientation::Horizontal, 14);
         for (key, text) in [("← →", "blättern"), ("Enter", "öffnen"), ("Leertaste", "schließen")] {
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -276,6 +343,7 @@ impl QuickLook {
         // Am Kopf lässt sich das Fenster weiter verschieben
         card.append(&gtk::WindowHandle::builder().child(&head).build());
         card.append(&toasts);
+        card.append(&controls);
         card.append(&foot);
         let scrim = gtk::Box::new(gtk::Orientation::Vertical, 0);
         scrim.add_css_class("dm-quick-scrim");
@@ -297,6 +365,8 @@ impl QuickLook {
             stage,
             canvas: canvas.clone(),
             text: text.clone(),
+            pdf: pdf.clone(),
+            archive,
             spinner,
             art,
             art_picture,
@@ -315,6 +385,16 @@ impl QuickLook {
             modes,
             formatted: formatted.clone(),
             source: source.clone(),
+            pdf_tools,
+            pdf_percent: pdf_percent.clone(),
+            pdf_width: pdf_width.clone(),
+            pdf_whole: pdf_whole.clone(),
+            pdf_position,
+            archive_tools,
+            media: RefCell::new(None),
+            play: play.clone(),
+            video,
+            controls,
             toasts,
             facts: RefCell::default(),
             current: RefCell::new(None),
@@ -346,8 +426,18 @@ impl QuickLook {
         click(&wrap, |s| s.text.toggle_wrap());
         click(&formatted, |s| s.text.set_formatted(true));
         click(&source, |s| s.text.set_formatted(false));
+        click(&pdf_out, |s| s.pdf.zoom_by(-1));
+        click(&pdf_into, |s| s.pdf.zoom_by(1));
+        click(&pdf_percent, |s| s.pdf.set_scale(1.0));
+        click(&pdf_width, |s| s.pdf.set_fit(Fit::Width));
+        click(&pdf_whole, |s| s.pdf.set_fit(Fit::Page));
+        click(&expand, |s| s.archive.expand(true));
+        click(&collapse, |s| s.archive.expand(false));
+        click(&play, |s| s.play_pause());
         let w = Rc::downgrade(&this);
         text.connect_changed(move || with(&w, |s| s.text_changed()));
+        let w = Rc::downgrade(&this);
+        pdf.connect_changed(move || with(&w, |s| s.pdf_changed()));
 
         let w = Rc::downgrade(&this);
         open_with.set_create_popup_func(move |mb| {
@@ -439,29 +529,21 @@ impl QuickLook {
         self.facts.replace(Facts::of(&file, &entry));
         self.render_facts();
 
-        let image = entry.content_type.starts_with("image/") && entry.size > 0 && entry.size <= IMAGE_MAX_BYTES;
-        if image {
-            // Das vorige Bild bleibt stehen, bis das neue da ist (sonst blitzt beim Blättern die leere Fläche)
-            if self.stage.visible_child_name().as_deref() != Some("picture") {
-                self.canvas.clear();
+        let pass = (file.clone(), entry.clone(), generation, cancel.clone());
+        match Content::of(&entry) {
+            Content::Picture => {
+                // Das vorige Bild bleibt stehen, bis das neue da ist (sonst blitzt beim Blättern die leere Fläche)
+                if self.stage.visible_child_name().as_deref() != Some("picture") {
+                    self.canvas.clear();
+                }
+                self.page("picture", None);
+                self.load_picture(pass.0, pass.1, pass.2, pass.3);
             }
-            self.leave_text();
-            self.stage.set_visible_child_name("picture");
-            self.load_picture(file.clone(), entry.clone(), generation, cancel.clone());
-        } else if maybe_text(&entry) {
-            // Auch hier bleibt der vorige Text stehen; sonst ist die Bühne leer, bis feststeht, ob es Text ist
-            if self.stage.visible_child_name().as_deref() != Some("text") {
-                self.text.root.set_visible(false);
-            }
-            self.canvas.clear();
-            self.tools.set_visible(false);
-            self.stage.set_visible_child_name("text");
-            self.load_text(file.clone(), entry.clone(), generation, cancel.clone());
-        } else {
-            self.show_about();
-            if !entry.is_dir() {
-                self.load_thumb(&file, &entry, generation);
-            }
+            Content::Text => self.load_text(pass, None),
+            Content::Office(source) => self.load_text(pass, Some(source)),
+            Content::Pdf => self.load_pdf(pass),
+            Content::Archive => self.load_archive(pass),
+            Content::About => self.about(&file, &entry, generation),
         }
         self.load_facts(file, entry, generation, cancel);
     }
@@ -470,7 +552,7 @@ impl QuickLook {
         self.stop();
         self.current.replace(None);
         self.canvas.clear();
-        self.leave_text();
+        self.page("picture", None);
         self.art_picture.set_paintable(None::<&gdk::Paintable>);
         if self.fullscreen.replace(false)
             && let Some(w) = self.window()
@@ -488,6 +570,11 @@ impl QuickLook {
         }
         thumbs::cancel(&self.stage);
         self.spinner.stop();
+        self.stop_media();
+        // Fokus nicht in einem Text lassen, der gleich verschwindet
+        if self.on_stage() {
+            self.root.grab_focus();
+        }
     }
 
     fn is_current(&self, generation: u64) -> bool {
@@ -516,12 +603,33 @@ impl QuickLook {
         }
     }
 
-    /// Symbol und Eigenschaften statt eines Bildes.
-    fn show_about(&self) {
-        self.canvas.clear();
-        self.leave_text();
-        self.tools.set_visible(false);
-        self.stage.set_visible_child_name("about");
+    /// Seite der Bühne wechseln; was die übrigen halten, wird frei. `tools`: Knöpfe im Fuß.
+    fn page(&self, name: &str, tools: Option<&gtk::Box>) {
+        if name != "picture" {
+            self.canvas.clear();
+        }
+        if name != "text" {
+            self.text.clear();
+        }
+        if name != "pdf" {
+            self.pdf.clear();
+        }
+        if name != "archive" {
+            self.archive.clear();
+        }
+        for t in [&self.tools, &self.text_tools, &self.pdf_tools, &self.archive_tools] {
+            t.set_visible(tools == Some(t));
+        }
+        self.stage.set_visible_child_name(name);
+    }
+
+    /// Symbol bzw. Vorschaubild und Eigenschaften.
+    fn about(self: &Rc<Self>, file: &gio::File, entry: &Entry, generation: u64) {
+        self.page("about", None);
+        self.play.set_visible(matches!(Category::of(entry), Category::Video | Category::Audio) && entry.size > 0);
+        if !entry.is_dir() {
+            self.load_thumb(file, entry, generation);
+        }
     }
 
     fn render_facts(&self) {
@@ -595,40 +703,42 @@ impl QuickLook {
                             eprintln!("Schnellansicht {}: {ow} × {oh}, {} ms", entry.display, start.elapsed().as_millis());
                         }
                         s.sub.set_text(&format!("{} · {} · {ow} × {oh} Pixel", format::kind(&entry), glib::format_size(entry.size)));
-                        s.tools.set_visible(true);
+                        s.page("picture", Some(&s.tools));
                         s.canvas.set_picture(d.pixels.texture(), (ow, oh), generation);
                     }
-                    _ => {
-                        s.show_about();
-                        s.load_thumb(&file, &entry, generation);
-                    }
+                    _ => s.about(&file, &entry, generation),
                 }
             });
         });
     }
 
-    fn leave_text(&self) {
-        // Fokus nicht im Text lassen, der gleich verschwindet
-        if self.in_text() {
-            self.root.grab_focus();
-        }
-        self.text.clear();
-        self.text_tools.set_visible(false);
-    }
-
-    fn in_text(&self) -> bool {
+    /// Liegt der Fokus im gezeigten Inhalt (Text angeklickt)? Dann gelten die Tasten der Schnellansicht trotzdem.
+    fn on_stage(&self) -> bool {
         let focus = self.window().and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
-        focus.is_some_and(|f| f.is_ancestor(&self.text.root))
+        let inside = |w: &gtk::Widget| focus.as_ref().is_some_and(|f| f == w || f.is_ancestor(w));
+        [self.text.root.upcast_ref(), self.pdf.root.upcast_ref(), self.archive.root.upcast_ref()].into_iter().any(inside)
     }
 
-    /// Anfang der Datei lesen; ist es doch kein Text, Symbol und Eigenschaften.
-    fn load_text(self: &Rc<Self>, file: gio::File, entry: Entry, generation: u64, cancel: gio::Cancellable) {
+    /// Im Hintergrund lesen und auf `page` zeigen. Eine schon sichtbare Seite derselben Art bleibt stehen, bis das
+    /// Neue da ist; sonst ist die Bühne solange leer, nach einer Weile mit „lädt“.
+    fn load<T: Send + 'static>(
+        self: &Rc<Self>,
+        page: &str,
+        generation: u64,
+        work: impl FnOnce() -> T + Send + 'static,
+        done: impl FnOnce(&Rc<Self>, T) + 'static,
+    ) {
+        if self.stage.visible_child_name().as_deref() != Some(page) {
+            self.canvas.clear();
+            self.page("picture", None);
+        }
         let loaded = Rc::new(Cell::new(false));
         let (w, l) = (Rc::downgrade(self), loaded.clone());
         glib::timeout_add_local_once(SPINNER_DELAY, move || {
             with(&w, |s| {
                 if s.is_current(generation) && !l.get() {
-                    s.text.root.set_visible(false);
+                    s.canvas.clear();
+                    s.page("picture", None);
                     s.spinner.start();
                 }
             });
@@ -639,35 +749,162 @@ impl QuickLook {
                 if !w.upgrade().is_some_and(|s| s.is_current(generation)) {
                     return;
                 }
-                let start = Instant::now();
-                let read = gio::spawn_blocking(move || textpage::read(&file, &cancel).ok_or(file)).await;
+                let read = gio::spawn_blocking(work).await;
                 let Some(s) = w.upgrade().filter(|s| s.is_current(generation)) else { return };
                 loaded.set(true);
                 s.spinner.stop();
-                match read {
-                    Ok(Ok(read)) => {
-                        let (lines, cut) = (read.start.lines, read.start.cut);
-                        let ms = start.elapsed().as_millis();
-                        s.text.show(&entry.name.to_string_lossy(), entry.size, read);
-                        if std::env::var_os("DM_ZEIT").is_some() {
-                            eprintln!("Schnellansicht {}: {lines} Zeilen, gelesen {ms} ms, gesamt {} ms", entry.display, start.elapsed().as_millis());
-                        }
-                        let count = match lines {
-                            1 => "1 Zeile".to_string(),
-                            n => format!("{}{} Zeilen", if cut { "über " } else { "" }, preview::grouped(n as u64)),
-                        };
-                        s.sub.set_text(&format!("{} · {} · {count}", format::kind(&entry), glib::format_size(entry.size)));
-                        s.text.root.set_visible(true);
-                        s.text_tools.set_visible(true);
-                    }
-                    Ok(Err(file)) => {
-                        s.show_about();
-                        s.load_thumb(&file, &entry, generation);
-                    }
-                    Err(_) => s.show_about(),
+                let Ok(read) = read else { return s.page("about", None) };
+                done(&s, read);
+            });
+        });
+    }
+
+    /// Text, Code und Markdown, mit `office` der Text aus einem Office-Dokument.
+    fn load_text(self: &Rc<Self>, (file, entry, generation, cancel): Pass, office: Option<Source>) {
+        let start = Instant::now();
+        let f = file.clone();
+        let work = move || match office {
+            Some(source) => textpage::read_office(&f.path()?, source),
+            None => textpage::read(&f, &cancel),
+        };
+        self.load("text", generation, work, move |s, read| {
+            let Some(read) = read else { return s.about(&file, &entry, generation) };
+            let (lines, cut) = (read.start.lines, read.start.cut);
+            let ms = start.elapsed().as_millis();
+            s.text.show(&entry.name.to_string_lossy(), entry.size, read);
+            s.page("text", Some(&s.text_tools));
+            timing(&entry, &format!("{lines} Zeilen, gelesen {ms} ms, gesamt {} ms", start.elapsed().as_millis()));
+            let count = match (lines, office) {
+                (_, Some(_)) => "nur der Text".to_string(),
+                (1, _) => "1 Zeile".to_string(),
+                (n, _) => format!("{}{} Zeilen", if cut { "über " } else { "" }, preview::grouped(n as u64)),
+            };
+            s.add_sub(&entry, &count);
+        });
+    }
+
+    fn load_pdf(self: &Rc<Self>, (file, entry, generation, cancel): Pass) {
+        let start = Instant::now();
+        let (path, flag) = (file.path(), flag(&cancel));
+        let p = path.clone();
+        let work = move || p.ok_or(pdf::Problem::Unreadable).and_then(|p| pdf::info(&p, &flag));
+        self.load("pdf", generation, work, move |s, info| match (info, path) {
+            (Ok(info), Some(path)) => {
+                let pages = info.total;
+                s.page("pdf", Some(&s.pdf_tools));
+                s.pdf.show(path, info);
+                timing(&entry, &format!("{pages} Seiten, {} ms", start.elapsed().as_millis()));
+                let mut text = if pages == 1 { "1 Seite".to_string() } else { format!("{} Seiten", preview::grouped(pages as u64)) };
+                if let Some(n) = s.pdf.cut() {
+                    text.push_str(&format!(", gezeigt die ersten {}", preview::grouped(n as u64)));
+                }
+                s.add_sub(&entry, &text);
+            }
+            (problem, _) => {
+                s.about(&file, &entry, generation);
+                if matches!(problem, Err(pdf::Problem::Locked)) {
+                    s.add_sub(&entry, "mit Kennwort geschützt");
+                }
+            }
+        });
+    }
+
+    fn load_archive(self: &Rc<Self>, (file, entry, generation, cancel): Pass) {
+        let start = Instant::now();
+        let (path, flag) = (file.path(), flag(&cancel));
+        let work = move || path.ok_or(contents::Problem::Unreadable).and_then(|p| contents::list(&p, &flag));
+        self.load("archive", generation, work, move |s, read| match read {
+            Ok(c) => {
+                let sum = s.archive.show(c);
+                s.page("archive", s.archive.has_dirs().then_some(&s.archive_tools));
+                timing(&entry, &format!("{} Dateien, {} Ordner, {} ms", sum.files, sum.dirs, start.elapsed().as_millis()));
+                let mut text = contents(preview::Children { files: sum.files as u32, dirs: sum.dirs as u32, hidden: 0 });
+                if sum.size > 0 {
+                    text.push_str(&format!(" · entpackt {}", glib::format_size(sum.size)));
+                }
+                s.add_sub(&entry, &if sum.cut { format!("über {text}") } else { text });
+            }
+            Err(problem) => {
+                s.about(&file, &entry, generation);
+                match problem {
+                    contents::Problem::Locked => s.add_sub(&entry, "mit Kennwort geschützt"),
+                    contents::Problem::Need7z => s.add_sub(&entry, "Inhalt nur mit dem Programm 7z lesbar"),
+                    contents::Problem::Unreadable => {}
+                }
+            }
+        });
+    }
+
+    /// „PDF-Dokument · 1,2 MB · 12 Seiten“
+    fn add_sub(&self, entry: &Entry, text: &str) {
+        self.set_sub(&format!("{} · {} · {text}", format::kind(entry), glib::format_size(entry.size)));
+    }
+
+    // ─── Video und Musik ───
+
+    fn play_pause(self: &Rc<Self>) {
+        if let Some(m) = self.media.borrow().as_ref() {
+            m.set_playing(!m.is_playing());
+            return;
+        }
+        let Some((file, _)) = self.current.borrow().clone().filter(|_| self.play.is_visible()) else { return };
+        let media = gtk::MediaFile::for_file(&file);
+        let (w, generation) = (Rc::downgrade(self), self.generation.get());
+        media.connect_prepared_notify(move |m| {
+            with(&w, |s| {
+                if s.is_current(generation) && m.is_prepared() && m.has_video() {
+                    s.video.set_paintable(Some(m));
+                    s.page("video", None);
                 }
             });
         });
+        let w = Rc::downgrade(self);
+        media.connect_error_notify(move |m| {
+            let Some(e) = m.error() else { return };
+            eprintln!("Abspielen: {e}");
+            // Nicht aus der Meldung des Streams heraus abbauen
+            let w = w.clone();
+            glib::idle_add_local_once(move || {
+                with(&w, |s| {
+                    if s.is_current(generation) {
+                        s.stop_media();
+                        s.page("about", None);
+                        s.play.set_visible(true);
+                        s.toasts.add_toast(adw::Toast::new("Lässt sich hier nicht abspielen, vielleicht mit „Öffnen“"));
+                    }
+                });
+            });
+        });
+        self.play.set_visible(false);
+        self.controls.set_media_stream(Some(&media));
+        self.controls.set_visible(true);
+        media.play();
+        self.media.replace(Some(media));
+    }
+
+    fn stop_media(&self) {
+        self.play.set_visible(false);
+        let Some(m) = self.media.take() else { return };
+        m.pause();
+        self.controls.set_media_stream(None::<&gtk::MediaStream>);
+        self.controls.set_visible(false);
+        self.video.set_paintable(None::<&gdk::Paintable>);
+        m.clear();
+    }
+
+    /// Um so viele Sekunden springen.
+    fn seek(&self, by: i64) {
+        if let Some(m) = self.media.borrow().as_ref().filter(|m| m.is_seekable()) {
+            m.seek((m.timestamp() + by * 1_000_000).clamp(0, m.duration().max(0)));
+        }
+    }
+
+    /// Seite oder Zoom der PDF-Ansicht geändert: Anzeige im Fuß.
+    fn pdf_changed(&self) {
+        self.pdf_position.set_text(&self.pdf.position());
+        self.pdf_percent.set_label(&format!("{} %", self.pdf.percent()));
+        set_class(&self.pdf_width, "on", self.pdf.fit() == Fit::Width);
+        set_class(&self.pdf_whole, "on", self.pdf.fit() == Fit::Page);
     }
 
     /// Schriftgröße, Umbruch oder Darstellung geändert: Knöpfe im Fuß.
@@ -757,7 +994,7 @@ impl QuickLook {
             return false;
         }
         // Mit Tab auf einen Knopf gegangen: Enter und Leertaste lösen ihn aus
-        let on_button = focus.is_some_and(|f| f != *self.root.upcast_ref::<gtk::Widget>()) && !self.in_text();
+        let on_button = focus.is_some_and(|f| f != *self.root.upcast_ref::<gtk::Widget>()) && !self.on_stage();
         let picture = self.canvas.view().is_some();
         let text = self.text.has_text();
         if mods.contains(M::CONTROL_MASK) && text {
@@ -770,8 +1007,13 @@ impl QuickLook {
                 _ => {}
             }
         }
-        // Im Text blättern die Pfeile nach oben und unten im Text statt durch die Dateien
-        if text && self.text.scroll_key(key) {
+        let (pdf, archive) = (self.pdf.is_shown(), self.archive.is_shown());
+        // Hier blättern die Pfeile nach oben und unten im Inhalt statt durch die Dateien
+        if text && self.text.scroll_key(key) || pdf && self.pdf.scroll_key(key) || archive && self.archive.scroll_key(key) {
+            return true;
+        }
+        if self.media.borrow().is_some() && mods.contains(M::SHIFT_MASK) && matches!(key, K::Left | K::Right) {
+            self.seek(if key == K::Left { -10 } else { 10 });
             return true;
         }
         match key {
@@ -790,6 +1032,14 @@ impl QuickLook {
             K::_0 | K::KP_0 if text => self.text.zoom_reset(),
             K::w if text && !self.text.formatted() => self.text.toggle_wrap(),
             K::m if text => self.text.set_formatted(!self.text.formatted()),
+            K::plus | K::KP_Add | K::equal if pdf => self.pdf.zoom_by(1),
+            K::minus | K::KP_Subtract if pdf => self.pdf.zoom_by(-1),
+            K::_0 | K::KP_0 if pdf => self.pdf.set_fit(Fit::Width),
+            K::_1 | K::KP_1 if pdf => self.pdf.set_scale(1.0),
+            K::g if pdf => self.pdf.set_fit(Fit::Page),
+            K::plus | K::KP_Add | K::equal if archive => self.archive.expand(true),
+            K::minus | K::KP_Subtract if archive => self.archive.expand(false),
+            K::p => self.play_pause(),
             K::r if picture && mods.is_empty() => self.canvas.turn(1),
             K::R if picture => self.canvas.turn(if mods.contains(M::SHIFT_MASK) { -1 } else { 1 }),
             _ => return false,
@@ -798,12 +1048,59 @@ impl QuickLook {
     }
 }
 
-/// Nach dem Namen womöglich Text (entschieden wird beim Lesen).
-fn maybe_text(e: &Entry) -> bool {
-    !e.is_dir()
-        && e.size > 0
-        && Source::of_name(&e.name.to_string_lossy()) == Some(Source::Text)
-        && !["image/", "video/", "audio/", "font/"].iter().any(|p| e.content_type.starts_with(p))
+/// Was die Lader brauchen: Datei, Eintrag, Generation und Abbruch
+type Pass = (gio::File, Entry, u64, gio::Cancellable);
+
+/// Wie eine Datei gezeigt wird, nach Name und Typ; ob es stimmt, zeigt sich beim Lesen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Content {
+    Picture,
+    Text,
+    Office(Source),
+    Pdf,
+    Archive,
+    About,
+}
+
+impl Content {
+    fn of(e: &Entry) -> Self {
+        if e.is_dir() || e.size == 0 {
+            return Self::About;
+        }
+        let name = e.name.to_string_lossy();
+        let mime = e.content_type.as_str();
+        if mime.starts_with("image/") {
+            return if e.size <= IMAGE_MAX_BYTES { Self::Picture } else { Self::About };
+        }
+        if mime == "application/pdf" {
+            return Self::Pdf;
+        }
+        match Source::of_name(&name) {
+            Some(Source::Pdf) => return Self::Pdf,
+            Some(s) if s != Source::Text => return if e.size <= extract::MAX_DOC { Self::Office(s) } else { Self::About },
+            _ => {}
+        }
+        let disc = name.rsplit_once('.').is_some_and(|(_, e)| ["iso", "jar", "apk"].contains(&e.to_ascii_lowercase().as_str()));
+        if Category::of(e) == Category::Archive || disc {
+            return Self::Archive;
+        }
+        let other = ["video/", "audio/", "font/"].iter().any(|p| mime.starts_with(p));
+        if Source::of_name(&name) == Some(Source::Text) && !other { Self::Text } else { Self::About }
+    }
+}
+
+/// Abbruch für den Kern, der kein GIO-Objekt kennt.
+fn flag(cancel: &gio::Cancellable) -> Arc<AtomicBool> {
+    let flag = Arc::new(AtomicBool::new(false));
+    let f = flag.clone();
+    cancel.connect_cancelled(move |_| f.store(true, Ordering::Relaxed));
+    flag
+}
+
+fn timing(entry: &Entry, text: &str) {
+    if std::env::var_os("DM_ZEIT").is_some() {
+        eprintln!("Schnellansicht {}: {text}", entry.display);
+    }
 }
 
 /// „18 Dateien, 5 Ordner“

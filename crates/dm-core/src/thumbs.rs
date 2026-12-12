@@ -7,10 +7,12 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 use gio::glib;
+
+use crate::sandbox;
 
 /// Größenstufen des Standards: Ordnername und längste Seite.
 const SIZES: [(&str, u32); 4] = [("normal", 128), ("large", 256), ("x-large", 512), ("xx-large", 1024)];
@@ -156,7 +158,6 @@ impl Made {
 /// Vorschaubild von `file` mit dem Befehl `exec` erzeugen. Dauert je nach Datei 50 ms bis einige Sekunden.
 pub fn make(exec: &str, file: &Path, size: u32) -> Result<Made, MakeError> {
     let setup = |e: &dyn std::fmt::Display| MakeError::Setup(e.to_string());
-    let bwrap = glib::find_program_in_path("bwrap").ok_or_else(|| setup(&"bwrap fehlt"))?;
     let dir = tempfile::Builder::new().prefix("openfileman-").tempdir().map_err(|e| setup(&e))?;
     // Die Endung hilft manchen Programmen beim Erkennen; sonst bleibt vom Namen nichts
     let ext: String = file
@@ -166,51 +167,15 @@ pub fn make(exec: &str, file: &Path, size: u32) -> Result<Made, MakeError> {
     let input = if ext.is_empty() { INPUT.to_string() } else { format!("{INPUT}.{ext}") };
     let args = arguments(exec, &input, &format!("/tmp/{OUTPUT}"), size).filter(|a| !a.is_empty());
     let args = args.ok_or_else(|| setup(&"Befehl nicht lesbar"))?;
-    let program = glib::find_program_in_path(&args[0]).ok_or_else(|| setup(&format!("{} fehlt", args[0])))?;
-
-    // Mit niedrigem Vorrang, damit Blättern und Kopieren nicht darunter leiden
-    let mut cmd = Command::new("nice");
-    cmd.args(["-n", "10"]).arg(bwrap);
-    cmd.args(["--unshare-all", "--new-session", "--die-with-parent", "--clearenv", "--chdir", "/"]);
-    cmd.args(["--ro-bind", "/usr", "/usr"]);
-    for d in ["/bin", "/lib", "/lib64", "/sbin"] {
-        match std::fs::read_link(d) {
-            Ok(to) => cmd.arg("--symlink").arg(to).arg(d),
-            Err(_) => cmd.args(["--ro-bind-try", d, d]),
-        };
-    }
-    for d in ["/etc/ld.so.cache", "/etc/alternatives", "/etc/fonts", "/var/cache/fontconfig"] {
-        cmd.args(["--ro-bind-try", d, d]);
-    }
-    if !program.starts_with("/usr") {
-        cmd.arg("--ro-bind").arg(&program).arg(&program);
-    }
-    cmd.args(["--proc", "/proc", "--dev", "/dev"]);
-    cmd.arg("--bind").arg(dir.path()).arg("/tmp");
-    cmd.arg("--ro-bind").arg(file).arg(&input);
-    for (k, v) in [("PATH", "/usr/bin:/bin"), ("HOME", "/tmp"), ("GIO_USE_VFS", "local"), ("LC_ALL", "C.UTF-8")] {
-        cmd.args(["--setenv", k, v]);
-    }
-    cmd.arg("--").arg(&program).args(&args[1..]);
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-
+    let mut cmd = sandbox::command(&args[0], file, &input, Some(dir.path()))
+        .ok_or_else(|| setup(&format!("bwrap oder {} fehlt", args[0])))?;
+    cmd.args(&args[1..]);
     let mut child = cmd.spawn().map_err(|e| setup(&e))?;
-    let start = Instant::now();
-    let status = loop {
-        match child.try_wait().map_err(|e| setup(&e))? {
-            Some(s) => break s,
-            None if start.elapsed() > TIMEOUT => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(MakeError::Unusable);
-            }
-            None => std::thread::sleep(Duration::from_millis(4)),
-        }
-    };
+    let ok = sandbox::wait(&mut child, TIMEOUT, &AtomicBool::new(false)).map_err(|e| setup(&e))? == Some(true);
     let made = Made { dir };
     // Kein Verweis: die Sandbox könnte sonst auf eine fremde Datei zeigen lassen
-    let ok = std::fs::symlink_metadata(made.png()).is_ok_and(|m| m.is_file() && m.len() > 0);
-    if status.success() && ok { Ok(made) } else { Err(MakeError::Unusable) }
+    let there = std::fs::symlink_metadata(made.png()).is_ok_and(|m| m.is_file() && m.len() > 0);
+    if ok && there { Ok(made) } else { Err(MakeError::Unusable) }
 }
 
 #[cfg(test)]

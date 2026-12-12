@@ -3,6 +3,7 @@
 //!
 //! Aufruf: `openfileman [ORDNER|URI …]` – je Angabe ein Fenster, ohne Angabe der Home-Ordner.
 
+mod archivepage;
 mod compare;
 mod connect;
 mod contextmenu;
@@ -17,6 +18,7 @@ mod netfind;
 mod openwith;
 mod pane;
 mod pathbar;
+mod pdfpage;
 mod preview;
 mod properties;
 mod quicklook;

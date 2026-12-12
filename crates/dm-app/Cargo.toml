@@ -35,16 +35,18 @@ Ansichten mit Tabs und geteilter Ansicht, Ordnerbaum und Vorschau,
 Dateioperationen mit Warteschlange, Ordnervergleich, SMB, SFTP und
 WebDAV mit schnellem Scheitern, wenn ein Server offline ist, und eine
 Sofortsuche über die ganze Platte (Strg+Umschalt+F), dazu eine
-Schnellansicht mit der Leertaste für Bilder, Text, Code und Markdown.
+Schnellansicht mit der Leertaste für Bilder, PDF, Text, Code, Office,
+Archive, Video und Musik.
 
 Testfassung: noch nicht als Standard-Dateimanager eingetragen.
 """
 # $auto: libc, GTK 4, libadwaita und die übrigen gelinkten Bibliotheken. Netzorte (SMB, SFTP, WebDAV) gehen über
 # gvfs, die Netzlaufwerke in der Suche über gvfs-fuse; auf Zorin ist beides dabei.
-# pdftotext (poppler-utils) liest für die Inhaltssuche den Text aus PDF-Dateien
-# bwrap (bubblewrap) schottet die Programme ab, die Vorschaubilder erzeugen
+# poppler-utils liest für die Inhaltssuche den Text aus PDF-Dateien und zeichnet die Seiten der Schnellansicht
+# bwrap (bubblewrap) schottet die Programme ab, die Vorschaubilder und PDF-Seiten erzeugen
+# Empfohlen: GStreamer für Video und Musik in der Schnellansicht, 7z für die Inhaltsliste seltener Archive
 depends = "$auto, poppler-utils, bubblewrap"
-recommends = "gvfs-backends, gvfs-fuse, libgdk-pixbuf2.0-bin"
+recommends = "gvfs-backends, gvfs-fuse, libgdk-pixbuf2.0-bin, libgtk-4-media-gstreamer, gstreamer1.0-plugins-good, gstreamer1.0-libav, 7zip | p7zip-full"
 # Früherer Name der Testpakete: wird beim Einspielen ersetzt
 conflicts = "dateimanager"
 replaces = "dateimanager"

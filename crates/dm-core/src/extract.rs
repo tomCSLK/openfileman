@@ -278,7 +278,7 @@ fn xml_text(xml: &str, style: Style, out: &mut String) {
     }
 }
 
-fn unescape(s: &str, out: &mut String) {
+pub(crate) fn unescape(s: &str, out: &mut String) {
     let mut rest = s;
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);

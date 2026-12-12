@@ -86,6 +86,7 @@ pub struct Preview {
     name: gtk::Label,
     sub: gtk::Label,
     buttons: gtk::Box,
+    open: gtk::Button,
     open_with: gtk::MenuButton,
     caption: gtk::Label,
     props: gtk::Grid,
@@ -161,6 +162,7 @@ impl Preview {
             name,
             sub,
             buttons,
+            open: open.clone(),
             open_with,
             caption,
             props,
@@ -285,6 +287,10 @@ impl Preview {
                 self.sub.set_text(&if dir { kind.clone() } else { format!("{kind} · {}", glib::format_size(entry.size)) });
                 self.sub.set_visible(true);
                 self.buttons.set_visible(true);
+                self.open.set_label("Öffnen");
+                if !dir {
+                    self.find_program(&file, entry.size, generation);
+                }
                 {
                     let mut f = self.facts.borrow_mut();
                     f.kind = format!("{kind} ({})", entry.content_type);
@@ -371,6 +377,24 @@ impl Preview {
                     f.rights = if user.is_empty() { rights(mode) } else { format!("{} · {user}", rights(mode)) };
                 }
             }
+            s.render_facts();
+        });
+    }
+
+    /// Ausführbares Programm: „Ausführen“ statt „Öffnen“, und der Typ heißt „Programm“ (aus dem Namen allein ist
+    /// er nicht zu erkennen).
+    fn find_program(self: &Rc<Self>, file: &gio::File, size: u64, generation: u64) {
+        let w = Rc::downgrade(self);
+        let file = file.clone();
+        glib::spawn_future_local(async move {
+            let found = crate::launch::detect(&file).await;
+            let Some(s) = w.upgrade() else { return };
+            if s.generation.get() != generation || found != Some(crate::launch::Program::Binary) {
+                return;
+            }
+            s.open.set_label("Ausführen");
+            s.sub.set_text(&format!("Programm · {}", glib::format_size(size)));
+            s.facts.borrow_mut().kind = "Programm (ausführbar)".into();
             s.render_facts();
         });
     }
@@ -503,6 +527,20 @@ impl Preview {
                 list.append(&button);
             }
         }
+        // Alle Anwendungen, und eine davon als Standard festlegen
+        list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let button = gtk::Button::builder()
+            .child(&gtk::Label::builder().label("Andere Anwendung, Standard ändern …").xalign(0.0).build())
+            .build();
+        button.add_css_class("flat");
+        let (pop, notify, root) = (popover.downgrade(), self.notify.clone(), self.root.clone());
+        button.connect_clicked(move |_| {
+            if let Some(p) = pop.upgrade() {
+                p.popdown();
+            }
+            crate::openwith::choose(&root, vec![file.clone()], notify.clone());
+        });
+        list.append(&button);
         popover
     }
 }

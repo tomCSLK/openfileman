@@ -59,12 +59,14 @@ DM_SCHNAPPSCHUSS=/pfad/bild.png [DM_SCHNAPPSCHUSS_MS=3000] [DM_MARKIEREN=name] \
   # DM_ANMELDEN="benutzer|passwort[|domäne]" beantwortet den Anmelde-Dialog (Versuche mit „;“, gast, abbrechen;
   # merkt nie), DM_NETZFUND="name|art|rechner[|port];…" ersetzt die Netzsuche, DM_AUFKLAPPEN="Name" klappt
   # einen gefundenen Server auf
+  # DM_ANWENDUNG="Name[|immer]" wählt im Dialog „Öffnen mit“ (|immer trägt den Standard wirklich ein, dafür
+  # XDG_CONFIG_HOME auf einen Testordner setzen)
   # Aktionen u. a.: copy, cut, paste, copy-to-other, move-to-other, transfers (Karte öffnen), split, undo,
   # restore-tab, move-tab-left, move-tab-right
 ```
 Aufbau: `crates/dm-core` (Einträge, Ordner lesen im Hintergrund, Sortieren, Unterordner für den Baum in `tree.rs`, Dateiaufträge in `ops.rs`, Kopieren/Verschieben in `transfer.rs`, Komprimieren in `archive.rs`, Mehrfach-Umbenennen in `rename.rs`, Ordnergröße in `usage.rs`, Ordnervergleich in `compare.rs`, Netzorte (Probe, Lesezeichen) in `net.rs`, Server im Netz finden in `discover.rs`, Suchindex in `index.rs`, Inhaltssuche in `content.rs`, Text aus PDF/Office/Text in `extract.rs`, Suchtext und Kurzsyntax in `query.rs`; kein GTK), `crates/dm-app`
 (GTK4/libadwaita; `window.rs` Fenster mit Kopf-, Befehls- und Statusleiste, `pathbar.rs` Brotkrumen-Pfadleiste,
-`pane.rs` Ansichtsbereich (Details, Liste, Symbole), `sidebar.rs` Seitenleiste mit Ordnerbaum, `tabs.rs` Tableiste, `preview.rs` Vorschaubereich, `split.rs` geteilte Ansicht (Bereiche je Tab), `settings.rs` gemerkte Einstellungen, `fileops.rs` Dateioperationen und Zwischenablage, `transfers.rs` Übertragungen (Knopf und Karte), `dnd.rs` Ziehen und Ablegen, `contextmenu.rs` Kontextmenü, `launch.rs` Terminal und „Öffnen mit“, `renamemany.rs` Mehrere umbenennen, `properties.rs` Eigenschaften, `compare.rs` Ordnervergleich (Leiste), `search.rs` Sofortsuche (Name und Inhalt) und Index-Dienst, `connect.rs` „Mit Server verbinden …“, `shortcuts.rs` Kürzel-Übersicht, `icons.rs` farbige Dateisymbole, `style.css`). `prototyp/` und
+`pane.rs` Ansichtsbereich (Details, Liste, Symbole), `sidebar.rs` Seitenleiste mit Ordnerbaum, `tabs.rs` Tableiste, `preview.rs` Vorschaubereich, `split.rs` geteilte Ansicht (Bereiche je Tab), `settings.rs` gemerkte Einstellungen, `fileops.rs` Dateioperationen und Zwischenablage, `transfers.rs` Übertragungen (Knopf und Karte), `dnd.rs` Ziehen und Ablegen, `contextmenu.rs` Kontextmenü, `launch.rs` Terminal, „Öffnen mit“, Öffnen und Programme ausführen, `openwith.rs` Standardanwendung und Dialog „Öffnen mit“, `renamemany.rs` Mehrere umbenennen, `properties.rs` Eigenschaften, `compare.rs` Ordnervergleich (Leiste), `search.rs` Sofortsuche (Name und Inhalt) und Index-Dienst, `connect.rs` „Mit Server verbinden …“, `shortcuts.rs` Kürzel-Übersicht, `icons.rs` farbige Dateisymbole, `style.css`). `prototyp/` und
 `prototyp-cosmic/` sind Wegwerfcode aus Phase 0 und nicht Teil des Workspace. Gebraucht: `libgtk-4-dev`,
 `libadwaita-1-dev` (Zorin 18: GTK 4.14, libadwaita 1.5); zur Laufzeit `poppler-utils` (`pdftotext`) für PDF in der Inhaltssuche.
 

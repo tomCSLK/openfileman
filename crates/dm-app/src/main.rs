@@ -14,6 +14,7 @@ mod item;
 mod launch;
 mod login;
 mod netfind;
+mod openwith;
 mod pane;
 mod pathbar;
 mod preview;

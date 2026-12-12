@@ -654,6 +654,17 @@ button.dm-facet.on {
 columnview.dm-results > listview > row {
   min-height: 34px;
 }
+/* Dialog „Öffnen mit“ */
+.dm-app-row {
+  min-height: 40px;
+  padding: 0 10px;
+}
+.dm-app-section {
+  font-size: 11px;
+  font-weight: 600;
+  color: alpha(@window_fg_color, 0.68);
+  padding: 12px 12px 4px;
+}
 /* Inhaltssuche (4b.4): zweite Zeile mit der Fundstelle */
 .dm-snippet {
   font-size: 12px;

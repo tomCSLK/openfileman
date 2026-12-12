@@ -662,6 +662,24 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      ein Klick darauf findet nichts; besser wäre „~“ (Vorschlag).
      Nicht im Entwurf: Umschalter und zweite Zeile (mit dem Vorschlag abgenommen).
      Damit ist die Zwischenphase 4b vollständig.
+   - **Programme ausführen** (Fehlermeldung des Nutzers 2026-12-12: als Programm markierte Datei ließ sich nicht
+     starten; **behoben 2026-12-12, Test durch den Nutzer offen**; `launch.rs`). Doppelklick, Enter, „Ausführen“ im
+     Vorschaubereich und im Kontextmenü sowie Enter in der Sofortsuche starten ausführbare Programme (ELF, auch
+     AppImage) direkt: im Ordner des Programms, unabhängig von openfileman, ohne Rückfrage (wie „Dateien“). Nötig sind
+     das Recht zum Ausführen und der passende Dateianfang (auf FAT-Sticks haben alle Dateien das Recht; Bibliotheken
+     `.so` zählen nicht). Neu im Kontextmenü „Im Terminal ausführen“ (Programme und Skripte mit `#!`), das Terminal
+     bleibt bis Enter offen. Skripte öffnet Enter weiter im Editor. Endet ein Programm in den ersten 5 s mit Fehler,
+     kommt ein Hinweis. Nicht auf Netzlaufwerken; `.desktop`-Dateien unverändert. In der Liste heißt der Typ weiter
+     „Unbekannt“ (dort nur aus dem Namen bestimmt), im Vorschaubereich „Programm“.
+   - **Standardanwendung** (Fehlermeldung des Nutzers 2026-12-12: beim Öffnen, z. B. von HTML, wurde trotz Standard
+     nach dem Programm gefragt, ohne Möglichkeit, es zu merken; **behoben 2026-12-12, Test durch den Nutzer offen**;
+     `openwith.rs`). Ursache: `gtk::FileLauncher` geht über das Desktop-Portal, und das fragt nach, bis dreimal
+     dasselbe Programm gewählt wurde. Geöffnet wird jetzt direkt mit der Standardanwendung des Systems; der Typ kommt
+     aus Name und Inhalt. Gibt es keinen Standard, kommt ein eigener Dialog „Öffnen mit“ (Suche, passende und alle
+     Anwendungen, „Immer für diesen Typ verwenden“). Derselbe Dialog über „Andere Anwendung, Standard ändern …“ im
+     Kontextmenü („Öffnen mit …“) und im Vorschaubereich. Der Standard steht in `~/.config/mimeapps.list` und gilt
+     damit auch in anderen Programmen. Für „Unbekannt“ (`application/octet-stream`) lässt sich keiner festlegen.
+     Nicht im Entwurf, Gestaltung wie die übrigen Dialoge.
    Nicht gewählt: Abschnitt „Lesezeichen“ in der Seitenleiste. Weiter offen: Abnahme des ergänzten
    Ordnerbaum-Entwurfs. **Name** entschieden (Nutzer, 2026-12-11): **openfileman**.
    - **Umbenennung in openfileman** (umgesetzt 2026-12-11, nach „go“): Programm, Paket und Menüeintrag

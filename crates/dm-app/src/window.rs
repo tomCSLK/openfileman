@@ -986,6 +986,7 @@ impl Win {
         // Kontextmenü (2.4)
         let sel = if n > 0 && n < 10_000 { pane.selected() } else { Vec::new() };
         enable("open", n > 0);
+        enable("run-terminal", !typing && n == 1);
         enable("open-tab", sel.iter().any(|(_, e)| e.is_dir()));
         enable("terminal", !typing && (pane.location().path().is_some() || n > 0));
         enable("copy-path", !typing && (n > 0 || !virt));
@@ -1390,6 +1391,20 @@ fn add_actions(win: &Rc<Win>) {
             }
             None => w.ops.toast("Dieser Ort lässt sich nicht im Terminal öffnen"),
         }
+    });
+    // Markiertes Programm oder Skript im Terminal ausführen (Kontextmenü, nur dort angeboten)
+    add("run-terminal", |w| {
+        let Some((file, _)) = w.pane().single_selected() else { return };
+        let ops = w.ops.clone();
+        glib::spawn_future_local(async move {
+            if crate::launch::detect(&file).await.is_none() {
+                ops.toast("Diese Datei ist nicht ausführbar");
+            } else if let Some(p) = file.path()
+                && let Err(e) = crate::launch::run_in_terminal(&p)
+            {
+                ops.toast(&e);
+            }
+        });
     });
     add("copy-path", |w| {
         let pane = w.pane();

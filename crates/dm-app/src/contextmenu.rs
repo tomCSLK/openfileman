@@ -10,6 +10,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 
+use crate::launch::Program;
 use crate::pane::Pane;
 
 /// Eine Zeile: Symbol, Text, Kürzel rechts.
@@ -65,6 +66,29 @@ fn quick(icon: &str, label: &str, action: &str) -> gtk::Button {
 /// Menü an der Stelle `(x, y)` von `anchor` öffnen. `on_item`: auf einem Eintrag (die Auswahl ist schon gesetzt),
 /// sonst ins Leere (Menü für den Ordner).
 pub fn popup(ctx: &crate::fileops::Ctx, pane: &Rc<Pane>, anchor: &gtk::Widget, x: f64, y: f64, on_item: bool) {
+    let file = pane.single_selected().filter(|(_, e)| on_item && !e.is_dir()).map(|(f, _)| f);
+    let Some(file) = file else {
+        show(ctx, pane, anchor, x, y, on_item, None);
+        return;
+    };
+    // Vorher prüfen, ob die Datei ausführbar ist, damit sich das offene Menü nicht mehr ändert (unter 1 ms;
+    // antwortet die Platte nicht gleich, kommt das Menü ohne).
+    let (ctx, pane, anchor) = (ctx.clone(), pane.clone(), anchor.clone());
+    glib::spawn_future_local(async move {
+        let found = glib::future_with_timeout(std::time::Duration::from_millis(150), crate::launch::detect(&file)).await;
+        show(&ctx, &pane, &anchor, x, y, on_item, found.ok().flatten());
+    });
+}
+
+fn show(
+    ctx: &crate::fileops::Ctx,
+    pane: &Rc<Pane>,
+    anchor: &gtk::Widget,
+    x: f64,
+    y: f64,
+    on_item: bool,
+    program: Option<Program>,
+) {
     let root: gtk::Widget = pane.root.clone().upcast();
     let pt = anchor
         .compute_point(&root, &gtk::graphene::Point::new(x as f32, y as f32))
@@ -100,9 +124,16 @@ pub fn popup(ctx: &crate::fileops::Ctx, pane: &Rc<Pane>, anchor: &gtk::Widget, x
             (Some(app), _) => format!("Öffnen mit „{}“", app.display_name()),
             (None, _) => "Öffnen".to_string(),
         };
-        let open = action_item("document-open-symbolic", &open_label, "Enter", "win.open");
+        // Programm: Enter führt es aus; ein Skript öffnet Enter im Editor, ausführen geht im Terminal
+        let open = match program {
+            Some(Program::Binary) => action_item("media-playback-start-symbolic", "Ausführen", "Enter", "win.open"),
+            _ => action_item("document-open-symbolic", &open_label, "Enter", "win.open"),
+        };
         main.append(&open);
         first = open.clone();
+        if program.is_some() {
+            main.append(&action_item("utilities-terminal-symbolic", "Im Terminal ausführen", "", "win.run-terminal"));
+        }
         if !apps.is_empty() {
             let more = item("view-app-grid-symbolic", "Öffnen mit …", "›");
             main.append(&more);
@@ -111,6 +142,9 @@ pub fn popup(ctx: &crate::fileops::Ctx, pane: &Rc<Pane>, anchor: &gtk::Widget, x
             let pg = page.clone();
             more.connect_clicked(move |b| show_page(b, &pg));
             apps_box = Some(page);
+        } else if dirs == 0 && same_type {
+            // noch keine passende Anwendung bekannt: gleich alle zur Wahl
+            main.append(&other_app("Öffnen mit …", ctx, sel.iter().map(|(f, _)| f.clone()).collect()));
         }
         if dirs > 0 {
             main.append(&action_item("tab-new-symbolic", "In neuem Tab öffnen", "Mittelklick", "win.open-tab"));
@@ -199,6 +233,7 @@ fn apps_page(
     default: Option<gio::AppInfo>,
     files: Vec<gio::File>,
 ) -> gtk::Box {
+    let other = files.clone();
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
     page.set_width_request(310);
     let back = item("go-previous-symbolic", "Öffnen mit", "");
@@ -242,5 +277,19 @@ fn apps_page(
         .max_content_height(360)
         .build();
     page.append(&scroll);
+    page.append(&separator());
+    page.append(&other_app("Andere Anwendung, Standard ändern …", ctx, other));
     page
+}
+
+/// Öffnet den Dialog „Öffnen mit“ (alle Anwendungen, Standard festlegen).
+fn other_app(label: &str, ctx: &crate::fileops::Ctx, files: Vec<gio::File>) -> gtk::Button {
+    let b = item("view-app-grid-symbolic", label, "");
+    let ctx = ctx.clone();
+    b.connect_clicked(move |b| {
+        close_menu(b);
+        let c = ctx.clone();
+        crate::openwith::choose(&ctx.window, files.clone(), Rc::new(move |t: &str| c.toast(t)));
+    });
+    b
 }

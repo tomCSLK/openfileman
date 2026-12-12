@@ -152,7 +152,7 @@ pub struct Pane {
     removal_pos: Cell<Option<u32>>,
     kind: Cell<KindFilter>,
     /// Meldungen gehen an das Fenster (Toast)
-    notify: Box<dyn Fn(&str)>,
+    notify: Rc<dyn Fn(&str)>,
     listeners: RefCell<Vec<Rc<dyn Fn()>>>,
     change_pending: Cell<bool>,
     live: RefCell<Live>,
@@ -309,7 +309,7 @@ impl Pane {
             select_pending: RefCell::new(Vec::new()),
             removal_pos: Cell::new(None),
             kind: Cell::new(KindFilter::All),
-            notify: Box::new(notify),
+            notify: Rc::new(notify),
             listeners: RefCell::new(Vec::new()),
             change_pending: Cell::new(false),
             live: RefCell::new(Live::default()),
@@ -1555,20 +1555,13 @@ impl Pane {
         }
     }
 
-    /// Ordner hier öffnen, Datei mit der Standardanwendung.
+    /// Ordner hier öffnen, Programm starten, andere Datei mit der Standardanwendung.
     pub fn open(self: &Rc<Self>, file: gio::File, dir: bool) {
         if dir {
             self.navigate(file);
         } else {
             let window = self.root.root().and_downcast::<gtk::Window>();
-            let pane = Rc::downgrade(self);
-            gtk::FileLauncher::new(Some(&file)).launch(window.as_ref(), None::<&gio::Cancellable>, move |r| {
-                if let Err(e) = r
-                    && !e.matches(gtk::DialogError::Dismissed)
-                {
-                    with(&pane, |p| (p.notify)(&format!("Öffnen fehlgeschlagen: {}", e.message())));
-                }
-            });
+            crate::launch::open_file(file, window, self.notify.clone());
         }
     }
 

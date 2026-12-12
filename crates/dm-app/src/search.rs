@@ -1789,14 +1789,12 @@ impl SearchView {
         }
         let window = self.root.root().and_downcast::<gtk::Window>();
         let status = self.status.downgrade();
-        gtk::FileLauncher::new(Some(&gio::File::for_path(&path))).launch(window.as_ref(), None::<&gio::Cancellable>, move |r| {
-            if let Err(e) = r
-                && !e.matches(gtk::DialogError::Dismissed)
-                && let Some(s) = status.upgrade()
-            {
-                s.set_text(&format!("Öffnen fehlgeschlagen: {}", e.message()));
+        let notify = Rc::new(move |t: &str| {
+            if let Some(s) = status.upgrade() {
+                s.set_text(t);
             }
         });
+        crate::launch::open_file(gio::File::for_path(&path), window, notify);
     }
 
     fn connect_keys(self: &Rc<Self>) {

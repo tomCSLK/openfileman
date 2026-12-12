@@ -14,6 +14,7 @@ path = "src/main.rs"
 dm-core.workspace = true
 gtk.workspace = true
 adw.workspace = true
+sourceview.workspace = true
 gio.workspace = true
 async-channel.workspace = true
 
@@ -34,7 +35,7 @@ Ansichten mit Tabs und geteilter Ansicht, Ordnerbaum und Vorschau,
 Dateioperationen mit Warteschlange, Ordnervergleich, SMB, SFTP und
 WebDAV mit schnellem Scheitern, wenn ein Server offline ist, und eine
 Sofortsuche über die ganze Platte (Strg+Umschalt+F), dazu eine
-Schnellansicht mit der Leertaste.
+Schnellansicht mit der Leertaste für Bilder, Text, Code und Markdown.
 
 Testfassung: noch nicht als Standard-Dateimanager eingetragen.
 """

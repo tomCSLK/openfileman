@@ -84,7 +84,7 @@ pub fn read_text(path: &Path) -> Option<String> {
     Some(decode(data))
 }
 
-fn decode(data: Vec<u8>) -> String {
+pub(crate) fn decode(data: Vec<u8>) -> String {
     let wide = |be: bool| {
         let units: Vec<u16> = data[2..]
             .as_chunks::<2>()

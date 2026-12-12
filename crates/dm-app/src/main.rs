@@ -27,6 +27,7 @@ mod shortcuts;
 mod sidebar;
 mod split;
 mod tabs;
+mod textpage;
 mod thumbs;
 mod transfers;
 mod window;

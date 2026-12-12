@@ -1,6 +1,7 @@
 //! Schnellansicht (Schritt 5.2, Entwurf „Schnellansicht“): Leertaste in der Liste legt die markierte Datei groß
 //! über das abgedunkelte Fenster. Bilder mit Zoom und Drehen (nur in der Ansicht, die Datei bleibt unverändert),
-//! alles andere mit Symbol bzw. Vorschaubild und Eigenschaften.
+//! Text, Code und Markdown als Blatt ([`TextPage`], Schritt 5.3), alles andere mit Symbol bzw. Vorschaubild und
+//! Eigenschaften.
 //!
 //! Das Widget kennt die Liste nicht: Blättern, Öffnen und Schließen meldet es als [`Event`] ans Fenster, das
 //! danach mit [`QuickLook::show`] die nächste Datei zeigt. Lesen läuft im Hintergrund und wird beim Weiterblättern
@@ -11,11 +12,13 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use adw::prelude::*;
+use dm_core::extract::Source;
 use dm_core::{Category, Entry};
 use gtk::{gdk, gio, glib};
 
 use crate::icons::{self, draw};
 use crate::preview::{self, Facts};
+use crate::textpage::{self, TextPage};
 use crate::thumbs::{self, IMAGE_MAX_BYTES};
 use crate::{format, launch};
 
@@ -62,6 +65,7 @@ pub struct QuickLook {
     open: gtk::Button,
     stage: gtk::Stack,
     canvas: Canvas,
+    text: Rc<TextPage>,
     spinner: gtk::Spinner,
     art: gtk::Image,
     art_picture: gtk::Picture,
@@ -74,6 +78,13 @@ pub struct QuickLook {
     percent: gtk::Label,
     fit: gtk::Button,
     full_size: gtk::Button,
+    text_tools: gtk::Box,
+    text_percent: gtk::Button,
+    wrap: gtk::Button,
+    /// „Formatiert“ und „Quelltext“, nur bei Markdown
+    modes: gtk::Box,
+    formatted: gtk::Button,
+    source: gtk::Button,
     toasts: adw::ToastOverlay,
     facts: RefCell<Facts>,
     current: RefCell<Option<(gio::File, Entry)>>,
@@ -155,6 +166,14 @@ impl QuickLook {
         let stage = gtk::Stack::new();
         stage.add_named(&canvas, Some("picture"));
         stage.add_named(&about, Some("about"));
+        let text = TextPage::new();
+        text.root.set_margin_start(PAD.0 as i32);
+        text.root.set_margin_end(PAD.0 as i32);
+        text.root.set_margin_top(PAD.1 as i32);
+        text.root.set_margin_bottom(PAD.1 as i32);
+        let sheet = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        sheet.append(&text.root);
+        stage.add_named(&sheet, Some("text"));
         let spinner = gtk::Spinner::builder().halign(gtk::Align::Center).valign(gtk::Align::Center).build();
         spinner.set_size_request(32, 32);
         let area = gtk::Overlay::new();
@@ -208,6 +227,30 @@ impl QuickLook {
             w.add_css_class("flat");
             tools.append(w);
         }
+        // Für Text: Schriftgröße, Umbruch und bei Markdown die Darstellung
+        let smaller = tool(draw::MINUS, 16, 2.0, "Schrift kleiner (−)");
+        let larger = tool(draw::PLUS, 16, 2.0, "Schrift größer (+)");
+        let text_percent = text_button("100 %", "Normale Schriftgröße (0)");
+        let wrap = text_button("Umbrechen", "Lange Zeilen umbrechen (W)");
+        let formatted = text_button("Formatiert", "Markdown formatiert zeigen (M)");
+        let source = text_button("Quelltext", "Markdown als Text zeigen (M)");
+        let modes = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        modes.append(&formatted);
+        modes.append(&source);
+        modes.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+        let text_tools = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        text_tools.set_valign(gtk::Align::Center);
+        text_tools.set_visible(false);
+        text_tools.append(&modes);
+        for b in [&smaller, &text_percent, &larger, &wrap] {
+            text_tools.append(b);
+        }
+        for b in [&formatted, &source, &smaller, &text_percent, &larger, &wrap] {
+            b.add_css_class("flat");
+        }
+        let both = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        both.append(&tools);
+        both.append(&text_tools);
         let hints = gtk::Box::new(gtk::Orientation::Horizontal, 14);
         for (key, text) in [("← →", "blättern"), ("Enter", "öffnen"), ("Leertaste", "schließen")] {
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -223,7 +266,7 @@ impl QuickLook {
         let foot = gtk::CenterBox::new();
         foot.add_css_class("dm-quick-foot");
         foot.set_start_widget(Some(&left));
-        foot.set_center_widget(Some(&tools));
+        foot.set_center_widget(Some(&both));
         foot.set_end_widget(Some(&hints));
 
         // ─── Karte ───
@@ -253,6 +296,7 @@ impl QuickLook {
             open: open.clone(),
             stage,
             canvas: canvas.clone(),
+            text: text.clone(),
             spinner,
             art,
             art_picture,
@@ -265,6 +309,12 @@ impl QuickLook {
             percent,
             fit: fit.clone(),
             full_size: full_size.clone(),
+            text_tools,
+            text_percent: text_percent.clone(),
+            wrap: wrap.clone(),
+            modes,
+            formatted: formatted.clone(),
+            source: source.clone(),
             toasts,
             facts: RefCell::default(),
             current: RefCell::new(None),
@@ -290,6 +340,14 @@ impl QuickLook {
         click(&full_size, |s| s.canvas.zoom_to(1.0, None));
         click(&turn_left, |s| s.canvas.turn(-1));
         click(&turn_right, |s| s.canvas.turn(1));
+        click(&smaller, |s| s.text.zoom_by(-1));
+        click(&larger, |s| s.text.zoom_by(1));
+        click(&text_percent, |s| s.text.zoom_reset());
+        click(&wrap, |s| s.text.toggle_wrap());
+        click(&formatted, |s| s.text.set_formatted(true));
+        click(&source, |s| s.text.set_formatted(false));
+        let w = Rc::downgrade(&this);
+        text.connect_changed(move || with(&w, |s| s.text_changed()));
 
         let w = Rc::downgrade(&this);
         open_with.set_create_popup_func(move |mb| {
@@ -387,8 +445,18 @@ impl QuickLook {
             if self.stage.visible_child_name().as_deref() != Some("picture") {
                 self.canvas.clear();
             }
+            self.leave_text();
             self.stage.set_visible_child_name("picture");
             self.load_picture(file.clone(), entry.clone(), generation, cancel.clone());
+        } else if maybe_text(&entry) {
+            // Auch hier bleibt der vorige Text stehen; sonst ist die Bühne leer, bis feststeht, ob es Text ist
+            if self.stage.visible_child_name().as_deref() != Some("text") {
+                self.text.root.set_visible(false);
+            }
+            self.canvas.clear();
+            self.tools.set_visible(false);
+            self.stage.set_visible_child_name("text");
+            self.load_text(file.clone(), entry.clone(), generation, cancel.clone());
         } else {
             self.show_about();
             if !entry.is_dir() {
@@ -402,6 +470,7 @@ impl QuickLook {
         self.stop();
         self.current.replace(None);
         self.canvas.clear();
+        self.leave_text();
         self.art_picture.set_paintable(None::<&gdk::Paintable>);
         if self.fullscreen.replace(false)
             && let Some(w) = self.window()
@@ -439,6 +508,7 @@ impl QuickLook {
         let dark = adw::StyleManager::default().is_dark();
         set_class(&self.scrim, "dark", dark);
         set_class(&self.card, "dark", dark);
+        self.text.set_colors();
         if let Some((_, e)) = self.current.borrow().as_ref() {
             let c = Category::of(e);
             self.head_icon.set_paintable(icons::file_sized(c, dark, 48).as_ref());
@@ -449,6 +519,7 @@ impl QuickLook {
     /// Symbol und Eigenschaften statt eines Bildes.
     fn show_about(&self) {
         self.canvas.clear();
+        self.leave_text();
         self.tools.set_visible(false);
         self.stage.set_visible_child_name("about");
     }
@@ -536,6 +607,81 @@ impl QuickLook {
         });
     }
 
+    fn leave_text(&self) {
+        // Fokus nicht im Text lassen, der gleich verschwindet
+        if self.in_text() {
+            self.root.grab_focus();
+        }
+        self.text.clear();
+        self.text_tools.set_visible(false);
+    }
+
+    fn in_text(&self) -> bool {
+        let focus = self.window().and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
+        focus.is_some_and(|f| f.is_ancestor(&self.text.root))
+    }
+
+    /// Anfang der Datei lesen; ist es doch kein Text, Symbol und Eigenschaften.
+    fn load_text(self: &Rc<Self>, file: gio::File, entry: Entry, generation: u64, cancel: gio::Cancellable) {
+        let loaded = Rc::new(Cell::new(false));
+        let (w, l) = (Rc::downgrade(self), loaded.clone());
+        glib::timeout_add_local_once(SPINNER_DELAY, move || {
+            with(&w, |s| {
+                if s.is_current(generation) && !l.get() {
+                    s.text.root.set_visible(false);
+                    s.spinner.start();
+                }
+            });
+        });
+        let w = Rc::downgrade(self);
+        glib::timeout_add_local_once(READ_DELAY, move || {
+            glib::spawn_future_local(async move {
+                if !w.upgrade().is_some_and(|s| s.is_current(generation)) {
+                    return;
+                }
+                let start = Instant::now();
+                let read = gio::spawn_blocking(move || textpage::read(&file, &cancel).ok_or(file)).await;
+                let Some(s) = w.upgrade().filter(|s| s.is_current(generation)) else { return };
+                loaded.set(true);
+                s.spinner.stop();
+                match read {
+                    Ok(Ok(read)) => {
+                        let (lines, cut) = (read.start.lines, read.start.cut);
+                        let ms = start.elapsed().as_millis();
+                        s.text.show(&entry.name.to_string_lossy(), entry.size, read);
+                        if std::env::var_os("DM_ZEIT").is_some() {
+                            eprintln!("Schnellansicht {}: {lines} Zeilen, gelesen {ms} ms, gesamt {} ms", entry.display, start.elapsed().as_millis());
+                        }
+                        let count = match lines {
+                            1 => "1 Zeile".to_string(),
+                            n => format!("{}{} Zeilen", if cut { "über " } else { "" }, preview::grouped(n as u64)),
+                        };
+                        s.sub.set_text(&format!("{} · {} · {count}", format::kind(&entry), glib::format_size(entry.size)));
+                        s.text.root.set_visible(true);
+                        s.text_tools.set_visible(true);
+                    }
+                    Ok(Err(file)) => {
+                        s.show_about();
+                        s.load_thumb(&file, &entry, generation);
+                    }
+                    Err(_) => s.show_about(),
+                }
+            });
+        });
+    }
+
+    /// Schriftgröße, Umbruch oder Darstellung geändert: Knöpfe im Fuß.
+    fn text_changed(&self) {
+        let t = &self.text;
+        self.text_percent.set_label(&format!("{} %", t.percent()));
+        self.modes.set_visible(t.has_markdown());
+        set_class(&self.formatted, "on", t.formatted());
+        set_class(&self.source, "on", !t.formatted());
+        set_class(&self.wrap, "on", t.wraps());
+        // Formatierter Text bricht immer um
+        self.wrap.set_visible(!t.formatted());
+    }
+
     /// Bühne in Gerätepixeln (so groß wird das Bild zuerst gelesen).
     fn device_size(&self) -> (i32, i32) {
         let scale = self.canvas.device_scale();
@@ -611,8 +757,23 @@ impl QuickLook {
             return false;
         }
         // Mit Tab auf einen Knopf gegangen: Enter und Leertaste lösen ihn aus
-        let on_button = focus.is_some_and(|f| f != *self.root.upcast_ref::<gtk::Widget>());
+        let on_button = focus.is_some_and(|f| f != *self.root.upcast_ref::<gtk::Widget>()) && !self.in_text();
         let picture = self.canvas.view().is_some();
+        let text = self.text.has_text();
+        if mods.contains(M::CONTROL_MASK) && text {
+            match key {
+                K::c | K::C if self.text.copy() => return true,
+                K::a | K::A => {
+                    self.text.select_all();
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        // Im Text blättern die Pfeile nach oben und unten im Text statt durch die Dateien
+        if text && self.text.scroll_key(key) {
+            return true;
+        }
         match key {
             K::Escape => self.emit(Event::Close),
             K::space | K::KP_Space if !on_button => self.emit(Event::Close),
@@ -624,12 +785,25 @@ impl QuickLook {
             K::minus | K::KP_Subtract if picture => self.canvas.zoom_by(1.0 / ZOOM_STEP, None),
             K::_0 | K::KP_0 if picture => self.canvas.set_fit(),
             K::_1 | K::KP_1 if picture => self.canvas.zoom_to(1.0, None),
+            K::plus | K::KP_Add | K::equal if text => self.text.zoom_by(1),
+            K::minus | K::KP_Subtract if text => self.text.zoom_by(-1),
+            K::_0 | K::KP_0 if text => self.text.zoom_reset(),
+            K::w if text && !self.text.formatted() => self.text.toggle_wrap(),
+            K::m if text => self.text.set_formatted(!self.text.formatted()),
             K::r if picture && mods.is_empty() => self.canvas.turn(1),
             K::R if picture => self.canvas.turn(if mods.contains(M::SHIFT_MASK) { -1 } else { 1 }),
             _ => return false,
         }
         true
     }
+}
+
+/// Nach dem Namen womöglich Text (entschieden wird beim Lesen).
+fn maybe_text(e: &Entry) -> bool {
+    !e.is_dir()
+        && e.size > 0
+        && Source::of_name(&e.name.to_string_lossy()) == Some(Source::Text)
+        && !["image/", "video/", "audio/", "font/"].iter().any(|p| e.content_type.starts_with(p))
 }
 
 /// „18 Dateien, 5 Ordner“

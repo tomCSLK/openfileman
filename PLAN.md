@@ -733,8 +733,26 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
    - **Testpaket 0.2.0-1** (2026-12-12, auf Wunsch des Nutzers): alles bis einschließlich 5.2 und die Befehlsleiste
      mit Strichsymbolen; `cargo deb -p dm-app`, kein Release und kein Tag. Ersetzt 0.1.0-1 und das frühere
      `dateimanager`. **0.2.1-1** (am selben Tag): dazu die Kopfleiste mit Strichsymbolen.
+     **0.2.2-1** (am selben Tag): dazu 5.3 (Text, Code, Markdown).
    - 5.3 **Text, Code, Markdown:** Code farbig mit Zeilennummern (GtkSourceView; zum Bauen `libgtksourceview-5-dev`),
      Markdown formatiert, sehr große Dateien nur der Anfang mit Hinweis.
+     **Umgesetzt 2026-12-12, Test durch den Nutzer offen.** `dm-core/plain.rs` (Anfang lesen, Kodierung, Grenzen),
+     `dm-core/markdown.rs` (zerlegen mit `pulldown-cmark`, MIT), `dm-app/textpage.rs` (Blatt in der Schnellansicht).
+     - Ein Blatt an der Stelle des Bildes: Code farbig mit Zeilennummern in hellem bzw. dunklem Farbschema, einfacher
+       Text ohne Nummern und umbrochen, Markdown als Spalte mit Überschriften, Listen, Kästchen, Tabellen, Zitaten,
+       Codeblöcken und Verweisen. Ob eine Datei Text ist, entscheidet der Inhalt; Binärdateien zeigen wie bisher
+       Symbol und Eigenschaften. UTF-8, UTF-16 mit Kennung, sonst Windows-1252.
+     - Tasten: ↑ ↓, Bild auf/ab, Pos1/Ende blättern im Text (nur ← → wechseln die Datei), + − 0 oder Strg+Mausrad
+       Schriftgröße, W Umbruch, M formatiert/Quelltext, Strg+A/Strg+C markieren und kopieren. Knöpfe dafür im Fuß.
+     - Grenzen: 2 MB (Markdown 512 KB), 50 000 Zeilen, 4 000 Zeichen je Zeile, formatiert höchstens 4 000 Absätze und
+       60 Tabellen; ein Streifen unter dem Text sagt, was fehlt.
+     - Es wird nichts nachgeladen: Bilder im Markdown erscheinen nur mit ihrem Text, HTML nur mit seinem Text. Ein Klick
+       auf einen Verweis öffnet nur `http(s)` im Browser. Tabellentext lässt sich nur im Quelltext markieren.
+     - Kein eigenes Entwurfsbild; Rahmen, Fuß und Knöpfe wie im Entwurf „Schnellansicht“, das Blatt ist ergänzt.
+     Behoben unterwegs: GtkSourceView stürzt ohne Textpuffer ab (Wechsel von Text zu einer anderen Datei).
+     Geprüft: Schnappschüsse hell/dunkel, Blättern durch alle Arten, echte Tasten, Markieren, Mausrad und
+     Strg+Mausrad über Broadway; 48-MB-Protokoll in 50 ms, großes Markdown in rund 200 ms. Nicht geprüft:
+     Netzlaufwerke, Klick auf Verweise, Kopieren unter Wayland.
    - 5.4 **PDF und Archive:** PDF zum Blättern durch alle Seiten, Archive als Inhaltsliste ohne Entpacken.
    - 5.5 **Office, Video, Musik:** Word, Excel, PowerPoint als reiner Text (`extract.rs`), Video und Musik mit
      Abspielknopf.

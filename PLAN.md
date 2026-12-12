@@ -736,6 +736,8 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      **0.2.2-1** (am selben Tag): dazu 5.3 (Text, Code, Markdown).
      **0.2.3-1** (am selben Tag): dazu 5.4 und 5.5 (PDF, Archive, Office, Video, Musik).
      **0.2.4-1** (am selben Tag): dazu 6.1 bis 6.4 („Im Ordner anzeigen“, Entpacken, Einstellungen, Standard-Dateimanager).
+     **0.3.0-1** (am selben Tag): dazu 6.5 (Programmsymbol, Beschreibung für die Softwareverwaltung, Wechsel auf die neue
+     Fassung im laufenden Hintergrundbetrieb).
    - 5.3 **Text, Code, Markdown:** Code farbig mit Zeilennummern (GtkSourceView; zum Bauen `libgtksourceview-5-dev`),
      Markdown formatiert, sehr große Dateien nur der Anfang mit Hinweis.
      **Umgesetzt 2026-12-12, Test durch den Nutzer offen.** `dm-core/plain.rs` (Anfang lesen, Kodierung, Grenzen),
@@ -844,5 +846,19 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Nicht geprüft: Super+E, USB-Stick und Anmeldung auf dem echten Desktop.
    - 6.5 **Paket:** eigenes Programmsymbol, Beschreibung für die Softwareverwaltung, Installieren, Aktualisieren und
      Entfernen prüfen.
+     **Umgesetzt 2026-12-12.** Vier Symbolentwürfe auf der Leinwand (SVG in `docs/entwurf/symbol/`), der Nutzer hat
+     **B „Ordner mit Lupe“** gewählt. Eingebaut als `packaging/linux/icons/hicolor/` (farbig und einfarbig), im
+     Menüeintrag, im Autostart (vorhandene Einträge bekommen das neue Symbol beim nächsten Start) und im Dialog „Info“.
+     Beschreibung für die Softwareverwaltung: `packaging/linux/…metainfo.xml` (AppStream, englisch und deutsch); bei
+     neuer Version oben einen Eintrag unter `releases` anlegen, ein Test achtet darauf.
+     Geprüft im Ubuntu-24.04-Container (Basis von Zorin 18): Installieren, Aktualisieren, erneut Einspielen, Entfernen.
+     Gefunden und behoben: im Hintergrundbetrieb lief nach einer Aktualisierung bis zur Abmeldung die alte Fassung
+     weiter. Der Dienst beobachtet (ab 0.3.0) jetzt seine Programmdatei und startet sich neu, sobald kein Fenster offen ist und
+     nichts übertragen wird (frühestens nach 10 s); nach dem Entfernen endet er. Danach ist „Dateien“ wieder Standard,
+     der Autostart-Eintrag bleibt liegen, wirkt aber nicht (TryExec), ebenso Einstellungen und Zwischenspeicher im
+     persönlichen Ordner. Testpaket 0.3.0. Beim Umstieg von 0.2.4 oder älter einmal abmelden.
+     Offen bis zum ersten Release: Bildschirmfotos in der Beschreibung (brauchen eine öffentliche Adresse; auch die
+     angegebene Projektseite ist erst dann erreichbar), Debian-Changelog, Handbuchseite. Nicht geprüft: Anzeige in
+     Zorins „Software“.
 
 Danach: Feinschliff, Arbeitsbereiche und die Einbindung in die eigene Distro.

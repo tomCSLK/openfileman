@@ -1,6 +1,6 @@
 [package]
 name = "dm-app"
-description = "openfileman: GTK4-Oberfläche"
+description = "Dateimanager mit Sofortsuche und geteilter Ansicht"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -25,7 +25,7 @@ tempfile.workspace = true
 [package.metadata.deb]
 name = "openfileman"
 maintainer = "tomCSLK <tomCSLK@users.noreply.github.com>"
-copyright = "tomCSLK"
+copyright = "2026, tomCSLK"
 section = "utils"
 priority = "optional"
 # Langbeschreibung hier und nicht als Datei: extended-description-file wertet cargo-deb vom aktuellen Ordner aus
@@ -36,9 +36,10 @@ Dateioperationen mit Warteschlange, Ordnervergleich, SMB, SFTP und
 WebDAV mit schnellem Scheitern, wenn ein Server offline ist, und eine
 Sofortsuche über die ganze Platte (Strg+Umschalt+F), dazu eine
 Schnellansicht mit der Leertaste für Bilder, PDF, Text, Code, Office,
-Archive, Video und Musik.
+Archive, Video und Musik. Archive entpackt es direkt im Programm.
 
-Testfassung: noch nicht als Standard-Dateimanager eingetragen.
+Standard-Dateimanager wird es erst, wenn man es in den Einstellungen
+auswählt.
 """
 # $auto: libc, GTK 4, libadwaita und die übrigen gelinkten Bibliotheken. Netzorte (SMB, SFTP, WebDAV) gehen über
 # gvfs, die Netzlaufwerke in der Suche über gvfs-fuse; auf Zorin ist beides dabei.
@@ -53,6 +54,9 @@ replaces = "dateimanager"
 assets = [
     ["target/release/openfileman", "usr/bin/", "755"],
     ["../../packaging/linux/io.github.tomcslk.openfileman.desktop", "usr/share/applications/", "644"],
+    ["../../packaging/linux/io.github.tomcslk.openfileman.metainfo.xml", "usr/share/metainfo/", "644"],
+    ["../../packaging/linux/icons/hicolor/scalable/apps/io.github.tomcslk.openfileman.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["../../packaging/linux/icons/hicolor/symbolic/apps/io.github.tomcslk.openfileman-symbolic.svg", "usr/share/icons/hicolor/symbolic/apps/", "644"],
     ["../../README.md", "usr/share/doc/openfileman/", "644"],
     ["../../LICENSE-MIT", "usr/share/doc/openfileman/", "644"],
     ["../../LICENSE-APACHE", "usr/share/doc/openfileman/", "644"],

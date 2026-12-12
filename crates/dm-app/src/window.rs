@@ -1556,6 +1556,7 @@ fn add_actions(win: &Rc<Win>) {
     add("about", |w| {
         adw::AboutDialog::builder()
             .application_name("openfileman")
+            .application_icon(crate::APP_ID)
             .comments("Dateimanager für Zorin OS, GTK4 und libadwaita.")
             .version(env!("CARGO_PKG_VERSION"))
             .license_type(gtk::License::Custom)

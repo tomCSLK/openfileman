@@ -9,7 +9,7 @@
 //! Dort steht auch der Standard-Dateimanager (6.4): die Standardanwendung für Ordner (`inode/directory`) in
 //! `~/.config/mimeapps.list`. Danach richten sich Super+E, USB-Sticks, Papierkorb und andere Programme.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 
 use adw::prelude::*;
@@ -29,10 +29,17 @@ const SERVICE_ARG: &str = "--gapplication-service";
 const MAX_FOLDERS: usize = 10;
 /// Nach der Anmeldung erst einmal Ruhe, dann den Suchindex laden
 const INDEX_DELAY: u32 = 30;
+/// So lange nach einem Wechsel der Programmdatei warten: die Paketverwaltung ist dann meist noch nicht fertig
+const UPDATE_DELAY: u32 = 10;
+/// Symbol in Autostart-Einträgen bis 0.2.4
+const OLD_ICON: &str = "Icon=system-file-manager\n";
 
 thread_local! {
     static ANNOUNCED: RefCell<Option<Announced>> = const { RefCell::new(None) };
     static HOLD: RefCell<Option<gio::ApplicationHoldGuard>> = const { RefCell::new(None) };
+    /// Beobachtet die eigene Programmdatei
+    static WATCH: RefCell<Option<gio::FileMonitor>> = const { RefCell::new(None) };
+    static PENDING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Angemeldeter Dienst, zum Abmelden
@@ -149,11 +156,54 @@ pub fn start(app: &adw::Application) {
         announce(app);
         HOLD.with(|h| h.replace(Some(app.hold())));
     }
+    watch_program(app);
     if is_service_start() {
         glib::timeout_add_seconds_local_once(INDEX_DELAY, || crate::search::start(true));
     } else {
         crate::search::start(true);
     }
+}
+
+// ─── Aktualisieren und Entfernen im laufenden Betrieb ───
+
+/// Im Hintergrund liefe sonst nach einer Aktualisierung bis zur Abmeldung die alte Fassung weiter, auch in neuen
+/// Fenstern.
+fn watch_program(app: &adw::Application) {
+    let Some(exe) = exe() else { return };
+    let Ok(monitor) = gio::File::for_path(exe).monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE) else { return };
+    let app = app.clone();
+    monitor.connect_changed(move |_, _, _, _| {
+        if !PENDING.with(|p| p.replace(true)) {
+            let app = app.clone();
+            glib::timeout_add_seconds_local(UPDATE_DELAY, move || after_change(&app));
+        }
+    });
+    WATCH.with(|w| w.replace(Some(monitor)));
+}
+
+/// Sobald kein Fenster offen ist und nichts übertragen wird: neue Fassung starten, nach dem Entfernen enden.
+fn after_change(app: &adw::Application) -> glib::ControlFlow {
+    use std::os::unix::{fs::MetadataExt, process::CommandExt};
+    let id = |p: &str| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+    let Some(exe) = exe() else { return glib::ControlFlow::Break };
+    let file = id(&exe);
+    if !background() || file == id("/proc/self/exe") {
+        PENDING.with(|p| p.set(false));
+        return glib::ControlFlow::Break;
+    }
+    if !app.windows().is_empty() || crate::fileops::busy() {
+        return glib::ControlFlow::Continue;
+    }
+    crate::settings::flush();
+    if file.is_some() {
+        // Kehrt nur bei einem Fehler zurück; dann läuft die alte Fassung eben weiter
+        let e = std::process::Command::new(&exe).arg(SERVICE_ARG).exec();
+        eprintln!("Neue Fassung ließ sich nicht starten: {e}");
+    } else {
+        withdraw();
+        HOLD.with(|h| h.take());
+    }
+    glib::ControlFlow::Break
 }
 
 fn show_folders(app: &adw::Application, files: Vec<gio::File>, id: &str) {
@@ -205,8 +255,9 @@ fn autostart_file() -> PathBuf {
 fn autostart_text(exe: &str) -> String {
     format!(
         "[Desktop Entry]\nType=Application\nName=openfileman\nComment=Dateimanager im Hintergrund bereithalten\n\
-Exec=\"{exe}\" {SERVICE_ARG}\nTryExec={exe}\nIcon=system-file-manager\nTerminal=false\n\
-X-GNOME-Autostart-enabled=true\n"
+Exec=\"{exe}\" {SERVICE_ARG}\nTryExec={exe}\nIcon={}\nTerminal=false\n\
+X-GNOME-Autostart-enabled=true\n",
+        crate::APP_ID
     )
 }
 
@@ -232,8 +283,15 @@ fn write_autostart(on: bool) -> Result<(), String> {
 }
 
 /// Beim Start: Eintrag und Einstellung abgleichen. Einen vorhandenen Eintrag lässt es in Ruhe, vielleicht hat ihn der
-/// Nutzer in den Startprogrammen abgeschaltet.
+/// Nutzer in den Startprogrammen abgeschaltet. Nur das frühere Symbol tauscht es aus.
 fn sync_autostart(on: bool) {
+    let file = autostart_file();
+    if let Ok(text) = std::fs::read_to_string(&file)
+        && text.contains(SERVICE_ARG)
+        && text.contains(OLD_ICON)
+    {
+        let _ = std::fs::write(&file, text.replace(OLD_ICON, &format!("Icon={}\n", crate::APP_ID)));
+    }
     if on != autostart_file().exists()
         && let Err(e) = write_autostart(on)
     {
@@ -291,4 +349,26 @@ pub fn set_manager(app: &adw::Application, own: bool) -> Result<(), String> {
         previous().ok_or("Kein anderer Dateimanager gefunden")?.set_as_default_for_type(FOLDER).map_err(fail)?;
     }
     set_background(app, own)
+}
+
+#[cfg(test)]
+mod tests {
+    const DESKTOP: &str = include_str!("../../../packaging/linux/io.github.tomcslk.openfileman.desktop");
+    const METAINFO: &str = include_str!("../../../packaging/linux/io.github.tomcslk.openfileman.metainfo.xml");
+
+    #[test]
+    fn packaging_matches_program() {
+        assert!(DESKTOP.contains(&format!("Icon={}\n", crate::APP_ID)));
+        assert!(METAINFO.contains(&format!("<id>{}</id>", crate::APP_ID)));
+        // Der oberste Eintrag nennt die aktuelle Version
+        let newest = METAINFO.split("<release version=\"").nth(1).and_then(|r| r.split('"').next());
+        assert_eq!(newest, Some(env!("CARGO_PKG_VERSION")), "Eintrag unter releases in der metainfo.xml fehlt");
+    }
+
+    #[test]
+    fn autostart_entry() {
+        let text = super::autostart_text("/usr/bin/openfileman");
+        assert!(text.contains("\nTryExec=/usr/bin/openfileman\n"));
+        assert!(text.contains(&format!("\nIcon={}\nTerminal=false\nX-GNOME", crate::APP_ID)));
+    }
 }

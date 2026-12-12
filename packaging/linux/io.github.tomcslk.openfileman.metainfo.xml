@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Beschreibung für die Softwareverwaltung (AppStream). Bei neuer Version oben einen Eintrag unter releases anlegen;
+     ein Test in crates/dm-app/src/service.rs achtet darauf. Prüfen: appstreamcli validate -->
+<component type="desktop-application">
+  <id>io.github.tomcslk.openfileman</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>openfileman</name>
+  <summary>File manager with instant search and split view</summary>
+  <summary xml:lang="de">Dateimanager mit Sofortsuche und geteilter Ansicht</summary>
+  <description>
+    <p>A fast file manager for Linux that is fully usable from the keyboard and does not freeze, even when a server is offline. The user interface is in German.</p>
+    <p xml:lang="de">Ein schneller Dateimanager für Linux, der sich ganz mit der Tastatur bedienen lässt und nicht einfriert, auch wenn ein Server nicht erreichbar ist.</p>
+    <ul>
+      <li>Instant search across the whole disk, by name or by content</li>
+      <li xml:lang="de">Sofortsuche über die ganze Platte, nach Name oder Inhalt</li>
+      <li>Tabs, split view and folder comparison</li>
+      <li xml:lang="de">Tabs, geteilte Ansicht und Ordnervergleich</li>
+      <li>Quick look with the space bar for images, PDF, text, office files, archives, video and music</li>
+      <li xml:lang="de">Schnellansicht mit der Leertaste für Bilder, PDF, Text, Office-Dateien, Archive, Video und Musik</li>
+      <li>Network folders via SMB, SFTP and WebDAV</li>
+      <li xml:lang="de">Netzordner über SMB, SFTP und WebDAV</li>
+      <li>Transfer queue, undo, batch renaming, compressing and extracting</li>
+      <li xml:lang="de">Warteschlange beim Kopieren, Rückgängig, mehrere Dateien umbenennen, Komprimieren und Entpacken</li>
+    </ul>
+  </description>
+  <developer id="io.github.tomcslk">
+    <name>tomCSLK</name>
+  </developer>
+  <url type="homepage">https://github.com/tomCSLK/openfileman</url>
+  <launchable type="desktop-id">io.github.tomcslk.openfileman.desktop</launchable>
+  <icon type="stock">io.github.tomcslk.openfileman</icon>
+  <categories>
+    <category>System</category>
+    <category>FileTools</category>
+    <category>FileManager</category>
+  </categories>
+  <provides>
+    <binary>openfileman</binary>
+    <mediatype>inode/directory</mediatype>
+  </provides>
+  <branding>
+    <color type="primary" scheme_preference="light">#cfe4fd</color>
+    <color type="primary" scheme_preference="dark">#174f9e</color>
+  </branding>
+  <recommends>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </recommends>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.3.0" date="2026-12-12" type="development"/>
+    <release version="0.2.4" date="2026-12-12" type="development"/>
+  </releases>
+</component>

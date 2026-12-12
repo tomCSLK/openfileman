@@ -601,6 +601,7 @@ impl Sidebar {
     /// Gibt die Einträge zurück (für die Prüfhilfe).
     fn context_menu(self: &Rc<Self>, widget: &gtk::Widget, node: &SideNode, x: f64, y: f64) -> Vec<(String, gtk::Button)> {
         use crate::contextmenu::{close_menu, item, open_at, separator};
+        use crate::icons::draw;
         let d = node.data().clone();
         let menu = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let mut items: Vec<(String, gtk::Button)> = Vec::new();
@@ -618,26 +619,26 @@ impl Sidebar {
         let net = d.kind == Kind::Net;
         if let Some(v) = unmounted.clone() {
             let (w2, v2) = (w.clone(), v.clone());
-            add(&menu, &mut items, if net { "network-server-symbolic" } else { "drive-harddisk-symbolic" }, if net { "Verbinden" } else { "Einbinden" }, Box::new(move || {
+            add(&menu, &mut items, if net { draw::SERVER } else { draw::DISK }, if net { "Verbinden" } else { "Einbinden" }, Box::new(move || {
                 if let Some(s) = w2.upgrade() {
                     s.mount_volume(v2.clone(), false);
                 }
             }));
             let w = w.clone();
-            add(&menu, &mut items, "tab-new-symbolic", "In neuem Tab öffnen", Box::new(move || {
+            add(&menu, &mut items, draw::TAB, "In neuem Tab öffnen", Box::new(move || {
                 if let Some(s) = w.upgrade() {
                     s.mount_volume(v.clone(), true);
                 }
             }));
         } else if let Some(f) = d.file.clone() {
             let (w2, f2) = (w.clone(), f.clone());
-            add(&menu, &mut items, "folder-open-symbolic", "Öffnen", Box::new(move || {
+            add(&menu, &mut items, draw::FOLDER, "Öffnen", Box::new(move || {
                 if let Some(s) = w2.upgrade() {
                     s.navigate(f2.clone());
                 }
             }));
             let w2 = w.clone();
-            add(&menu, &mut items, "tab-new-symbolic", "In neuem Tab öffnen", Box::new(move || {
+            add(&menu, &mut items, draw::TAB, "In neuem Tab öffnen", Box::new(move || {
                 if let Some(s) = w2.upgrade() {
                     s.open_tab(f.clone());
                 }
@@ -647,7 +648,7 @@ impl Sidebar {
             menu.append(&separator());
             let label = if net { "Trennen" } else if m.can_eject() { "Auswerfen" } else { "Aushängen" };
             let (w2, label2) = (w.clone(), d.label.clone());
-            add(&menu, &mut items, "media-eject-symbolic", label, Box::new(move || {
+            add(&menu, &mut items, draw::EJECT, label, Box::new(move || {
                 if let Some(s) = w2.upgrade() {
                     s.unmount(m.clone(), label2.clone());
                 }
@@ -658,7 +659,7 @@ impl Sidebar {
         {
             menu.append(&separator());
             let (w2, label) = (w.clone(), d.label.clone());
-            add(&menu, &mut items, "list-add-symbolic", "In der Seitenleiste merken", Box::new(move || {
+            add(&menu, &mut items, draw::PLUS, "In der Seitenleiste merken", Box::new(move || {
                 if let Some(s) = w2.upgrade() {
                     s.keep_found(&f, &label);
                 }
@@ -669,13 +670,13 @@ impl Sidebar {
                 Some(uri) => {
                     menu.append(&separator());
                     let (w2, u, l) = (w.clone(), uri.clone(), d.label.clone());
-                    add(&menu, &mut items, "document-edit-symbolic", "Umbenennen …", Box::new(move || {
+                    add(&menu, &mut items, draw::RENAME, "Umbenennen …", Box::new(move || {
                         if let Some(s) = w2.upgrade() {
                             s.rename_bookmark(&u, &l);
                         }
                     }));
                     let w2 = w.clone();
-                    add(&menu, &mut items, "list-remove-symbolic", "Aus der Seitenleiste entfernen", Box::new(move || {
+                    add(&menu, &mut items, draw::MINUS, "Aus der Seitenleiste entfernen", Box::new(move || {
                         let (w2, u) = (w2.clone(), uri.clone());
                         glib::spawn_future_local(async move {
                             if let Err(e) = crate::connect::change_bookmarks(move |t| dm_core::net::remove_bookmark(t, &u)).await
@@ -690,7 +691,7 @@ impl Sidebar {
                     if let Some(f) = d.file.clone().filter(|f| f.uri_scheme().is_some_and(|x| NET_SCHEMES.contains(&x.as_str()))) {
                         menu.append(&separator());
                         let (w2, label) = (w.clone(), d.label.clone());
-                        add(&menu, &mut items, "list-add-symbolic", "In der Seitenleiste merken", Box::new(move || {
+                        add(&menu, &mut items, draw::PLUS, "In der Seitenleiste merken", Box::new(move || {
                             let (w2, u, l) = (w2.clone(), f.uri().to_string(), label.clone());
                             glib::spawn_future_local(async move {
                                 if let Err(e) = crate::connect::change_bookmarks(move |t| dm_core::net::add_bookmark(t, &u, Some(&l))).await

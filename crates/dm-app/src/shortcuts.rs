@@ -13,6 +13,7 @@ const LEFT: &[Group] = &[
         "Navigation",
         &[
             ("Enter", "Öffnen"),
+            ("Leertaste", "Schnellansicht ein/aus"),
             ("Alt+← / Alt+→", "Zurück / Vor"),
             ("Alt+↑ / Rücktaste", "Übergeordneter Ordner"),
             ("Alt+Pos1", "Persönlicher Ordner"),

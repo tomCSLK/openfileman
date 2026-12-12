@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Dateimanager – Schnellansicht</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 100%; height: 900px; overflow: hidden; font-family: Inter, system-ui, sans-serif; font-size: 13px; color: {{c.fg}}; background: {{c.win}}">
+<div aria-hidden="true" style="position: absolute; inset: 0">
+<dc-import name="Main" dark="{{dark}}" hint-size="100%,900px"></dc-import>
+</div>
+<div aria-hidden="true" style="position: absolute; inset: 0; background: {{c.scrim}}"></div>
+
+<section role="dialog" aria-label="Schnellansicht" style="position: absolute; top: 40px; right: 40px; bottom: 40px; left: 40px; display: flex; flex-direction: column; border-radius: 14px; overflow: hidden; background: {{c.view}}; box-shadow: 0 0 0 1px {{c.border}}, 0 18px 50px rgba(0,0,0,0.35)">
+
+<header style="display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 12px 0 18px; box-sizing: border-box; background: {{c.head}}; border-bottom: 1px solid {{c.border}}">
+<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="{{item.shape}}" fill="{{item.tint}}" stroke="{{item.color}}" stroke-width="1.5" stroke-linejoin="round"></path><path d="{{item.glyph}}" fill="none" stroke="{{item.color}}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+<div style="flex: 1; min-width: 0">
+<div style="font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{item.name}}</div>
+<div style="font-size: 12px; color: {{c.dim}}; margin-top: 1px">{{item.sub}}</div>
+</div>
+<button style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 16px; border: 0; border-radius: 6px; background: {{c.button}}; color: #ffffff; font: inherit; font-weight: 600">Öffnen</button>
+<button style="display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 0; border-radius: 6px; background: {{c.btn}}; color: {{c.fg}}; font: inherit">Öffnen mit
+<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
+<button aria-label="Vollbild (F11)" title="Vollbild (F11)" style="width: 34px; height: 34px; border: 0; border-radius: 6px; background: transparent; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg></button>
+<button aria-label="Schließen (Leertaste)" title="Schließen (Leertaste)" style="width: 28px; height: 28px; border: 0; border-radius: 14px; background: {{c.btn}}; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</header>
+
+<div style="flex: 1; min-height: 0; display: flex; align-items: center; gap: 18px; padding: 0 18px; background: {{c.stage}}">
+<button aria-label="Vorherige Datei (Pfeil links)" title="Vorherige Datei (Pfeil links)" style="flex: none; width: 44px; height: 44px; border: 0; border-radius: 22px; background: {{c.btn}}; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg></button>
+
+<div style="flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center">
+<sc-if value="{{isPicture}}" hint-placeholder-val="{{ true }}">
+<svg role="img" aria-label="Plakat Sommerfest.png" viewBox="0 0 1240 1754" style="height: 668px; width: auto; display: block; box-shadow: 0 2px 14px rgba(0,0,0,0.25)">
+<rect width="1240" height="1754" fill="#1f3b73"></rect>
+<circle cx="880" cy="640" r="150" fill="#f5c542"></circle>
+<path d="M0 1120 L280 780 L510 1010 L790 720 L1240 1130 L1240 1754 L0 1754 Z" fill="#3d6bc4"></path>
+<path d="M0 1330 L370 1090 L690 1300 L1010 1060 L1240 1220 L1240 1754 L0 1754 Z" fill="#7c4dbd"></path>
+<text x="110" y="270" fill="#ffffff" font-family="Inter, sans-serif" font-size="140" font-weight="700">SOMMER-</text>
+<text x="110" y="420" fill="#ffffff" font-family="Inter, sans-serif" font-size="140" font-weight="700">FEST</text>
+<text x="114" y="530" fill="#ffffff" font-family="Inter, sans-serif" font-size="62">Samstag, 18 Uhr</text>
+</svg>
+</sc-if>
+<sc-if value="{{isFolder}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; gap: 56px">
+<svg width="220" height="220" viewBox="0 0 24 24" aria-hidden="true"><path d="{{item.shape}}" fill="{{item.tint}}"></path></svg>
+<div style="width: 400px">
+<div style="font-size: 24px; font-weight: 600">{{item.name}}</div>
+<div style="font-size: 14px; color: {{c.dim}}; margin: 4px 0 22px">{{item.sub}}</div>
+<div style="display: flex; flex-direction: column; gap: 10px; font-size: 14px">
+<sc-for list="{{facts}}" as="f" hint-placeholder-count="4">
+<div style="display: flex; gap: 12px"><span style="flex: none; width: 110px; color: {{f.dim}}">{{f.k}}</span><span style="min-width: 0; overflow-wrap: anywhere">{{f.v}}</span></div>
+</sc-for>
+</div>
+</div>
+</div>
+</sc-if>
+</div>
+
+<button aria-label="Nächste Datei (Pfeil rechts)" title="Nächste Datei (Pfeil rechts)" style="flex: none; width: 44px; height: 44px; border: 0; border-radius: 22px; background: {{c.btn}}; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+</div>
+
+<footer style="display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 16px; height: 50px; padding: 0 18px; box-sizing: border-box; background: {{c.head}}; border-top: 1px solid {{c.border}}; font-size: 12px; color: {{c.dim}}">
+<span><strong style="color: {{c.fg}}">{{item.pos}}</strong> in „Verein“</span>
+<div style="display: flex; align-items: center; gap: 4px; min-height: 32px">
+<sc-if value="{{isPicture}}" hint-placeholder-val="{{ true }}">
+<div role="group" aria-label="Zoom und Drehen" style="display: flex; align-items: center; gap: 4px">
+<button aria-label="Verkleinern (−)" title="Verkleinern (−)" style="width: 34px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path></svg></button>
+<span style="min-width: 44px; text-align: center; font-size: 13px; color: {{c.fg}}; font-variant-numeric: tabular-nums">38 %</span>
+<button aria-label="Vergrößern (+)" title="Vergrößern (+)" style="width: 34px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button>
+<button aria-pressed="true" title="Ins Fenster einpassen (0)" style="height: 30px; padding: 0 12px; margin-left: 6px; border: 0; border-radius: 6px; background: {{c.sel}}; color: {{c.accentFg}}; font: inherit; font-size: 13px; font-weight: 600">Einpassen</button>
+<button aria-pressed="false" title="Originalgröße (1)" style="height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: {{c.fg}}; font: inherit; font-size: 13px">100 %</button>
+<span aria-hidden="true" style="width: 1px; height: 20px; margin: 0 6px; background: {{c.border}}"></span>
+<button aria-label="Nach links drehen (Umschalt+R)" title="Nach links drehen (Umschalt+R)" style="width: 34px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.3 5.7M4 4v7h7"></path></svg></button>
+<button aria-label="Nach rechts drehen (R)" title="Nach rechts drehen (R)" style="width: 34px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"></path></svg></button>
+</div>
+</sc-if>
+</div>
+<div style="display: flex; justify-content: flex-end; gap: 14px; white-space: nowrap">
+<sc-for list="{{keys}}" as="k" hint-placeholder-count="3">
+<span style="display: flex; align-items: center; gap: 6px"><kbd style="font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid {{k.border}}; background: {{k.bg}}; color: {{k.fg}}">{{k.key}}</kbd>{{k.text}}</span>
+</sc-for>
+</div>
+</footer>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"ansicht":{"editor":"enum","default":"bild","options":["bild","ordner"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dark = !!this.props.dark;
+    const folder = this.props.ansicht === 'ordner';
+    // Farben wie im Hauptfenster (Main.dc.html)
+    const c = dark
+      ? { win: '#242428', head: '#2c2c30', view: '#1e1e21', stage: '#18181b', fg: '#f2f2f4', dim: '#a9a9ae', border: '#3d3d43', btn: '#3a3a40', sel: '#24384f', accentFg: '#86b5ef', button: '#2a6fc9', scrim: 'rgba(0,0,0,0.55)', key: '#3a3a40' }
+      : { win: '#fafafb', head: '#f3f3f5', view: '#ffffff', stage: '#ebebed', fg: '#1f1f23', dim: '#5c5c62', border: '#dadade', btn: '#dfdfe3', sel: '#dfecfb', accentFg: '#174f9e', button: '#2a6fc9', scrim: 'rgba(0,0,0,0.4)', key: '#ffffff' };
+    const sheet = 'M6 2.5h8l4.5 4.5v14.5H6z';
+    const dir = 'M2.5 6.5A1.5 1.5 0 0 1 4 5h5l2 2h9A1.5 1.5 0 0 1 21.5 8.5v10A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5z';
+    const blue = dark ? '#4f8fdc' : '#5294e2';
+    const item = folder
+      ? { name: 'Website', sub: 'Ordner · 23 Elemente', pos: '5 von 14', shape: dir, glyph: '', color: blue, tint: blue }
+      : { name: 'Plakat Sommerfest.png', sub: 'PNG-Bild · 2,4 MB · 1240 × 1754 Pixel', pos: '11 von 14', shape: sheet, glyph: 'M8.5 18l2.5-3 2 2 2.5-3', color: dark ? '#b171c1' : '#9141ac', tint: dark ? '#3b2742' : '#f2e8f5' };
+    const facts = [
+      { k: 'Inhalt', v: '18 Dateien, 5 Ordner' },
+      { k: 'Geändert', v: '28.10.2026 09:12' },
+      { k: 'Ort', v: '~/Dokumente/Verein' },
+      { k: 'Rechte', v: 'rwxr-xr-x · thomas' },
+    ].map(f => Object.assign({ dim: c.dim }, f));
+    const keys = [['← →', 'blättern'], ['Enter', 'öffnen'], ['Leertaste', 'schließen']]
+      .map(([key, text]) => ({ key, text, border: c.border, bg: c.key, fg: c.fg }));
+    return { dark, c, item, facts, keys, isFolder: folder, isPicture: !folder };
+  }
+}
+</script>
+</body>
+</html>

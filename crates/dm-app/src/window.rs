@@ -17,12 +17,15 @@ use crate::icons;
 use crate::pane::{Pane, ViewMode};
 use crate::pathbar::{PathBar, special_place};
 use crate::preview::{Preview, Selection};
+use crate::quicklook::{Event as QuickEvent, QuickLook, Subject};
 use crate::sidebar::{Sidebar, place_icon};
 use crate::split::{Panel, Tab};
 use crate::tabs::TabBar;
 
 /// Höchstens so viele geschlossene Tabs merken (Strg+Umschalt+T).
 const CLOSED_MAX: usize = 20;
+/// So lange nach dem letzten Zeichen gehört die Leertaste in der Liste noch zum getippten Suchtext.
+const TYPING: std::time::Duration = std::time::Duration::from_millis(1000);
 
 /// Geschlossener Tab: Stelle, je Bereich Ort und Verlauf, welcher Bereich aktiv war.
 struct ClosedTab {
@@ -78,6 +81,12 @@ struct Win {
     search_view: Rc<crate::search::SearchView>,
     /// Während die Suche offen ist, gesperrte Fensteraktionen (wirken sonst unsichtbar auf den Ordner)
     search_locked: RefCell<Vec<String>>,
+    /// Schnellansicht (5.2) über dem ganzen Fensterinhalt
+    quick: Rc<QuickLook>,
+    /// Zuletzt in der Liste getippter Suchtext (die Leertaste gehört dann noch zum Text)
+    typed: Cell<Option<std::time::Instant>>,
+    /// Schnellansicht bei mehreren markierten: die wievielte davon
+    quick_at: Cell<u32>,
 }
 
 /// Neues Fenster; jede Angabe wird ein Tab (ohne Angabe der Persönliche Ordner).
@@ -241,7 +250,12 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     let search_view = crate::search::SearchView::new();
     outer.add_named(&search_view.root, Some("search"));
     outer.set_visible_child_name("browse");
-    window.set_content(Some(&outer));
+    // Darüber die Schnellansicht (5.2)
+    let quick = QuickLook::new();
+    let layers = gtk::Overlay::new();
+    layers.set_child(Some(&outer));
+    layers.add_overlay(&quick.root);
+    window.set_content(Some(&layers));
     // Größe nur merken, solange das Fenster frei ist (maximiert behält die vorige)
     let remember_size = |w: &adw::ApplicationWindow| {
         if !w.is_maximized() && !w.is_fullscreen() {
@@ -296,6 +310,31 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
         outer,
         search_view,
         search_locked: RefCell::new(Vec::new()),
+        quick,
+        typed: Cell::new(None),
+        quick_at: Cell::new(0),
+    });
+    let w = Rc::downgrade(&win);
+    win.quick.connect(move |e| {
+        let Some(w) = w.upgrade() else { return };
+        match e {
+            QuickEvent::Step(by) => w.quick_step(by),
+            QuickEvent::Close => w.close_quick(),
+            QuickEvent::Open => {
+                let target = w.quick_subject().map(|s| (s.file, s.entry.is_dir()));
+                w.close_quick();
+                if let Some((file, dir)) = target {
+                    w.pane().open(file, dir);
+                }
+            }
+        }
+    });
+    // In der Liste getippt (landet im Suchfeld): Zeitpunkt merken, siehe Leertaste
+    let w = Rc::downgrade(&win);
+    search.connect_changed(move |s| {
+        if let Some(w) = w.upgrade() {
+            w.typed.set((!s.text().is_empty()).then(std::time::Instant::now));
+        }
     });
     // Dateibefehle nicht, solange in ein Textfeld geschrieben wird (Entf, F2, Strg+Z gehören dann dem Feld)
     let w = Rc::downgrade(&win);
@@ -407,8 +446,23 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     });
     let w = Rc::downgrade(&win);
     search.connect_search_changed(move |s| {
-        if let Some(w) = w.upgrade() {
-            w.pane().set_filter_text(&s.text());
+        let Some(w) = w.upgrade() else { return };
+        let in_list = |w: &Win| gtk::prelude::GtkWindowExt::focus(&w.window).is_some_and(|f| f.is_ancestor(&w.stack));
+        let typing_in_list = in_list(&w);
+        w.pane().set_filter_text(&s.text());
+        if typing_in_list {
+            // Kein Treffer mehr: GTK gäbe den Fokus an den nächstbesten Bereich, Weitertippen ginge ins Leere.
+            // Dann geht es im Suchfeld weiter (auch die Rücktaste löscht dort).
+            let w = Rc::downgrade(&w);
+            glib::timeout_add_local_once(std::time::Duration::from_millis(30), move || {
+                if let Some(w) = w.upgrade()
+                    && !w.search.text().is_empty()
+                    && w.pane().status().shown == 0
+                {
+                    w.search.grab_focus();
+                    w.search.set_position(-1);
+                }
+            });
         }
     });
     // Enter im Ordner-Suchfeld: mit diesem Text überall suchen
@@ -539,21 +593,7 @@ impl Win {
         let here = loc.path().filter(|p| loc.is_native() || p.starts_with(dm_core::index::gvfs_dir()));
         let ctx = crate::search::Context { here, hidden: pane.show_hidden() };
         if !self.search_open() {
-            // Fensteraktionen sperren, bis auf die, die mit dem Ordner nichts zu tun haben
-            const KEEP: &[&str] = &["search-everywhere", "new-window", "shortcuts", "about"];
-            let mut locked = Vec::new();
-            for name in self.window.list_actions() {
-                if KEEP.contains(&name.as_str()) {
-                    continue;
-                }
-                if let Some(a) = self.window.lookup_action(&name).and_downcast::<gio::SimpleAction>()
-                    && a.is_enabled()
-                {
-                    a.set_enabled(false);
-                    locked.push(name.to_string());
-                }
-            }
-            self.search_locked.replace(locked);
+            self.lock_actions(&["search-everywhere", "new-window", "shortcuts", "about"]);
             self.outer.set_visible_child_name("search");
         }
         self.search_view.present(ctx, text);
@@ -564,13 +604,119 @@ impl Win {
             return;
         }
         self.outer.set_visible_child_name("browse");
+        self.unlock_actions();
+        self.refresh();
+        self.pane().focus_list();
+    }
+
+    /// Fensteraktionen sperren, bis auf die, die mit dem Ordner nichts zu tun haben (`keep`).
+    fn lock_actions(&self, keep: &[&str]) {
+        let mut locked = Vec::new();
+        for name in self.window.list_actions() {
+            if keep.contains(&name.as_str()) {
+                continue;
+            }
+            if let Some(a) = self.window.lookup_action(&name).and_downcast::<gio::SimpleAction>()
+                && a.is_enabled()
+            {
+                a.set_enabled(false);
+                locked.push(name.to_string());
+            }
+        }
+        self.search_locked.replace(locked);
+    }
+
+    fn unlock_actions(&self) {
         for name in self.search_locked.take() {
             if let Some(a) = self.window.lookup_action(&name).and_downcast::<gio::SimpleAction>() {
                 a.set_enabled(true);
             }
         }
+    }
+
+    // ─── Schnellansicht (5.2) ─────────────────────────────────────────────────
+
+    /// Was die Schnellansicht zeigen soll: der markierte Eintrag, bei mehreren der gerade gewählte davon.
+    fn quick_subject(&self) -> Option<Subject> {
+        let pane = self.pane();
+        let n = pane.selected_count() as u32;
+        let at = if n > 1 { self.quick_at.get().min(n - 1) } else { 0 };
+        let (file, entry, pos) = pane.selected_at(at)?;
+        let position = if n > 1 {
+            (format!("{} von {n}", at + 1), "markierten".to_string())
+        } else {
+            let place = folder_name(&pane.location());
+            (format!("{} von {}", pos + 1, pane.status().shown), format!("in „{place}“"))
+        };
+        Some(Subject { file, entry, position })
+    }
+
+    /// Öffnen (Leertaste in der Liste).
+    fn open_quick(&self) {
+        if self.quick.is_open() || self.search_open() {
+            return;
+        }
+        self.quick_at.set(0);
+        let Some(subject) = self.quick_subject() else { return };
+        self.lock_actions(&["new-window", "about"]);
+        // Tab bleibt in der Schnellansicht
+        self.outer.set_can_focus(false);
+        self.quick.show(subject);
+    }
+
+    fn close_quick(&self) {
+        if !self.quick.is_open() {
+            return;
+        }
+        self.quick.close();
+        self.outer.set_can_focus(true);
+        self.unlock_actions();
         self.refresh();
-        self.pane().focus_list();
+        self.pane().focus_selected();
+    }
+
+    /// Nächste oder vorige Datei: die Markierung wandert mit; sind mehrere markiert, nur durch diese.
+    fn quick_step(&self, by: i32) {
+        let pane = self.pane();
+        let n = pane.selected_count() as u32;
+        if n > 1 {
+            let at = self.quick_at.get().min(n - 1).saturating_add_signed(by).min(n - 1);
+            self.quick_at.set(at);
+        } else {
+            pane.select_neighbour(by);
+        }
+        self.sync_quick();
+    }
+
+    /// Anzeige an Auswahl und Liste angleichen; ist nichts mehr markiert (Datei gelöscht), schließen.
+    fn sync_quick(&self) {
+        match self.quick_subject() {
+            Some(s) => self.quick.show(s),
+            None => self.close_quick(),
+        }
+    }
+
+    /// Leertaste in der Liste; `false`: GTK macht weiter.
+    fn space_in_list(self: &Rc<Self>) -> bool {
+        // Mitten im getippten Suchtext („Protokoll Jahres…“) ist sie ein Leerzeichen
+        if self.typed.get().is_some_and(|t| t.elapsed() < TYPING) {
+            let mut end = -1;
+            self.search.insert_text(" ", &mut end);
+            self.search.set_position(-1);
+            return true;
+        }
+        if self.pane().selected_count() == 0 {
+            // GTK markiert damit den Eintrag mit dem Fokus, den dann zeigen
+            let w = Rc::downgrade(self);
+            glib::idle_add_local_once(move || {
+                if let Some(w) = w.upgrade() {
+                    w.open_quick();
+                }
+            });
+            return false;
+        }
+        self.open_quick();
+        true
     }
 
     /// Der aktive Bereich des aktiven Tabs; auf ihn wirken Kopf-, Befehls- und Seitenleiste.
@@ -642,6 +788,15 @@ impl Win {
         let w = Rc::downgrade(self);
         keys.connect_key_pressed(move |_, key, _, mods| {
             use gtk::gdk::{Key, ModifierType as M};
+            // Leertaste: Schnellansicht (nicht in Textfeldern wie Umbenennen)
+            if matches!(key, Key::space | Key::KP_Space)
+                && (mods & (M::SHIFT_MASK | M::CONTROL_MASK | M::ALT_MASK | M::SUPER_MASK)).is_empty()
+                && let Some(w) = w.upgrade()
+                && !gtk::prelude::GtkWindowExt::focus(&w.window).is_some_and(|f| f.is::<gtk::Text>())
+                && w.space_in_list()
+            {
+                return glib::Propagation::Stop;
+            }
             let tab_key = matches!(key, Key::Tab | Key::ISO_Left_Tab | Key::KP_Tab);
             if tab_key
                 && (mods - M::SHIFT_MASK).is_empty()
@@ -930,7 +1085,10 @@ impl Win {
         } else {
             "Vorschau (Alt+P)"
         }));
-        if want {
+        // Die Schnellansicht liegt darüber: dasselbe Bild nicht zweimal lesen
+        if self.quick.is_open() {
+            self.sync_quick();
+        } else if want {
             let sel = match (s.selected, pane.single_selected()) {
                 (1, Some((file, entry))) => Selection::One { file, entry },
                 (0, _) => Selection::Folder { name, file: loc, count: s.shown },
@@ -955,8 +1113,8 @@ impl Win {
 
     /// Dateibefehle je nach Auswahl, Ort und Fokus ein- oder ausschalten (Knöpfe und Tasten folgen).
     fn update_file_actions(&self) {
-        // Suche offen: alles bleibt gesperrt (beim Schließen wird neu entschieden)
-        if self.search_open() {
+        // Suche oder Schnellansicht offen: alles bleibt gesperrt (beim Schließen wird neu entschieden)
+        if self.search_open() || self.quick.is_open() {
             return;
         }
         let pane = self.pane();
@@ -993,6 +1151,7 @@ impl Win {
         enable("compress", !typing && n > 0 && !virt && pane.location().path().is_some());
         enable("properties", !typing && (n > 0 || !virt));
         enable("context-menu", !typing);
+        enable("quick-look", !typing && n > 0);
     }
 
     /// Der nicht aktive Bereich, wenn geteilt.
@@ -1372,6 +1531,20 @@ fn add_actions(win: &Rc<Win>) {
     add("trash", |w| crate::fileops::trash(&w.ops, &w.pane()));
     add("delete", |w| crate::fileops::delete(&w.ops, &w.pane()));
     add("undo", |w| crate::fileops::undo(&w.ops, w.all_panes()));
+    // Schnellansicht (5.2); die Leertaste selbst fängt die Liste ab, ein Kürzel gälte auch in Textfeldern
+    add("quick-look", |w| {
+        w.open_quick();
+        // Prüfhilfe: Tasten der Reihe nach, z. B. DM_SCHNELLTASTEN="Right,plus,r,R"
+        let Some(keys) = crate::fileops::test_env("DM_SCHNELLTASTEN") else { return };
+        for (i, name) in keys.split(',').map(|k| k.trim().to_string()).enumerate() {
+            let q = w.quick.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(500 + 300 * i as u64), move || {
+                let Some(key) = gtk::gdk::Key::from_name(&name) else { return eprintln!("Taste {name}?") };
+                let shift = if key == gtk::gdk::Key::R { gtk::gdk::ModifierType::SHIFT_MASK } else { gtk::gdk::ModifierType::empty() };
+                q.key(key, shift);
+            });
+        }
+    });
     // Kontextmenü und seine Einträge (2.4)
     add("context-menu", |w| w.pane().context_from_keyboard());
     add("terminal", |w| {

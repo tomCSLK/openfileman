@@ -498,11 +498,13 @@ picture.dm-tab-ghost { opacity: 0.9; }
 
 /* Kontextmenü (2.4), Entwurf „Kontextmenü“: 310 px, Schnellleiste, Zeilen 34 px */
 popover.dm-context > contents { padding: 6px; border-radius: 12px; }
-.dm-quickbar { padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid alpha(currentColor, 0.12); }
+.dm-quickbar { padding-bottom: 6px; border-bottom: 1px solid alpha(currentColor, 0.12); }
 button.dm-quick { padding: 8px 2px; border-radius: 8px; min-height: 0; }
 .dm-quick-label { font-size: 11px; font-weight: normal; }
 button.dm-menu-item { min-height: 34px; padding: 0 10px; border-radius: 6px; font-weight: normal; }
-button.dm-menu-item:disabled { opacity: 0.5; }
+/* Ein Eintrag ist hervorgehoben, der mit dem Fokus (anfangs der erste, dann folgt er Maus und Pfeiltasten) */
+button.dm-menu-item, button.dm-quick { margin: 0; outline: none; box-shadow: none; background: none; }
+button.dm-menu-item:focus, button.dm-quick:focus { background-color: alpha(currentColor, 0.08); }
 .dm-menu-key { font-size: 11px; color: alpha(currentColor, 0.62); }
 .dm-menu-sep { margin: 4px 0; }
 checkbutton.dm-menu-check { min-height: 34px; padding: 0 6px; }
@@ -684,3 +686,51 @@ columnview.dm-results > listview > row {
 .dm-tag.net {
   color: @success_color;
 }
+
+/* Schnellansicht (5.2), Entwurf „Schnellansicht“: Karte mit 40 px Rand über dem abgedunkelten Fenster */
+.dm-quick-scrim { background-color: rgba(0, 0, 0, 0.4); }
+.dm-quick-scrim.dark { background-color: rgba(0, 0, 0, 0.55); }
+.dm-quick-card {
+  margin: 40px;
+  border-radius: 14px;
+  background-color: @view_bg_color;
+  color: @window_fg_color;
+  box-shadow: 0 0 0 1px alpha(black, 0.15), 0 18px 50px alpha(black, 0.35);
+}
+.dm-quick-card.tight { margin: 12px; }
+.dm-quick-card.full { margin: 0; border-radius: 0; box-shadow: none; }
+.dm-quick-head {
+  min-height: 55px;
+  padding: 0 12px 0 18px;
+  background-color: @window_bg_color;
+  border-bottom: 1px solid alpha(currentColor, 0.14);
+}
+.dm-quick-title { font-size: 15px; font-weight: 600; }
+.dm-quick-sub { font-size: 12px; }
+.dm-quick-head button.dm-quick-btn, .dm-quick-btn > button { min-height: 34px; padding: 0 14px; border-radius: 6px; }
+.dm-quick-head button.dm-quick-tool { min-width: 34px; min-height: 34px; padding: 0; border-radius: 6px; }
+.dm-quick-head button.dm-quick-close { min-width: 28px; min-height: 28px; padding: 0; border-radius: 14px; }
+.dm-quick-stage { background-color: alpha(currentColor, 0.07); }
+.dm-quick-card.dark .dm-quick-stage { background-color: alpha(black, 0.25); }
+/* Deckend, damit die Pfeile auch über einem gezoomten Bild zu sehen sind */
+button.dm-quick-nav, button.dm-quick-nav:hover {
+  background-color: @view_bg_color;
+  background-image: image(alpha(currentColor, 0.12));
+}
+button.dm-quick-nav:hover { background-image: image(alpha(currentColor, 0.2)); }
+button.dm-quick-nav { min-width: 44px; min-height: 44px; padding: 0; margin: 0 18px; border-radius: 22px; }
+.dm-quick-big { font-size: 24px; font-weight: 600; }
+.dm-quick-facts { font-size: 14px; }
+.dm-quick-foot {
+  min-height: 49px;
+  padding: 0 18px;
+  font-size: 12px;
+  background-color: @window_bg_color;
+  border-top: 1px solid alpha(currentColor, 0.14);
+}
+.dm-quick-pos { font-weight: 700; }
+.dm-quick-foot button { min-height: 30px; min-width: 34px; padding: 0; border-radius: 6px; font-size: 13px; font-weight: normal; }
+.dm-quick-foot button.dm-quick-text { padding: 0 12px; }
+.dm-quick-foot button.on { background-color: alpha(@accent_bg_color, 0.16); color: @accent_color; font-weight: 600; }
+.dm-quick-percent { font-size: 13px; }
+.dm-quick-foot separator { margin: 6px; }

@@ -19,6 +19,7 @@ mod pane;
 mod pathbar;
 mod preview;
 mod properties;
+mod quicklook;
 mod renamemany;
 mod search;
 mod settings;

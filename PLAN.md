@@ -361,13 +361,16 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Pause, Abbruch und Rückgängig, schreibt in eine Teildatei, Verknüpfungen bleiben Verknüpfungen, Rechte und
      Zeiten kommen mit (Bibliotheken `zip`, `tar`, `flate2`, `lzma-rust2`, alle MIT bzw. Apache-2.0; 3 Tests,
      geprüft mit `unzip -t` und `tar -x`). Einträge hängen an Fensteraktionen und sind grau, wenn sie nicht
-     gehen. Prüfhilfe `DM_MENUSEITE=apps`. Abweichungen und Ergänzungen: „In neuem Tab öffnen“ nur, wenn ein
-     Ordner dabei ist (der Entwurf zeigt es bei einem Bild); Rechtsklick ins Leere zeigt ein Menü für den Ordner
-     (Neuer Ordner, Neue leere Datei, Einfügen, Terminal, Pfad kopieren, Versteckte Dateien, Eigenschaften), das
-     nicht im Entwurf steht; „Eigenschaften“ (Alt+Enter) ist bis 2.5 grau; Symbole aus Adwaita statt der
-     Strichzeichnungen des Entwurfs; ohne Gleitübergang zur Seite „Öffnen mit“ (GTK 4.14 verkleinert ein
+     gehen. Prüfhilfe `DM_MENUSEITE=apps`. Abweichungen und Ergänzungen: Rechtsklick ins Leere zeigt ein Menü
+     für den Ordner (Neuer Ordner, Neue leere Datei, Einfügen, Terminal, Pfad kopieren, Versteckte Dateien,
+     Eigenschaften), das nicht im Entwurf steht; ohne Gleitübergang zur Seite „Öffnen mit“ (GTK 4.14 verkleinert ein
      offenes Popover nicht, daher neu an derselben Stelle). Nicht maschinell geprüft: der Rechtsklick mit der
      Maus und der Start des echten Terminals (geprüft mit einem Probe-Programm, das den Startordner notiert).
+     **An den Entwurf angeglichen 2026-12-12** (Hinweis des Nutzers; gilt auch für das Menü der Seitenleiste):
+     Strichsymbole aus dem Entwurf (`icons.rs`, Modul `draw`) statt der gefüllten des Systemdesigns, erste Zeile
+     sichtbar vorgewählt und die Hervorhebung folgt Maus und Pfeiltasten, „In neuem Tab öffnen“ steht immer da
+     (bei Dateien grau), Abstände. Die Farben (Dunkelblau, Verlauf auf „Öffnen“) kommen weiter vom eingestellten
+     Zorin-Design, im ganzen Programm; die Befehlsleiste nutzt weiter die gefüllten Symbole.
    - 2.5 **Mehrere umbenennen, Eigenschaften und Rechte** (Alt+Enter).
      **Umgesetzt 2026-12-10, Test durch den Nutzer offen** (`renamemany.rs`, `properties.rs`, Kern `rename.rs`,
      `usage.rs`). F2 bei mehreren markierten öffnet „n Elemente umbenennen“ mit drei Regeln: Ersetzen (Suchen,
@@ -707,8 +710,23 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Kacheln jetzt deckend (Entwurf), vorher schien das Foto durch. Paket: hängt jetzt von `bubblewrap` ab.
    - 5.2 **Schnellansicht** (Leertaste): Grundgerüst und Bilder; Pfeiltasten zur nächsten Datei, Enter öffnet,
      Leertaste/Esc schließt, Zoom und Drehen nur in der Ansicht; sonst Symbol und Eigenschaften. Auch auf
-     Netzlaufwerken. Im Suchfeld bleibt die Leertaste ein Leerzeichen. **Vorher ein Entwurfsbild zur Abnahme** (der
-     Entwurf nennt nur „Leertaste: Schnellansicht“).
+     Netzlaufwerken. Im Suchfeld bleibt die Leertaste ein Leerzeichen. Entwurf am 2026-12-12 abgenommen (Leinwand und
+     `docs/entwurf/ui/Schnellansicht*.dc.html`: Bild hell/dunkel, Ordner).
+     **Umgesetzt 2026-12-12, Test durch den Nutzer offen** (`quicklook.rs`; Eigenschaften gemeinsam mit
+     `preview.rs`). Karte über dem Fenster, F11 Vollbild. Pfeile blättern in der Reihenfolge der Liste, die
+     Markierung wandert mit; bei mehreren markierten nur durch diese („2 von 3 markierten“). Bilder: eingepasst nie
+     über 100 %, Zoom 5–800 % (+, −, Mausrad am Zeiger, Touchpad, Doppelklick, 0 einpassen, 1 Originalgröße),
+     Ziehen verschiebt, R/Umschalt+R dreht; Drehung aus der Kamera wird beachtet. Zuerst wird in Fenstergröße
+     gelesen, die volle Auflösung (bis 12 000 px je Seite) erst beim Vergrößern; 6000 × 4000 in rund 0,1–0,17 s.
+     Ergänzungen zum Entwurf: PDF, Videos usw. zeigen bis 5.4/5.5 ihr Vorschaubild statt des Symbols; Klick neben
+     die Karte schließt; Enter schließt die Ansicht und öffnet; bis 1 s nach dem Tippen in der Liste ist die
+     Leertaste ein Leerzeichen im Suchtext. In der Sofortsuche gibt es noch keine Schnellansicht.
+     Dabei behoben: Fand der in der Liste getippte Suchtext nichts mehr, gingen weitere Zeichen verloren (jetzt
+     geht es im Suchfeld weiter); nach Esc im Umbenennen-Feld lag der Fokus manchmal auf „Öffnen“ in der Vorschau
+     (`keep_focus` in `contextmenu.rs`).
+     Geprüft mit Schnappschüssen und mit echten Tasten und Mausrad, Ziehen, Klicks über GTKs Broadway-Anzeige
+     (je Lauf nur ein Klickziel brauchbar, Broadway verteilt weitere Klicks falsch). Nicht geprüft: Touchpad-Zoom,
+     echtes Vollbild, Netzlaufwerke, Maus unter Wayland.
    - 5.3 **Text, Code, Markdown:** Code farbig mit Zeilennummern (GtkSourceView; zum Bauen `libgtksourceview-5-dev`),
      Markdown formatiert, sehr große Dateien nur der Anfang mit Hinweis.
    - 5.4 **PDF und Archive:** PDF zum Blättern durch alle Seiten, Archive als Inhaltsliste ohne Entpacken.

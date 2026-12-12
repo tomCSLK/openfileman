@@ -10,13 +10,14 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 
+use crate::icons::{self, draw};
 use crate::launch::Program;
 use crate::pane::Pane;
 
-/// Eine Zeile: Symbol, Text, Kürzel rechts.
+/// Eine Zeile: Symbol (Pfad aus [`draw`], leer: nur Abstand), Text, Kürzel rechts.
 pub(crate) fn item(icon: &str, label: &str, key: &str) -> gtk::Button {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    b.append(&gtk::Image::from_icon_name(icon));
+    b.append(&icons::widget(icon, 16, 1.8));
     b.append(&gtk::Label::builder().label(label).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build());
     if !key.is_empty() {
         let k = gtk::Label::new(Some(key));
@@ -26,7 +27,20 @@ pub(crate) fn item(icon: &str, label: &str, key: &str) -> gtk::Button {
     let button = gtk::Button::builder().child(&b).build();
     button.add_css_class("flat");
     button.add_css_class("dm-menu-item");
+    follow_pointer(&button);
     button
+}
+
+/// Hervorgehoben ist immer genau ein Eintrag, der mit dem Fokus: anfangs der erste (Entwurf), dann folgt er
+/// Pfeiltasten und Maus.
+fn follow_pointer(b: &gtk::Button) {
+    let motion = gtk::EventControllerMotion::new();
+    motion.connect_motion(|m, _, _| {
+        if let Some(w) = m.widget().filter(|w| !w.has_focus()) {
+            w.grab_focus();
+        }
+    });
+    b.add_controller(motion);
 }
 
 /// Das Menü schließen, in dem `w` steckt.
@@ -52,13 +66,14 @@ pub(crate) fn separator() -> gtk::Separator {
 /// Schnellleiste: Symbol über kleiner Beschriftung.
 fn quick(icon: &str, label: &str, action: &str) -> gtk::Button {
     let b = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    b.append(&gtk::Image::from_icon_name(icon));
+    b.append(&icons::widget(icon, 18, 1.8));
     let l = gtk::Label::new(Some(label));
     l.add_css_class("dm-quick-label");
     b.append(&l);
     let button = gtk::Button::builder().child(&b).action_name(action).tooltip_text(label).build();
     button.add_css_class("flat");
     button.add_css_class("dm-quick");
+    follow_pointer(&button);
     button.connect_clicked(close_menu);
     button
 }
@@ -107,11 +122,11 @@ fn show(
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         bar.set_homogeneous(true);
         bar.add_css_class("dm-quickbar");
-        bar.append(&quick("edit-cut-symbolic", "Ausschneiden", "win.cut"));
-        bar.append(&quick("edit-copy-symbolic", "Kopieren", "win.copy"));
-        bar.append(&quick("document-edit-symbolic", "Umbenennen", "win.rename"));
+        bar.append(&quick(draw::CUT, "Ausschneiden", "win.cut"));
+        bar.append(&quick(draw::COPY, "Kopieren", "win.copy"));
+        bar.append(&quick(draw::RENAME, "Umbenennen", "win.rename"));
         let del = if pane.is_trash() { "win.delete" } else { "win.trash" };
-        bar.append(&quick("user-trash-symbolic", "Löschen", del));
+        bar.append(&quick(draw::TRASH, "Löschen", del));
         main.append(&bar);
 
         let dirs = sel.iter().filter(|(_, e)| e.is_dir()).count();
@@ -126,16 +141,16 @@ fn show(
         };
         // Programm: Enter führt es aus; ein Skript öffnet Enter im Editor, ausführen geht im Terminal
         let open = match program {
-            Some(Program::Binary) => action_item("media-playback-start-symbolic", "Ausführen", "Enter", "win.open"),
-            _ => action_item("document-open-symbolic", &open_label, "Enter", "win.open"),
+            Some(Program::Binary) => action_item(draw::PLAY, "Ausführen", "Enter", "win.open"),
+            _ => action_item(draw::OPEN, &open_label, "Enter", "win.open"),
         };
         main.append(&open);
         first = open.clone();
         if program.is_some() {
-            main.append(&action_item("utilities-terminal-symbolic", "Im Terminal ausführen", "", "win.run-terminal"));
+            main.append(&action_item(draw::TERMINAL, "Im Terminal ausführen", "", "win.run-terminal"));
         }
         if !apps.is_empty() {
-            let more = item("view-app-grid-symbolic", "Öffnen mit …", "›");
+            let more = item(draw::APPS, "Öffnen mit …", "›");
             main.append(&more);
             let files: Vec<gio::File> = sel.iter().map(|(f, _)| f.clone()).collect();
             let page = apps_page(&main, ctx, apps, default, files);
@@ -146,32 +161,31 @@ fn show(
             // noch keine passende Anwendung bekannt: gleich alle zur Wahl
             main.append(&other_app("Öffnen mit …", ctx, sel.iter().map(|(f, _)| f.clone()).collect()));
         }
-        if dirs > 0 {
-            main.append(&action_item("tab-new-symbolic", "In neuem Tab öffnen", "Mittelklick", "win.open-tab"));
-        }
-        main.append(&action_item("utilities-terminal-symbolic", "Im Terminal öffnen", "", "win.terminal"));
+        // Bei Dateien grau (die Aktion gilt nur für Ordner), damit das Menü immer gleich aussieht
+        main.append(&action_item(draw::TAB, "In neuem Tab öffnen", "Mittelklick", "win.open-tab"));
+        main.append(&action_item(draw::TERMINAL, "Im Terminal öffnen", "", "win.terminal"));
         main.append(&separator());
-        main.append(&action_item("insert-link-symbolic", "Pfad kopieren", "Strg+Umschalt+C", "win.copy-path"));
-        main.append(&action_item("view-dual-symbolic", "In anderen Bereich kopieren", "Umschalt+F5", "win.copy-to-other"));
-        main.append(&action_item("package-x-generic-symbolic", "Komprimieren …", "", "win.compress"));
+        main.append(&action_item(draw::LINK, "Pfad kopieren", "Strg+Umschalt+C", "win.copy-path"));
+        main.append(&action_item(draw::OTHER_PANE, "In anderen Bereich kopieren", "Umschalt+F5", "win.copy-to-other"));
+        main.append(&action_item(draw::COMPRESS, "Komprimieren …", "", "win.compress"));
         main.append(&separator());
-        main.append(&action_item("dialog-information-symbolic", "Eigenschaften", "Alt+Enter", "win.properties"));
+        main.append(&action_item(draw::INFO, "Eigenschaften", "Alt+Enter", "win.properties"));
     } else {
         // Ins Leere: Menü für den angezeigten Ordner
-        let new_folder = action_item("folder-new-symbolic", "Neuer Ordner …", "Strg+Umschalt+N", "win.new-folder");
+        let new_folder = action_item(draw::NEW_FOLDER, "Neuer Ordner …", "Strg+Umschalt+N", "win.new-folder");
         main.append(&new_folder);
         first = new_folder.clone();
-        main.append(&action_item("document-new-symbolic", "Neue leere Datei …", "", "win.new-file"));
-        main.append(&action_item("edit-paste-symbolic", "Einfügen", "Strg+V", "win.paste"));
+        main.append(&action_item(draw::NEW_FILE, "Neue leere Datei …", "", "win.new-file"));
+        main.append(&action_item(draw::PASTE, "Einfügen", "Strg+V", "win.paste"));
         main.append(&separator());
-        main.append(&action_item("utilities-terminal-symbolic", "Im Terminal öffnen", "", "win.terminal"));
-        main.append(&action_item("insert-link-symbolic", "Pfad kopieren", "Strg+Umschalt+C", "win.copy-path"));
+        main.append(&action_item(draw::TERMINAL, "Im Terminal öffnen", "", "win.terminal"));
+        main.append(&action_item(draw::LINK, "Pfad kopieren", "Strg+Umschalt+C", "win.copy-path"));
         let hidden = gtk::CheckButton::with_label("Versteckte Dateien zeigen");
         hidden.set_action_name(Some("win.hidden"));
         hidden.add_css_class("dm-menu-check");
         main.append(&hidden);
         main.append(&separator());
-        main.append(&action_item("dialog-information-symbolic", "Eigenschaften", "Alt+Enter", "win.properties"));
+        main.append(&action_item(draw::INFO, "Eigenschaften", "Alt+Enter", "win.properties"));
     }
 
     open_at(&root, &rect, &main);
@@ -181,6 +195,29 @@ fn show(
         && crate::fileops::test_env("DM_MENUSEITE").as_deref() == Some("apps")
     {
         show_page(&main, &page);
+    }
+}
+
+/// Merkt sich den Fokus vor dem Öffnen eines Popovers; der Aufruf danach gibt ihn zurück. GTK gibt ihn beim
+/// Schließen manchmal an irgendeinen Knopf (z. B. „Öffnen“ in der Vorschau), den dann die Leertaste drückt.
+/// Hat inzwischen etwas anderes den Fokus übernommen (Namensfeld, Dialog, Schnellansicht), bleibt es dabei.
+pub(crate) fn keep_focus(parent: &impl IsA<gtk::Widget>) -> impl Fn() + 'static {
+    let window = parent.root().and_downcast::<gtk::Window>();
+    let before = window.as_ref().and_then(gtk::prelude::GtkWindowExt::focus).map(|f| f.downgrade());
+    let window = window.map(|w| w.downgrade());
+    move || {
+        let Some(window) = window.as_ref().and_then(|w| w.upgrade()) else { return };
+        let Some(before) = before.as_ref().and_then(|f| f.upgrade()).filter(|f| f.is_mapped()) else { return };
+        let stray = gtk::prelude::GtkWindowExt::focus(&window).is_none_or(|f| {
+            // Nicht mehr sichtbar: noch das geschlossene Feld, GTK wählt gleich selbst einen Nachfolger
+            !f.is_mapped()
+                || f.is::<gtk::Button>()
+                    && f.ancestor(adw::Dialog::static_type()).is_none()
+                    && f.ancestor(gtk::Popover::static_type()).is_none()
+        });
+        if stray {
+            before.grab_focus();
+        }
     }
 }
 
@@ -194,12 +231,14 @@ pub(crate) fn open_at(parent: &gtk::Widget, rect: &gdk::Rectangle, child: &gtk::
     popover.set_parent(parent);
     popover.set_pointing_to(Some(rect));
     popover.set_child(Some(child));
-    popover.connect_closed(|p| {
+    let refocus = std::rc::Rc::new(keep_focus(parent));
+    popover.connect_closed(move |p| {
         // Erst nach dem Schließen abhängen (die Aktion des Eintrags läuft noch)
-        let p = p.clone();
+        let (p, refocus) = (p.clone(), refocus.clone());
         glib::idle_add_local_once(move || {
             p.set_child(None::<&gtk::Widget>);
             p.unparent();
+            refocus();
         });
     });
     popover.popup();
@@ -236,7 +275,7 @@ fn apps_page(
     let other = files.clone();
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
     page.set_width_request(310);
-    let back = item("go-previous-symbolic", "Öffnen mit", "");
+    let back = item(draw::BACK, "Öffnen mit", "");
     back.add_css_class("dm-menu-back");
     let m = main.clone();
     back.connect_clicked(move |b| show_page(b, &m));
@@ -260,6 +299,7 @@ fn apps_page(
         let button = gtk::Button::builder().child(&b).build();
         button.add_css_class("flat");
         button.add_css_class("dm-menu-item");
+        follow_pointer(&button);
         let (ctx, files) = (ctx.clone(), files.clone());
         button.connect_clicked(move |b| {
             close_menu(b);
@@ -284,7 +324,7 @@ fn apps_page(
 
 /// Öffnet den Dialog „Öffnen mit“ (alle Anwendungen, Standard festlegen).
 fn other_app(label: &str, ctx: &crate::fileops::Ctx, files: Vec<gio::File>) -> gtk::Button {
-    let b = item("view-app-grid-symbolic", label, "");
+    let b = item(draw::APPS, label, "");
     let ctx = ctx.clone();
     b.connect_clicked(move |b| {
         close_menu(b);

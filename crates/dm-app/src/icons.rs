@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use dm_core::Category;
+use gtk::prelude::*;
 use gtk::{gdk, glib};
 
 const FOLDER: &str = "M2.5 6.5A1.5 1.5 0 0 1 4 5h5l2 2h9A1.5 1.5 0 0 1 21.5 8.5v10A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5z";
@@ -15,6 +16,39 @@ const LINES: &str = "M9 12h6M9 15h6M9 18h4";
 pub const FUNNEL: &str = "M4 5h16l-6 8v6l-4-2v-4z";
 /// Winkel zwischen den Teilen der Pfadleiste.
 pub const CHEVRON: &str = "M9 6l6 6-6 6";
+
+/// Strichzeichnungen der Menüs und der Schnellansicht, Formen aus dem Entwurf (Tafel „Kontextmenü“ und
+/// „Schnellansicht“); was dort fehlt (Einbinden, Auswerfen …), im selben Stil.
+pub mod draw {
+    pub const CUT: &str = "M8.5 8.5L20 20M8.5 15.5L20 4M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z";
+    pub const COPY: &str = "M8 8h12v12H8zM4 16V4h12";
+    pub const RENAME: &str = "M4 20h4L19 9l-4-4L4 16zM14 6l4 4";
+    pub const TRASH: &str = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13";
+    pub const OPEN: &str = "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6";
+    pub const APPS: &str = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z";
+    pub const TAB: &str = "M3 6h18v14H3zM3 10h18M8 6V3h8v3";
+    pub const TERMINAL: &str = "M4 5h16v14H4zM8 10l3 2-3 2M13 15h4";
+    pub const LINK: &str = "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1";
+    pub const OTHER_PANE: &str = "M3 4h18v16H3zM12 4v16M6 12h4M8 10l2 2-2 2";
+    pub const COMPRESS: &str = "M3 4h18v4H3zM5 8v12h14V8M10 12h4";
+    pub const INFO: &str = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7h.01";
+    pub const PLAY: &str = "M7 4.5v15l12-7.5z";
+    pub const BACK: &str = "M15 18l-6-6 6-6";
+    pub const FORWARD: &str = super::CHEVRON;
+    pub const NEW_FOLDER: &str = "M3 6h6l2 2h10v11H3zM12 11v5M9.5 13.5h5";
+    pub const NEW_FILE: &str = "M6 3h8l4 4v14H6zM12 11v6M9 14h6";
+    pub const PASTE: &str = "M9 5H5v16h14V5h-4M9 3h6v4H9z";
+    pub const FOLDER: &str = "M3 6h6l2 2h10v11H3z";
+    pub const SERVER: &str = "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01";
+    pub const DISK: &str = "M3 13h18v6H3zM5 13l2-8h10l2 8M17 16h.01";
+    pub const EJECT: &str = "M12 5l7 9H5zM5 19h14";
+    pub const PLUS: &str = "M12 5v14M5 12h14";
+    pub const MINUS: &str = "M5 12h14";
+    pub const CLOSE: &str = "M6 6l12 12M18 6L6 18";
+    pub const FULLSCREEN: &str = "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5";
+    pub const TURN_LEFT: &str = "M4 11a8 8 0 1 1 2.3 5.7M4 4v7h7";
+    pub const TURN_RIGHT: &str = "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7";
+}
 
 fn style(c: Category) -> (&'static str, &'static str) {
     use Category as C;
@@ -96,4 +130,83 @@ pub fn stroke(path: &'static str, color: &str, px: u32) -> Option<gdk::Texture> 
             })
             .clone()
     })
+}
+
+// ─── Strichsymbol als Widget ───────────────────────────────────────────────────────────────────────
+
+mod imp {
+    use std::cell::{Cell, RefCell};
+
+    use gtk::subclass::prelude::*;
+    use gtk::gsk;
+
+    use super::*;
+
+    /// Zeichnet einen Pfad (24 × 24) in der Textfarbe, folgt also Farbschema, Hervorhebung und „ausgegraut“.
+    #[derive(Default)]
+    pub struct LineIcon {
+        pub path: RefCell<Option<gsk::Path>>,
+        pub size: Cell<i32>,
+        pub width: Cell<f32>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for LineIcon {
+        const NAME: &'static str = "DmLineIcon";
+        type Type = super::LineIcon;
+        type ParentType = gtk::Widget;
+    }
+
+    impl ObjectImpl for LineIcon {}
+
+    impl WidgetImpl for LineIcon {
+        fn measure(&self, _: gtk::Orientation, _: i32) -> (i32, i32, i32, i32) {
+            (self.size.get(), self.size.get(), -1, -1)
+        }
+
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            let path = self.path.borrow();
+            let Some(path) = path.as_ref() else { return };
+            let w = self.obj();
+            let size = self.size.get() as f32;
+            let at = |space: i32| ((space as f32 - size) / 2.0).round();
+            snapshot.save();
+            snapshot.translate(&gtk::graphene::Point::new(at(w.width()), at(w.height())));
+            snapshot.scale(size / 24.0, size / 24.0);
+            let stroke = gsk::Stroke::new(self.width.get());
+            stroke.set_line_cap(gsk::LineCap::Round);
+            stroke.set_line_join(gsk::LineJoin::Round);
+            snapshot.append_stroke(path, &stroke, &w.color());
+            snapshot.restore();
+        }
+    }
+}
+
+glib::wrapper! {
+    pub struct LineIcon(ObjectSubclass<imp::LineIcon>) @extends gtk::Widget, @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+/// Strichsymbol in `size` Pixeln mit der Strichstärke `width` (bezogen auf 24 × 24); ein leerer Pfad hält nur
+/// den Platz frei.
+pub fn widget(path: &str, size: i32, width: f32) -> LineIcon {
+    use gtk::subclass::prelude::ObjectSubclassIsExt;
+    let w: LineIcon = glib::Object::builder().property("accessible-role", gtk::AccessibleRole::Presentation).build();
+    w.imp().path.replace(if path.is_empty() { None } else { gtk::gsk::Path::parse(path).ok() });
+    w.imp().size.set(size);
+    w.imp().width.set(width);
+    w
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn paths_are_readable() {
+        use super::draw::*;
+        for p in [
+            CUT, COPY, RENAME, TRASH, OPEN, APPS, TAB, TERMINAL, LINK, OTHER_PANE, COMPRESS, INFO, PLAY, BACK, FORWARD,
+            NEW_FOLDER, NEW_FILE, PASTE, FOLDER, SERVER, DISK, EJECT, PLUS, MINUS, CLOSE, FULLSCREEN, TURN_LEFT, TURN_RIGHT,
+        ] {
+            assert!(gtk::gsk::Path::parse(p).is_ok(), "{p}");
+        }
+    }
 }

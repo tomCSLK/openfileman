@@ -765,10 +765,14 @@ fn name_popover(
     pop.set_child(Some(&bx));
     pop.set_default_widget(Some(&btn));
     pop.set_parent(anchor);
-    pop.connect_closed(|p| {
+    let refocus = Rc::new(crate::contextmenu::keep_focus(anchor));
+    pop.connect_closed(move |p| {
         // Erst nach dem Schließen lösen, sonst flackert es
-        let p = p.clone();
-        glib::idle_add_local_once(move || p.unparent());
+        let (p, refocus) = (p.clone(), refocus.clone());
+        glib::idle_add_local_once(move || {
+            p.unparent();
+            refocus();
+        });
     });
 
     let taken = Rc::new(taken);

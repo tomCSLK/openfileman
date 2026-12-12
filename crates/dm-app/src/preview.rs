@@ -35,20 +35,20 @@ type OpenFn = Rc<dyn Fn(gio::File, bool)>;
 
 /// Zeilen unter „Eigenschaften“, nach und nach gefüllt (manches kommt aus dem Hintergrund).
 #[derive(Default)]
-struct Facts {
-    kind: String,
-    size: String,
-    content: String,
-    dims: String,
-    modified: String,
-    created: String,
-    place: String,
-    target: String,
-    rights: String,
+pub(crate) struct Facts {
+    pub kind: String,
+    pub size: String,
+    pub content: String,
+    pub dims: String,
+    pub modified: String,
+    pub created: String,
+    pub place: String,
+    pub target: String,
+    pub rights: String,
 }
 
 impl Facts {
-    fn rows(&self) -> Vec<(&'static str, &str)> {
+    pub fn rows(&self) -> Vec<(&'static str, &str)> {
         [
             ("Typ", self.kind.as_str()),
             ("Größe", self.size.as_str()),
@@ -66,11 +66,86 @@ impl Facts {
     }
 }
 
+impl Facts {
+    /// Was schon ohne Zugriff auf die Datei bekannt ist.
+    pub fn of(file: &gio::File, entry: &Entry) -> Self {
+        let dir = entry.is_dir();
+        Self {
+            kind: format!("{} ({})", format::kind(entry), entry.content_type),
+            size: match entry.size {
+                _ if dir => String::new(),
+                n if n < 1000 => glib::format_size(n).to_string(),
+                n => format!("{} ({} Bytes)", glib::format_size(n), grouped(n)),
+            },
+            modified: format::modified(entry.mtime),
+            place: file.parent().map(|p| place_of(&p)).unwrap_or_default(),
+            ..Self::default()
+        }
+    }
+
+    /// Erstellt, Rechte, Verknüpfungsziel (und wenn noch leer: Geändert) aus [`query_info`].
+    pub fn add_info(&mut self, info: &gio::FileInfo) {
+        if self.modified.is_empty()
+            && let Some(t) = info.modification_date_time()
+        {
+            self.modified = format::modified(t.to_unix());
+        }
+        if let Some(t) = info.creation_date_time() {
+            self.created = format::modified(t.to_unix());
+        }
+        if info.has_attribute("standard::is-symlink") && info.is_symlink() {
+            self.target = info.symlink_target().map(|p| p.display().to_string()).unwrap_or_default();
+        }
+        if info.has_attribute("unix::mode") {
+            let mode = info.attribute_uint32("unix::mode");
+            let user = info.attribute_string("owner::user").map(|u| u.to_string()).unwrap_or_default();
+            self.rights = if user.is_empty() { rights(mode) } else { format!("{} · {user}", rights(mode)) };
+        }
+    }
+}
+
+/// Eigenschaften im Hintergrund lesen. Einem Link folgen (Rechte und Zeiten des Ziels, wie Größe und Typ in der
+/// Liste); dass es ein Link ist und wohin er zeigt, meldet GIO trotzdem.
+pub(crate) async fn query_info(file: &gio::File, cancel: &gio::Cancellable) -> Option<gio::FileInfo> {
+    let fut = file.query_info_future(INFO_ATTRS, gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT);
+    gio::CancellableFuture::new(fut, cancel.clone()).await.ok()?.ok()
+}
+
+/// Inhalt eines Ordners (ohne Unterordner).
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Children {
+    pub files: u32,
+    pub dirs: u32,
+    pub hidden: u32,
+}
+
+/// Inhalt zählen, nur lokal (im Netz wäre das zu teuer).
+pub(crate) async fn count_children(file: &gio::File) -> Option<Children> {
+    let path = file.path().filter(|_| file.has_uri_scheme("file"))?;
+    gio::spawn_blocking(move || {
+        let mut c = Children::default();
+        for de in std::fs::read_dir(path).ok()?.flatten() {
+            let n = de.file_name();
+            let n = n.to_string_lossy();
+            if n.starts_with('.') || n.ends_with('~') {
+                c.hidden += 1;
+            } else if de.file_type().is_ok_and(|t| t.is_dir() || t.is_symlink() && de.path().is_dir()) {
+                c.dirs += 1;
+            } else {
+                c.files += 1;
+            }
+        }
+        Some(c)
+    })
+    .await
+    .ok()?
+}
+
 /// Bild aus dem Hintergrund: Pixel (schon verkleinert) und die Abmessungen des Originals.
-struct Decoded {
-    pixels: Pixels,
+pub(crate) struct Decoded {
+    pub pixels: Pixels,
     /// Original in Anzeigelage (nach EXIF-Drehung)
-    original: (i32, i32),
+    pub original: (i32, i32),
 }
 
 pub struct Preview {
@@ -183,7 +258,8 @@ impl Preview {
         let w = Rc::downgrade(&this);
         this.open_with.set_create_popup_func(move |mb| {
             if let Some(s) = w.upgrade() {
-                mb.set_popover(Some(&s.apps_popover()));
+                let target = s.current.borrow().clone().map(|(f, _, mime)| (f, mime));
+                mb.set_popover(Some(&apps_popover(target, &s.root, &s.notify)));
             }
         });
         let w = Rc::downgrade(&this);
@@ -287,19 +363,7 @@ impl Preview {
                 if !dir {
                     self.find_program(&file, entry.size, generation);
                 }
-                {
-                    let mut f = self.facts.borrow_mut();
-                    f.kind = format!("{kind} ({})", entry.content_type);
-                    if !dir {
-                        f.size = if entry.size < 1000 {
-                            glib::format_size(entry.size).to_string()
-                        } else {
-                            format!("{} ({} Bytes)", glib::format_size(entry.size), grouped(entry.size))
-                        };
-                    }
-                    f.modified = format::modified(entry.mtime);
-                    f.place = file.parent().map(|p| place_of(&p)).unwrap_or_default();
-                }
+                self.facts.replace(Facts::of(&file, &entry));
                 self.query_info(&file, generation, &cancel);
                 if dir {
                     self.count_children(&file, generation);
@@ -342,39 +406,14 @@ impl Preview {
         }
     }
 
-    /// Erstellt, Rechte, Verknüpfungsziel (und ohne Eintrag: Geändert) aus GIO, im Hintergrund.
+    /// Eigenschaften nachreichen, die erst gelesen werden müssen.
     fn query_info(self: &Rc<Self>, file: &gio::File, generation: u64, cancel: &gio::Cancellable) {
         let w = Rc::downgrade(self);
-        let file = file.clone();
-        let cancel = cancel.clone();
+        let (file, cancel) = (file.clone(), cancel.clone());
         glib::spawn_future_local(async move {
-            // Einem Link folgen (Rechte und Zeiten des Ziels, wie Größe und Typ in der Liste); dass es ein
-            // Link ist und wohin er zeigt, meldet GIO trotzdem
-            let fut = file.query_info_future(INFO_ATTRS, gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT);
-            let result = gio::CancellableFuture::new(fut, cancel).await;
-            let (Some(s), Ok(Ok(info))) = (w.upgrade(), result) else { return };
-            if s.generation.get() != generation {
-                return;
-            }
-            {
-                let mut f = s.facts.borrow_mut();
-                if f.modified.is_empty()
-                    && let Some(t) = info.modification_date_time()
-                {
-                    f.modified = format::modified(t.to_unix());
-                }
-                if let Some(t) = info.creation_date_time() {
-                    f.created = format::modified(t.to_unix());
-                }
-                if info.has_attribute("standard::is-symlink") && info.is_symlink() {
-                    f.target = info.symlink_target().map(|p| p.display().to_string()).unwrap_or_default();
-                }
-                if info.has_attribute("unix::mode") {
-                    let mode = info.attribute_uint32("unix::mode");
-                    let user = info.attribute_string("owner::user").map(|u| u.to_string()).unwrap_or_default();
-                    f.rights = if user.is_empty() { rights(mode) } else { format!("{} · {user}", rights(mode)) };
-                }
-            }
+            let info = query_info(&file, &cancel).await;
+            let (Some(s), Some(info)) = (w.upgrade().filter(|s| s.generation.get() == generation), info) else { return };
+            s.facts.borrow_mut().add_info(&info);
             s.render_facts();
         });
     }
@@ -397,34 +436,15 @@ impl Preview {
         });
     }
 
-    /// Inhalt eines markierten Ordners (nur lokal; im Netz wäre das zu teuer).
+    /// Inhalt eines markierten Ordners.
     fn count_children(self: &Rc<Self>, file: &gio::File, generation: u64) {
-        let Some(path) = file.path().filter(|_| file.has_uri_scheme("file")) else { return };
-        let w = Rc::downgrade(self);
+        let (w, file) = (Rc::downgrade(self), file.clone());
         glib::spawn_future_local(async move {
-            let counted = gio::spawn_blocking(move || {
-                let rd = std::fs::read_dir(path).ok()?;
-                let (mut shown, mut hidden) = (0u32, 0u32);
-                for de in rd.flatten() {
-                    let n = de.file_name();
-                    let n = n.to_string_lossy();
-                    if n.starts_with('.') || n.ends_with('~') {
-                        hidden += 1;
-                    } else {
-                        shown += 1;
-                    }
-                }
-                Some((shown, hidden))
-            })
-            .await;
-            let (Some(s), Ok(Some((shown, hidden)))) = (w.upgrade(), counted) else { return };
-            if s.generation.get() != generation {
-                return;
-            }
-            s.facts.borrow_mut().content = match hidden {
-                0 => elements(shown),
-                h => format!("{} (dazu {h} versteckte)", elements(shown)),
-            };
+            let counted = count_children(&file).await;
+            let (Some(s), Some(c)) = (w.upgrade().filter(|s| s.generation.get() == generation), counted) else { return };
+            let shown = elements(c.files + c.dirs);
+            s.facts.borrow_mut().content =
+                if c.hidden == 0 { shown } else { format!("{shown} (dazu {} versteckte)", c.hidden) };
             s.render_facts();
         });
     }
@@ -443,7 +463,7 @@ impl Preview {
             }
             let w = Rc::downgrade(&s);
             glib::spawn_future_local(async move {
-                let decoded = gio::spawn_blocking(move || decode(&uri, &cancel)).await;
+                let decoded = gio::spawn_blocking(move || decode(&uri, (2 * ART_W, 2 * ART_H), &cancel)).await;
                 let Some(s) = w.upgrade().filter(|s| s.generation.get() == generation) else { return };
                 match decoded {
                     Ok(Ok(d)) => s.set_image(d),
@@ -492,78 +512,83 @@ impl Preview {
         self.icon.set_visible(false);
         self.art.remove_css_class("icon");
     }
-
-    /// Anwendungen für „Öffnen mit“: empfohlene, darunter die übrigen, die den Typ können.
-    fn apps_popover(&self) -> gtk::Popover {
-        let popover = gtk::Popover::new();
-        popover.add_css_class("menu");
-        let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        list.set_margin_top(4);
-        list.set_margin_bottom(4);
-        popover.set_child(Some(&list));
-        let Some((file, _, mime)) = self.current.borrow().clone() else { return popover };
-        // Manche Programme haben mehrere Startdateien mit gleichem Namen (z. B. Browser): nur einmal zeigen
-        let mut seen = std::collections::HashSet::new();
-        let mut once = |apps: Vec<gio::AppInfo>| -> Vec<gio::AppInfo> {
-            apps.into_iter().filter(|a| seen.insert(a.display_name().to_string())).collect()
-        };
-        let recommended = once(gio::AppInfo::recommended_for_type(&mime));
-        let others = once(gio::AppInfo::all_for_type(&mime));
-        if recommended.is_empty() && others.is_empty() {
-            let l = gtk::Label::new(Some("Keine Anwendung für diesen Typ"));
-            l.add_css_class("dm-pv-dim");
-            l.set_margin_start(12);
-            l.set_margin_end(12);
-            l.set_margin_top(6);
-            l.set_margin_bottom(6);
-            list.append(&l);
-        }
-        for (i, group) in [recommended, others].into_iter().enumerate() {
-            if i == 1 && !group.is_empty() && list.first_child().is_some() {
-                list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-            }
-            for app in group {
-                let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-                if let Some(icon) = app.icon() {
-                    let img = gtk::Image::from_gicon(&icon);
-                    img.set_pixel_size(16);
-                    row.append(&img);
-                }
-                row.append(&gtk::Label::new(Some(&app.display_name())));
-                let button = gtk::Button::builder().child(&row).build();
-                button.add_css_class("flat");
-                let (file, pop, notify) = (file.clone(), popover.downgrade(), self.notify.clone());
-                button.connect_clicked(move |b| {
-                    if let Some(p) = pop.upgrade() {
-                        p.popdown();
-                    }
-                    let ctx = b.display().app_launch_context();
-                    if let Err(e) = app.launch(std::slice::from_ref(&file), Some(&ctx)) {
-                        notify(&format!("{} ließ sich nicht starten: {}", app.display_name(), e.message()));
-                    }
-                });
-                list.append(&button);
-            }
-        }
-        // Alle Anwendungen, und eine davon als Standard festlegen
-        list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        let button = gtk::Button::builder()
-            .child(&gtk::Label::builder().label("Andere Anwendung, Standard ändern …").xalign(0.0).build())
-            .build();
-        button.add_css_class("flat");
-        let (pop, notify, root) = (popover.downgrade(), self.notify.clone(), self.root.clone());
-        button.connect_clicked(move |_| {
-            if let Some(p) = pop.upgrade() {
-                p.popdown();
-            }
-            crate::openwith::choose(&root, vec![file.clone()], notify.clone());
-        });
-        list.append(&button);
-        popover
-    }
 }
 
-fn decode(uri: &str, cancel: &gio::Cancellable) -> Result<Decoded, String> {
+/// Anwendungen für „Öffnen mit“: empfohlene, darunter die übrigen, die den Typ können.
+pub(crate) fn apps_popover(
+    target: Option<(gio::File, String)>,
+    root: &impl IsA<gtk::Widget>,
+    notify: &Rc<dyn Fn(&str)>,
+) -> gtk::Popover {
+    let popover = gtk::Popover::new();
+    popover.add_css_class("menu");
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    list.set_margin_top(4);
+    list.set_margin_bottom(4);
+    popover.set_child(Some(&list));
+    let Some((file, mime)) = target else { return popover };
+    // Manche Programme haben mehrere Startdateien mit gleichem Namen (z. B. Browser): nur einmal zeigen
+    let mut seen = std::collections::HashSet::new();
+    let mut once = |apps: Vec<gio::AppInfo>| -> Vec<gio::AppInfo> {
+        apps.into_iter().filter(|a| seen.insert(a.display_name().to_string())).collect()
+    };
+    let recommended = once(gio::AppInfo::recommended_for_type(&mime));
+    let others = once(gio::AppInfo::all_for_type(&mime));
+    if recommended.is_empty() && others.is_empty() {
+        let l = gtk::Label::new(Some("Keine Anwendung für diesen Typ"));
+        l.add_css_class("dm-pv-dim");
+        l.set_margin_start(12);
+        l.set_margin_end(12);
+        l.set_margin_top(6);
+        l.set_margin_bottom(6);
+        list.append(&l);
+    }
+    for (i, group) in [recommended, others].into_iter().enumerate() {
+        if i == 1 && !group.is_empty() && list.first_child().is_some() {
+            list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        }
+        for app in group {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+            if let Some(icon) = app.icon() {
+                let img = gtk::Image::from_gicon(&icon);
+                img.set_pixel_size(16);
+                row.append(&img);
+            }
+            row.append(&gtk::Label::new(Some(&app.display_name())));
+            let button = gtk::Button::builder().child(&row).build();
+            button.add_css_class("flat");
+            let (file, pop, notify) = (file.clone(), popover.downgrade(), notify.clone());
+            button.connect_clicked(move |b| {
+                if let Some(p) = pop.upgrade() {
+                    p.popdown();
+                }
+                let ctx = b.display().app_launch_context();
+                if let Err(e) = app.launch(std::slice::from_ref(&file), Some(&ctx)) {
+                    notify(&format!("{} ließ sich nicht starten: {}", app.display_name(), e.message()));
+                }
+            });
+            list.append(&button);
+        }
+    }
+    // Alle Anwendungen, und eine davon als Standard festlegen
+    list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    let button = gtk::Button::builder()
+        .child(&gtk::Label::builder().label("Andere Anwendung, Standard ändern …").xalign(0.0).build())
+        .build();
+    button.add_css_class("flat");
+    let (pop, notify, root) = (popover.downgrade(), notify.clone(), root.upcast_ref::<gtk::Widget>().clone());
+    button.connect_clicked(move |_| {
+        if let Some(p) = pop.upgrade() {
+            p.popdown();
+        }
+        crate::openwith::choose(&root, vec![file.clone()], notify.clone());
+    });
+    list.append(&button);
+    popover
+}
+
+/// Bild lesen, gleich beim Dekodieren auf höchstens `space` Pixel verkleinert, EXIF-Drehung beachtet.
+pub(crate) fn decode(uri: &str, space: (i32, i32), cancel: &gio::Cancellable) -> Result<Decoded, String> {
     let err = |e: glib::Error| e.message().to_string();
     let stream = gio::File::for_uri(uri).read(Some(cancel)).map_err(err)?;
     let loader = gdk_pixbuf::PixbufLoader::new();
@@ -571,8 +596,7 @@ fn decode(uri: &str, cancel: &gio::Cancellable) -> Result<Decoded, String> {
     let o = original.clone();
     loader.connect_size_prepared(move |l, w, h| {
         o.set((w, h));
-        // Nur verkleinern, auf die doppelte Anzeigegröße
-        let s = (2.0 * ART_W as f64 / w as f64).min(2.0 * ART_H as f64 / h as f64);
+        let s = (space.0 as f64 / w as f64).min(space.1 as f64 / h as f64);
         if s < 1.0 {
             l.set_size(((w as f64 * s).round() as i32).max(1), ((h as f64 * s).round() as i32).max(1));
         }
@@ -595,7 +619,7 @@ fn decode(uri: &str, cancel: &gio::Cancellable) -> Result<Decoded, String> {
     })
 }
 
-fn elements(n: u32) -> String {
+pub(crate) fn elements(n: u32) -> String {
     format!("{n} {}", if n == 1 { "Element" } else { "Elemente" })
 }
 

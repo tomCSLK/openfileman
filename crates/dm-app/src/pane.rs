@@ -1417,6 +1417,42 @@ impl Pane {
             .collect()
     }
 
+    /// Der `i`-te markierte Eintrag: Datei, Eintrag, Stelle in der Liste (für die Schnellansicht).
+    pub fn selected_at(&self, i: u32) -> Option<(gio::File, dm_core::Entry, u32)> {
+        let bits = self.selection.selection();
+        if u64::from(i) >= bits.size() {
+            return None;
+        }
+        let pos = bits.nth(i);
+        let obj = self.selection.item(pos)?;
+        let e = entry_of(&obj).clone();
+        Some((self.file_of(&e), e, pos))
+    }
+
+    /// Statt des markierten Eintrags den nächsten (+1) oder vorigen (−1) markieren; am Ende bleibt es dabei.
+    pub fn select_neighbour(&self, by: i32) {
+        let bits = self.selection.selection();
+        let n = self.selection.n_items();
+        if bits.size() == 0 || n == 0 {
+            return;
+        }
+        let old = bits.nth(0);
+        let pos = old.saturating_add_signed(by).min(n - 1);
+        if pos != old {
+            self.selection.select_item(pos, true);
+            self.scroll_to(pos, gtk::ListScrollFlags::NONE);
+        }
+    }
+
+    /// Fokus auf den ersten markierten Eintrag (nach der Schnellansicht), sonst auf die Liste.
+    pub fn focus_selected(&self) {
+        let bits = self.selection.selection();
+        if bits.size() > 0 {
+            self.scroll_to(bits.nth(0), gtk::ListScrollFlags::FOCUS);
+        }
+        self.focus_list();
+    }
+
     pub fn selected_count(&self) -> u64 {
         self.selection.selection().size()
     }

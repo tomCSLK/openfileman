@@ -850,7 +850,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
    - 6.5 **Paket:** eigenes Programmsymbol, Beschreibung für die Softwareverwaltung, Installieren, Aktualisieren und
      Entfernen prüfen.
      **Umgesetzt 2026-12-12.** Vier Symbolentwürfe auf der Leinwand (SVG in `docs/entwurf/symbol/`), der Nutzer hat
-     **B „Ordner mit Lupe“** gewählt. Eingebaut als `packaging/linux/icons/hicolor/` (farbig und einfarbig), im
+     **B „Ordner mit Lupe“** gewählt (seit 7.3a ersetzt durch E „Ordner mit o“). Eingebaut als `packaging/linux/icons/hicolor/` (farbig und einfarbig), im
      Menüeintrag, im Autostart (vorhandene Einträge bekommen das neue Symbol beim nächsten Start) und im Dialog „Info“.
      **Neue Vorschläge 2026-12-13** (Nutzer: wirkt klein, Ordner mit „o“ gewünscht): Tafel `ProgrammsymbolO`, SVG `e-` bis `i-`,
      entschieden (Nutzer, 2026-12-13): **E „Ordner mit o“**, Einbau siehe 7.3a. Das heutige füllt in der Leiste 26 × 25 von 32 Pixeln, die neuen etwa 29 × 27.
@@ -902,24 +902,25 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Abriegelung und neuen Tests. **Nicht geprüft:** Ziehen mit der Maus und Alt unter GNOME (Broadway kann kein Ziehen), das Menü
      selbst über `DM_ABLEGEN="…,fragen"`.
      Nicht im Entwurf: die zwei Zeilen im Kontextmenü, „Neu aus Vorlage …“, der Abschnitt „Aus Vorlage“ in „Neu“, das Frage-Menü.
-   - 7.3a **Symbol und Sandbox unter Ubuntu** (freigegeben vom Nutzer 2026-12-13, „go“ liegt vor; **noch nicht umgesetzt**, als
-     Erstes in der nächsten Sitzung, vor 7.4):
-     1. **Symbol E einbauen:** `docs/entwurf/symbol/e-ordner-o.svg` und `e-ordner-o-symbolic.svg` nach
-        `packaging/linux/icons/hicolor/{scalable,symbolic}/apps/`, ersetzt den Ordner mit Lupe. Prüfen: Leiste (32 px), App-Menü,
-        Dialog „Info“, hell und dunkel; Texte mit „Ordner mit Lupe“ nachziehen.
-     2. **AppArmor-Profil im Paket:** `/etc/apparmor.d/openfileman` nach dem Muster von Ubuntus `/etc/apparmor.d/nautilus`
-        (`abi <abi/4.0>`, `profile openfileman /usr/bin/openfileman flags=(unconfined) { userns, include if exists <local/openfileman> }`),
-        als Konfigurationsdatei, beim Einspielen laden und beim Entfernen entladen; ohne AppArmor darf nichts scheitern.
-        Annahme, noch zu prüfen: `bwrap` als Kindprozess behält das Profil und damit die Erlaubnis.
-     3. **Richtige Meldung:** gesperrte Sandbox erkennen (`bwrap` endet mit Fehler, bevor das Programm läuft) und beim Entpacken,
-        in der Schnellansicht (PDF, Archive) und bei Vorschaubildern als solche melden, nicht „Das Archiv ist leer“. Fehlversuche
-        deswegen nicht unter `thumbnails/fail` merken, sonst fehlen die Bilder auch nach dem Beheben.
-     4. **`pdftotext` der Inhaltssuche in die Sandbox** (`extract.rs`, über `sandbox::command`); Tempo vorher und nachher messen,
-        weil je PDF ein `bwrap` dazukommt.
-     5. **Prüfen bei GitHub** (Ubuntu 24.04, Sperre wie ab Werk): Paket bauen und einspielen, Vorschaubild, PDF-Seite und 7z mit dem
-        eingespielten Programm ohne das Abschalten der Sperre; dazu die Meldung ohne Profil. Die Unit-Tests laufen nicht als
-        `/usr/bin/openfileman`, sie brauchen das Abschalten in `ci.yml` weiter.
-     6. Danach README („On Ubuntu 24.04 …“), `SECURITY.md` (`pdftotext`) und `CHANGELOG.md` anpassen.
+   - 7.3a **Symbol und Sandbox unter Ubuntu.** **Umgesetzt 2026-12-13, Test durch den Nutzer offen.**
+     *Symbol E „Ordner mit o“* (`docs/entwurf/symbol/e-ordner-o*.svg`) liegt in `packaging/linux/icons/hicolor/` und ersetzt den
+     Ordner mit Lupe; geprüft in 32, 48 und 128 px, im Dialog „Info“, hell und dunkel. Leiste und App-Menü zeigen es erst nach
+     dem Einspielen des nächsten Pakets.
+     *AppArmor:* Das Paket bringt `/etc/apparmor.d/openfileman` mit (`packaging/linux/apparmor/`, nach dem Muster von Ubuntus
+     Profil für Nautilus; erlaubt nur `userns`, schränkt nichts ein), `packaging/linux/debian/postinst` lädt es, `prerm` entlädt
+     es; ohne AppArmor passiert nichts. Geprüft: `bwrap` als Kindprozess behält die Erlaubnis. Gilt nur für
+     `/usr/bin/openfileman`, nicht für einen Start aus `target/`.
+     *Meldung:* `sandbox::blocked()` fragt nach einem Fehlschlag mit einem Probelauf (`true` in der Sandbox), ob das System sie
+     verbietet; „geht“ bleibt gemerkt, „gesperrt“ nur 30 s. Gemeldet wird es in der Schnellansicht (unter dem Namen), beim
+     Entpacken, in der Zählzeile der Inhaltssuche und in den Einstellungen unter „Vorschaubilder“ (Zeile nur, wenn es zutrifft).
+     Fehlversuche deswegen kommen nicht mehr unter `thumbnails/fail`.
+     *Inhaltssuche:* `pdftotext` läuft in der Sandbox, je PDF rund 6 ms mehr (30 kleine PDF: 510 → 700 ms, nur beim ersten Mal,
+     der Text wird gemerkt).
+     *Prüfung bei GitHub:* eigener Lauf „package, sandbox on stock Ubuntu“ in `ci.yml` auf Ubuntu 24.04 mit der Sperre wie ab
+     Werk: Paket bauen, einspielen, `dev/sandbox-pruefen.sh` mit dem eingespielten Programm (Vorschaubild, PDF, 7z ansehen und
+     entpacken, Text im PDF) und mit einer Kopie ohne Profil (richtige Meldung überall), danach entfernen (Profil entladen).
+     **Alles bestanden (2026-12-13).** Neuere Ubuntu-Versionen und Debian bleiben ungeprüft; unter AppArmor 3 (Debian 12, nicht
+     unterstützt) ließe sich das Profil nicht laden.
    - 7.4 **Ordnervergleich:** Unterordner mitvergleichen, bei „anders“ fragen, welche Seite gilt.
    - 7.5 **Bedienbarkeit:** Namen für Vorleseprogramme an allen Knöpfen ohne Text, hoher Kontrast, große Schrift,
      reduzierte Animationen. Dazu die Mindestbreite: Das Fenster lässt sich nicht schmaler als rund 1140 px ziehen (aufgefallen

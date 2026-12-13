@@ -103,7 +103,7 @@ jobs:
       - name: Ubuntu blocks the sandbox by default
         run: |
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
-          ! bwrap --unshare-all --ro-bind / / true
+          if bwrap --unshare-all --ro-bind / / true; then echo "::error::the sandbox is not blocked"; exit 1; fi
           sudo aa-status | grep -x '   openfileman'
       - name: The installed program may use the sandbox
         run: dev/sandbox-pruefen.sh /usr/bin/openfileman frei
@@ -114,7 +114,7 @@ jobs:
       - name: Removing the package unloads the profile
         run: |
           sudo apt-get purge -y openfileman
-          ! sudo aa-status | grep -x '   openfileman'
+          if sudo aa-status | grep -x '   openfileman'; then echo "::error::the profile is still loaded"; exit 1; fi
           test ! -e /etc/apparmor.d/openfileman
 
   deny:

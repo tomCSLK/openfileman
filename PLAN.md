@@ -967,6 +967,10 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Prüfhilfe: `DM_MASSE=1` schreibt, was die Mindestbreite bestimmt, und „ZU BREIT“, wenn etwas nicht passt.
    - 7.6 **Prüfrunde:** Prüfliste für den Nutzer mit allem, was hier nicht prüfbar war (Super+E, USB-Stick, Anmeldung,
      SMB/SFTP, RAR, Touchpad, Ziehen mit der Maus); Befunde beheben, dazu Tempo und Speicher im Dauerbetrieb messen.
+     **Prüfliste erstellt 2026-12-13** (50 Punkte in 10 Abschnitten): `~/Dokumente/openfileman-Pruefliste-0.3.3.docx` und `.pdf`,
+     Rückmeldung des Nutzers mit den Nummern offen. Zum Speicher: Der Dienst des Nutzers belegte nach gut 1,5 Stunden mit offenem
+     Fenster 440 MB (davon 333 MB eigener Speicher, noch die Fassung vor 0.3.3); ohne Fenster waren es in 6.1 rund 170 MB. Ursache
+     offen, in 7.6 untersuchen.
    Nicht enthalten, nur auf Wunsch: mehrteilige Archive, Lesezeichen in der Seitenleiste (2026-12-11 nicht gewählt).
 
 **Vorbereitung auf das öffentliche Repo** (Auftrag des Nutzers 2026-12-13, umgesetzt am selben Tag; Aufbau wie bei den

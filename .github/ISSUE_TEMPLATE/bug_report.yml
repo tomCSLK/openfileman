@@ -11,8 +11,8 @@ body:
     id: version
     attributes:
       label: openfileman version
-      description: The version of the installed package (`dpkg -s openfileman`), or the commit if you built it yourself.
-      placeholder: "0.3.1"
+      description: The output of `openfileman --version`, or the commit if you built it yourself.
+      placeholder: "0.4.0"
     validations:
       required: true
   - type: input

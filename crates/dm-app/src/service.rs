@@ -378,6 +378,8 @@ mod tests {
         // Der oberste Eintrag nennt die aktuelle Version
         let newest = METAINFO.split("<release version=\"").nth(1).and_then(|r| r.split('"').next());
         assert_eq!(newest, Some(env!("CARGO_PKG_VERSION")), "Eintrag unter releases in der metainfo.xml fehlt");
+        let debian = include_str!("../../../packaging/linux/changelog");
+        assert!(debian.starts_with(&format!("openfileman ({}-1) ", env!("CARGO_PKG_VERSION"))), "Eintrag in packaging/linux/changelog fehlt");
     }
 
     #[test]

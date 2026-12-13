@@ -56,6 +56,7 @@ conflicts = "dateimanager"
 replaces = "dateimanager"
 # AppArmor: gibt die Sandbox unter Ubuntu frei; die Skripte laden das Profil beim Einspielen
 conf-files = ["/etc/apparmor.d/openfileman"]
+changelog = "../../packaging/linux/changelog"
 maintainer-scripts = "../../packaging/linux/debian/"
 assets = [
     ["../../packaging/linux/apparmor/openfileman", "etc/apparmor.d/", "644"],
@@ -64,6 +65,7 @@ assets = [
     ["../../packaging/linux/io.github.tomcslk.openfileman.metainfo.xml", "usr/share/metainfo/", "644"],
     ["../../packaging/linux/icons/hicolor/scalable/apps/io.github.tomcslk.openfileman.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["../../packaging/linux/icons/hicolor/symbolic/apps/io.github.tomcslk.openfileman-symbolic.svg", "usr/share/icons/hicolor/symbolic/apps/", "644"],
+    ["../../packaging/linux/openfileman.1", "usr/share/man/man1/", "644"],
     ["../../README.md", "usr/share/doc/openfileman/", "644"],
     ["../../CHANGELOG.md", "usr/share/doc/openfileman/", "644"],
     ["../../THIRD-PARTY-LICENSES.txt", "usr/share/doc/openfileman/", "644"],

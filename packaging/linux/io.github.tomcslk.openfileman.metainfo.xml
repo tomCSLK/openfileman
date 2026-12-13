@@ -28,6 +28,8 @@
     <name>tomCSLK</name>
   </developer>
   <url type="homepage">https://github.com/tomCSLK/openfileman</url>
+  <url type="bugtracker">https://github.com/tomCSLK/openfileman/issues</url>
+  <url type="vcs-browser">https://github.com/tomCSLK/openfileman</url>
   <launchable type="desktop-id">io.github.tomcslk.openfileman.desktop</launchable>
   <icon type="stock">io.github.tomcslk.openfileman</icon>
   <categories>
@@ -39,6 +41,38 @@
     <binary>openfileman</binary>
     <mediatype>inode/directory</mediatype>
   </provides>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Folder tree, file list and preview</caption>
+      <caption xml:lang="de">Ordnerbaum, Dateiliste und Vorschau</caption>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.0/docs/images/main-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Instant search with filters</caption>
+      <caption xml:lang="de">Sofortsuche mit Filtern</caption>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.0/docs/images/search.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Two folders compared side by side</caption>
+      <caption xml:lang="de">Zwei Ordner im Vergleich</caption>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.0/docs/images/compare.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Quick look at a PDF file</caption>
+      <caption xml:lang="de">Schnellansicht einer PDF-Datei</caption>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.0/docs/images/quick-look.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Icon view with thumbnails</caption>
+      <caption xml:lang="de">Symbolansicht mit Vorschaubildern</caption>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.0/docs/images/icons.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Dark appearance</caption>
+      <caption xml:lang="de">Dunkle Darstellung</caption>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.0/docs/images/main-dark.png</image>
+    </screenshot>
+  </screenshots>
   <branding>
     <color type="primary" scheme_preference="light">#cfe4fd</color>
     <color type="primary" scheme_preference="dark">#174f9e</color>
@@ -49,6 +83,13 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.0" date="2026-12-13">
+      <url type="details">https://github.com/tomCSLK/openfileman/releases/tag/v0.4.0</url>
+      <description>
+        <p>First public release. New since the last test version: an own dialog for choosing folders, renaming removable drives, and memory use that no longer grows.</p>
+        <p xml:lang="de">Erste öffentliche Version. Neu seit der letzten Testversion: eigener Dialog zum Wählen von Ordnern, Wechseldatenträger umbenennen, und der Speicherverbrauch wächst nicht mehr.</p>
+      </description>
+    </release>
     <release version="0.3.3" date="2026-12-13" type="development"/>
     <release version="0.3.2" date="2026-12-13" type="development"/>
     <release version="0.3.1" date="2026-12-13" type="development"/>

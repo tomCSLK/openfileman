@@ -45,6 +45,10 @@ use gtk::{gio, glib};
 const APP_ID: &str = "io.github.tomcslk.openfileman";
 
 fn main() -> glib::ExitCode {
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--version") {
+        println!("openfileman {}", env!("CARGO_PKG_VERSION"));
+        return glib::ExitCode::SUCCESS;
+    }
     service::limit_memory();
     let mut flags = gio::ApplicationFlags::HANDLES_OPEN;
     // Prüf-Schnappschuss läuft getrennt von einem offenen Dateimanager

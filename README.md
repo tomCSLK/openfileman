@@ -37,7 +37,15 @@ folders side by side, works entirely from the keyboard and does not freeze when 
 openfileman is made for **Ubuntu 24.04 or newer, Debian 13 or newer** and systems based on them (developed on
 Zorin OS 18, GNOME on Wayland), 64-bit Intel/AMD. It needs GTK 4.14 and libadwaita 1.5 or newer.
 
-There is no release yet. Build the Debian package yourself:
+Download the `.deb` from the [latest release](https://github.com/tomCSLK/openfileman/releases/latest) and install it with `apt`,
+which also fetches what it needs:
+
+```sh
+sha256sum -c SHA256SUMS
+sudo apt install ./openfileman_0.4.0-1_amd64.deb
+```
+
+### Build it yourself
 
 ```sh
 sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev

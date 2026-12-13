@@ -2,10 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). There is no public release yet; the versions below were
-test packages.
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). 0.4.0 is the first public release; the versions
+before it were test packages.
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-13
+
+First public release.
 
 ### Added
 
@@ -14,6 +18,7 @@ test packages.
 - Removable drives can be renamed from the context menu of the sidebar (FAT, NTFS, ext4, exFAT). The package now
   installs `exfatprogs` for this.
 - The package recommends what RAR archives, HEIC, AVIF, WebP and SVG images and renaming FAT and NTFS drives need.
+- `openfileman --version`, a manual page and screenshots in the software description.
 
 ### Fixed
 
@@ -88,3 +93,6 @@ test packages.
 
 - Views, tabs, split view, folder tree, preview, file operations with queue and undo, batch renaming, folder comparison,
   network folders and instant search.
+
+[Unreleased]: https://github.com/tomCSLK/openfileman/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/tomCSLK/openfileman/releases/tag/v0.4.0

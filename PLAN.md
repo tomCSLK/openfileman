@@ -81,7 +81,7 @@ in COSMIC Files abgeschaltet (stürzt ab), libcosmic nur über Git. Ergebnis: GT
 
 - **Name:** entschieden **openfileman** (Nutzer, 2026-12-11; vorher Arbeitstitel „Dateimanager“).
 - **Lizenz:** entschieden MIT OR Apache-2.0 (Nutzer, 2026-12-09).
-- **Repo:** `tomCSLK/openfileman` (bis 2026-12-11 `tomCSLK/dateimanager`), privat bis zum ersten Release.
+- **Repo:** `tomCSLK/openfileman` (bis 2026-12-11 `tomCSLK/dateimanager`), öffentlich seit 2026-12-13.
 - **Toolkit:** entschieden **GTK4 + libadwaita + GIO in Rust** (Nutzer, 2026-12-09), nach beiden Prüfsteinen;
   Zielsystem Zorin OS 18 (GNOME, Wayland). Lokale Ordner mit `std::fs` lesen (schneller), GIO für alles andere.
 - **Paket:** `.deb` für Zorin/Debian; Flatpak eher nicht (die Abschottung behindert einen Dateimanager).
@@ -862,8 +862,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      nichts übertragen wird (frühestens nach 10 s); nach dem Entfernen endet er. Danach ist „Dateien“ wieder Standard,
      der Autostart-Eintrag bleibt liegen, wirkt aber nicht (TryExec), ebenso Einstellungen und Zwischenspeicher im
      persönlichen Ordner. Testpaket 0.3.0. Beim Umstieg von 0.2.4 oder älter einmal abmelden.
-     Offen bis zum ersten Release: Bildschirmfotos in der Beschreibung (brauchen eine öffentliche Adresse; auch die
-     angegebene Projektseite ist erst dann erreichbar), Debian-Changelog, Handbuchseite. Nicht geprüft: Anzeige in
+     Mit 0.4.0 nachgeholt: Bildschirmfotos in der Beschreibung, Debian-Changelog, Handbuchseite. Nicht geprüft: Anzeige in
      Zorins „Software“.
 
 7. **Feinschliff** (Schritte vorgeschlagen 2026-12-12; alle Schritte freigegeben am selben Tag):
@@ -1009,7 +1008,15 @@ Kein `cargo fmt` (der Code folgt nicht dem rustfmt-Standard).
 **Befunde der CI** (Ubuntu 24.04): Dort sperrt AppArmor ab Werk die Sandbox (`kernel.apparmor_restrict_unprivileged_userns=1`; Zorin
 schaltet das ab; Ubuntu selbst gibt „Dateien“ mit dem Profil `/etc/apparmor.d/nautilus` frei). Seit 7.3a bringt das Paket ein eigenes Profil mit und meldet eine
 gesperrte Sandbox richtig; `pdftotext` der Inhaltssuche läuft seitdem ebenfalls in der Sandbox.
-**Offen, nur auf Ansage:** umschalten; direkt danach in GitHub „Private vulnerability reporting“ einschalten (`SECURITY.md`
-verweist darauf, geht erst bei öffentlichen Repos). Das macht der Nutzer später (2026-12-13).
+**Öffentlich seit 2026-12-13** (Auftrag des Nutzers). Vorher geprüft: ganze Historie (Adressen, Schlüssel, Kennwörter, Namen), Texte,
+Bilder samt Metadaten, CI-Protokolle, Rechte der CI. Danach eingeschaltet: private Schwachstellenmeldung, Suche nach Geheimnissen mit
+Push-Schutz, Warnungen zu Abhängigkeiten.
 
-Danach: Arbeitsbereiche (noch nicht näher beschrieben), erstes Release und die Einbindung in die eigene Distro.
+**Releases** (nur auf Ansage des Nutzers) mit `dev/release.sh`: prüft Code, Lizenzen, Beschreibung und Paket, mit `--publish --notes DATEI`
+dazu Tag und GitHub-Release mit `.deb` und `SHA256SUMS`. Das Skript baut mit umgeschriebenen Pfaden, sonst stünde der persönliche Ordner
+in der Programmdatei. Vorher Version erhöhen: `Cargo.toml`, `CHANGELOG.md`, `packaging/linux/changelog`, `…metainfo.xml` (Eintrag und
+Adressen der Bilder), `README.md` (Dateiname).
+- **v0.4.0** (2026-12-13): erstes Release; neu gegenüber 0.3.3: Schritt 7.7a, 7.7b, Speicher-Korrektur, `--version`, Handbuchseite.
+  Nicht geprüft: RAR entpacken, exFAT umbenennen. Test durch den Nutzer (Rest der Prüfliste) läuft.
+
+Danach: Arbeitsbereiche (noch nicht näher beschrieben) und die Einbindung in die eigene Distro.

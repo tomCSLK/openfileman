@@ -1,0 +1,46 @@
+.TH OPENFILEMAN 1 "2026-12-13" "openfileman" "User Commands"
+.SH NAME
+openfileman \- file manager with instant search and split view
+.SH SYNOPSIS
+.B openfileman
+.RI [ FOLDER " | " URI ]...
+.br
+.B openfileman \-\-version
+.SH DESCRIPTION
+.B openfileman
+is a file manager for Linux desktops. It finds files on the whole disk while you type, shows two folders side by side,
+previews files with the space bar and opens network folders via SMB, SFTP, WebDAV and FTP. The user interface is in German.
+.PP
+Every folder given on the command line opens in a tab of its own. Without one, the start folder from the settings opens.
+.SH OPTIONS
+.TP
+.B \-\-version
+Print the version and exit.
+.TP
+.BR \-h ", " \-\-help
+Print a short help and exit.
+.TP
+.B \-\-gapplication\-service
+Start without a window and answer "show in folder" requests of other programs. Used by the autostart entry that the settings
+create.
+.SH FILES
+.TP
+.I ~/.config/openfileman/
+Settings.
+.TP
+.I ~/.cache/openfileman/
+Search index (names, sizes and dates of files, no contents).
+.TP
+.I ~/.config/gtk\-3.0/bookmarks
+Bookmarked network folders, shared with other file managers.
+.SH EXAMPLES
+.TP
+.B openfileman ~/Documents ~/Downloads
+Open two folders in two tabs.
+.TP
+.B openfileman sftp://server.example/
+Open a folder on a server.
+.SH REPORTING BUGS
+https://github.com/tomCSLK/openfileman/issues
+.SH COPYRIGHT
+MIT or Apache\-2.0, at your option.

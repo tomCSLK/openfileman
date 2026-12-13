@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use adw::prelude::*;
+use dm_i18n::tr;
 use gtk::{gio, glib};
 
 /// Bekannte Terminals und wie sie den Startordner nehmen (alle starten zusätzlich im Ordner).
@@ -83,6 +84,7 @@ fn start_terminal(dir: &Path, command: &[&std::ffi::OsStr]) -> Result<(), String
     if !command.is_empty() {
         cmd.args(exec_args(&prog)).args(command);
     }
+    crate::language::restore(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| format!("Terminal ließ sich nicht starten: {e}"))?;
     // Nicht als Zombie zurücklassen
     std::thread::spawn(move || {
@@ -110,8 +112,8 @@ pub fn apps_for(content_type: &str) -> (Option<gio::AppInfo>, Vec<gio::AppInfo>)
 
 /// Dateien mit einer bestimmten Anwendung öffnen.
 pub fn launch(app: &gio::AppInfo, files: &[gio::File], widget: &impl IsA<gtk::Widget>) -> Result<(), String> {
-    let ctx = widget.display().app_launch_context();
-    app.launch(files, Some(&ctx)).map_err(|e| format!("„{}“ ließ sich nicht starten: {}", app.display_name(), e.message()))
+    let ctx = crate::language::launch_context(widget);
+    app.launch(files, Some(&ctx)).map_err(|e| tr!("launch-failed", name = app.display_name().as_str(), error = e.message()))
 }
 
 // ─── Ausführbare Dateien ───────────────────────────────────────────────────────────────────────────
@@ -186,10 +188,11 @@ async fn run(path: &Path, window: Option<&gtk::Window>, notify: Rc<dyn Fn(&str)>
     {
         cmd.env("XDG_ACTIVATION_TOKEN", token.as_str()).env("DESKTOP_STARTUP_ID", token.as_str());
     }
+    crate::language::restore(&mut cmd);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
-            notify(&format!("„{name}“ ließ sich nicht starten: {e}"));
+            notify(&tr!("launch-failed", name = name, error = e.to_string()));
             return;
         }
     };

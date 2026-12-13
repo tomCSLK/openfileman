@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+dm-i18n.workspace = true
 # Nur für MIME-Typen und Nicht-lokale Orte (smb://, sftp://); kein GTK im Kern
 gio.workspace = true
 async-channel.workspace = true

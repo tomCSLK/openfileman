@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/dm-core", "crates/dm-app"]
+members = ["crates/dm-core", "crates/dm-app", "crates/dm-i18n"]
 
 [workspace.package]
 version = "0.4.1"
@@ -10,6 +10,7 @@ publish = false
 
 [workspace.dependencies]
 dm-core = { path = "crates/dm-core" }
+dm-i18n = { path = "crates/dm-i18n" }
 gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
 adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
 gio = { version = "0.22", features = ["v2_80"] }
@@ -29,6 +30,10 @@ memchr = "2"
 # Markdown in der Schnellansicht (MIT); farbiger Code (MIT, dahinter GtkSourceView 5, LGPL-2.1+, als Systembibliothek)
 pulldown-cmark = { version = "0.13", default-features = false }
 sourceview = { package = "sourceview5", version = "0.11" }
+# Übersetzungen (Fluent, MIT OR Apache-2.0)
+fluent-bundle = "0.16"
+fluent-syntax = "0.12"
+unic-langid = "0.9"
 
 [profile.release]
 opt-level = 3

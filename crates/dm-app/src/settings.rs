@@ -103,6 +103,8 @@ pub struct Settings {
     /// Fortschrittsfenster beim Kopieren (7.8), und ob darin die Einzelheiten aufgeklappt sind
     pub progress: bool,
     pub progress_details: bool,
+    /// Sprache der Oberfläche („de“, „en“), leer: wie das System
+    pub language: String,
     /// Standard-Dateimanager vor der Umstellung (Kennung der Anwendung), für „Zurück zu …“ (6.4)
     pub previous_manager: String,
 }
@@ -131,6 +133,7 @@ impl Default for Settings {
             index: true,
             progress: true,
             progress_details: true,
+            language: String::new(),
             previous_manager: String::new(),
         }
     }
@@ -292,6 +295,7 @@ fn load() -> Settings {
     if let Some(v) = boolean("fortschritt_einzelheiten") {
         s.progress_details = v;
     }
+    s.language = text("sprache").unwrap_or_default();
     s.previous_manager = text("standard_vorher").unwrap_or_default();
     s
 }
@@ -321,6 +325,7 @@ fn save() {
     kf.set_boolean(GROUP, "suchindex", s.index);
     kf.set_boolean(GROUP, "fortschrittsfenster", s.progress);
     kf.set_boolean(GROUP, "fortschritt_einzelheiten", s.progress_details);
+    kf.set_string(GROUP, "sprache", &s.language);
     kf.set_string(GROUP, "standard_vorher", &s.previous_manager);
     let p = path();
     if let Some(dir) = p.parent() {

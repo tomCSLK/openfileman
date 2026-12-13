@@ -9,22 +9,38 @@ pub fn size(entry: &dm_core::Entry) -> String {
     if entry.is_dir() { String::new() } else { glib::format_size(entry.size).to_string() }
 }
 
-/// „Heute 14:02“, „Gestern 09:15“, sonst „03.11.2026 17:40“ (Ortszeit).
-pub fn modified(mtime: i64) -> String {
+pub enum Day {
+    Today,
+    Yesterday,
+    /// „03.11.2026“
+    Date(String),
+}
+
+/// Tag und Uhrzeit („14:02“) in Ortszeit.
+pub fn when(mtime: i64) -> Option<(Day, String)> {
     if mtime <= 0 {
-        return String::new();
+        return None;
     }
-    let (Ok(t), Ok(now)) = (glib::DateTime::from_unix_local(mtime), glib::DateTime::now_local()) else {
-        return String::new();
-    };
+    let (Ok(t), Ok(now)) = (glib::DateTime::from_unix_local(mtime), glib::DateTime::now_local()) else { return None };
     let day = |d: &glib::DateTime| d.ymd();
     let time = t.format("%H:%M").map(|s| s.to_string()).unwrap_or_default();
-    if day(&t) == day(&now) {
-        format!("Heute {time}")
+    let day = if day(&t) == day(&now) {
+        Day::Today
     } else if now.add_days(-1).is_ok_and(|y| day(&y) == day(&t)) {
-        format!("Gestern {time}")
+        Day::Yesterday
     } else {
-        t.format("%d.%m.%Y %H:%M").map(|s| s.to_string()).unwrap_or_default()
+        Day::Date(t.format("%d.%m.%Y").map(|s| s.to_string()).unwrap_or_default())
+    };
+    Some((day, time))
+}
+
+/// „Heute 14:02“, „Gestern 09:15“, sonst „03.11.2026 17:40“ (Ortszeit).
+pub fn modified(mtime: i64) -> String {
+    match when(mtime) {
+        Some((Day::Today, time)) => format!("Heute {time}"),
+        Some((Day::Yesterday, time)) => format!("Gestern {time}"),
+        Some((Day::Date(date), time)) => format!("{date} {time}"),
+        None => String::new(),
     }
 }
 

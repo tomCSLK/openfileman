@@ -48,7 +48,9 @@ pub fn command(program: &str, file: &Path, input: &str, dir: Option<&Path>) -> O
 }
 
 /// Hinweis für die Oberfläche, wenn [`blocked`] zutrifft.
-pub const BLOCKED: &str = "Das System lässt die Sandbox (bubblewrap) nicht zu.";
+pub fn blocked_text() -> String {
+    dm_i18n::tr!("sandbox-blocked")
+}
 
 /// Letzte Probe: wann, und ob die Sandbox gesperrt war
 static PROBE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);

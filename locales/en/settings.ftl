@@ -1,0 +1,94 @@
+# The "Settings" dialog
+settings-title = Settings
+settings-tab-general = General
+settings-tab-view = View
+settings-tab-search = Search
+
+## General
+
+settings-group-start = Start
+settings-start = Open new windows with
+settings-start-sub = Also: the last opened folder or one of your own
+settings-start-home = Home folder
+settings-start-last = Last opened folder
+settings-start-own = Own folder…
+settings-start-other = Other folder…
+# Button in the "Choose folder" dialog
+settings-start-choose = Select
+settings-group-open = Opening
+settings-click = Open files and folders with
+settings-click-sub = With single click, select using Ctrl, Shift or by dragging
+settings-click-double = Double click
+settings-click-single = Single click
+settings-group-transfers = Transfers
+settings-progress = Show progress window
+settings-progress-sub = Opens when copying, moving, extracting or compressing takes longer than a second. The “Transfers” button at the bottom of the window stays in any case.
+settings-group-manager = Default file manager
+settings-manager-own = openfileman is the default
+settings-manager-own-sub = Folders, USB drives, the trash and Super+E open openfileman
+# $name: the other file manager, e.g. "Files"
+settings-manager-back = Back to “{ $name }”
+settings-manager-other = “{ $name }” is the default
+settings-manager-other-sub = With openfileman, folders, USB drives, the trash and Super+E open here. “{ $name }” stays installed.
+settings-manager-no-package = Switching is only possible when openfileman is installed as a package
+settings-manager-use = Use openfileman
+# Name of the GNOME file manager if the system does not give one
+settings-manager-files = Files
+settings-background = Ready in the background
+settings-background-sub = “Show in folder” in browsers and other programs opens openfileman. Starts when you log in and needs about 50 MB of memory without a window, 170 MB with the search index.
+
+## Messages when switching fails ($error: message from the system)
+
+settings-manager-failed = The default could not be set: { $error }
+settings-manager-not-installed = openfileman is not installed as a package
+settings-manager-none = No other file manager found
+settings-autostart-failed = Autostart ({ $file }): { $error }
+settings-autostart-no-path = Program path unknown
+
+## View
+
+settings-group-new = New windows and tabs
+settings-view = View
+settings-view-sub = Or always the same: details, list or icons
+settings-view-last = As last used
+settings-view-details = Details
+settings-view-list = List
+settings-view-icons = Icons
+settings-hidden = Show hidden files
+settings-hidden-sub = Can be switched at any time with Ctrl+H
+settings-group-thumbnails = Thumbnails
+settings-thumbnails = Create thumbnails
+settings-thumbnails-sub = Also: everywhere or never. On network drives, every file has to be transferred for this.
+settings-thumbnails-local = On this computer
+settings-thumbnails-everywhere = Everywhere
+settings-thumbnails-never = Never
+# $reason: sentence with full stop, sandbox-blocked
+settings-thumbnails-blocked = { $reason } No new thumbnails are created because of this.
+
+## Search
+
+settings-group-search = Instant search
+settings-index = Keep all files in the index
+settings-index-sub = Finds files on the whole disk instantly. Without the index, only the open folder can be searched.
+settings-network = Include network drives
+settings-network-sub = Connected ones only; reading them for the first time can take a while
+settings-group-index = Index
+settings-index-rebuild = Rebuild
+settings-index-off = No index
+settings-index-off-sub = Switched off, takes up no space
+settings-index-none = No index yet
+settings-index-entries =
+    { $n ->
+        [one] { $n } entry
+       *[other] { $n } entries
+    }
+# $files: count-files
+settings-index-scanning = Reading… { $files }
+settings-index-loading = Loading…
+# The following parts are shown in one line with " · " in between
+settings-index-current = Up to date
+settings-index-read-today = last read completely today { $time }
+settings-index-read-yesterday = last read completely yesterday { $time }
+settings-index-read-date = last read completely { $date } { $time }
+settings-index-size = { $size } on disk
+settings-index-network = Reading network drives…

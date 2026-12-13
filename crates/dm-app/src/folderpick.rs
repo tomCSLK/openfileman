@@ -18,9 +18,9 @@ use crate::pathbar::{self, PathBar};
 
 /// Was gewählt werden soll.
 pub struct Options {
-    pub title: &'static str,
+    pub title: String,
     /// Beschriftung des Knopfs
-    pub accept: &'static str,
+    pub accept: String,
     /// Es wird dort geschrieben: nur Ordner auf diesem Rechner, und nur mit Schreibrechten
     pub write: bool,
 }
@@ -68,7 +68,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, o: Options, start: &gio::File, done:
         .content_height(access::scaled(540))
         .build();
     let cancel = gtk::Button::with_label("Abbrechen");
-    let accept = gtk::Button::with_label(o.accept);
+    let accept = gtk::Button::with_label(&o.accept);
     accept.add_css_class("suggested-action");
     let header = adw::HeaderBar::builder().show_start_title_buttons(false).show_end_title_buttons(false).build();
     header.pack_start(&cancel);

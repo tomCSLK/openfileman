@@ -8,6 +8,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use adw::prelude::*;
+use dm_i18n::tr;
 use gtk::{gio, glib};
 
 use crate::fileops::test_env;
@@ -23,7 +24,7 @@ pub fn show(window: &adw::ApplicationWindow, notify: Notify) {
     if window.visible_dialog().is_some() {
         return;
     }
-    let dialog = adw::Dialog::builder().title("Einstellungen").content_width(crate::access::scaled(640)).content_height(560).build();
+    let dialog = adw::Dialog::builder().title(tr!("settings-title")).content_width(crate::access::scaled(640)).content_height(560).build();
     dialog.add_css_class("dm-prefs");
 
     let pages = gtk::Stack::new();
@@ -33,17 +34,17 @@ pub fn show(window: &adw::ApplicationWindow, notify: Notify) {
     let mut first: Option<gtk::ToggleButton> = None;
     let want = test_env("DM_EINSTELLUNGSSEITE");
     for (id, name, icon, page) in [
-        ("allgemein", "Allgemein", draw::SLIDERS, general(&dialog, window, &notify)),
-        ("ansicht", "Ansicht", draw::DETAILS, view(window)),
-        ("suche", "Suche", draw::SEARCH, index(&dialog)),
+        ("allgemein", tr!("settings-tab-general"), draw::SLIDERS, general(&dialog, window, &notify)),
+        ("ansicht", tr!("settings-tab-view"), draw::DETAILS, view(window)),
+        ("suche", tr!("settings-tab-search"), draw::SEARCH, index(&dialog)),
     ] {
         let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&page).build();
         pages.add_named(&scroller, Some(id));
         let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         content.append(&icons::widget(icon, 16, 1.8));
-        content.append(&gtk::Label::new(Some(name)));
+        content.append(&gtk::Label::new(Some(&name)));
         let tab = gtk::ToggleButton::builder().child(&content).build();
-        crate::access::name(&tab, name);
+        crate::access::name(&tab, &name);
         tab.add_css_class("flat");
         tab.add_css_class("dm-prefs-tab");
         tab.set_group(first.as_ref());
@@ -58,11 +59,11 @@ pub fn show(window: &adw::ApplicationWindow, notify: Notify) {
         first.get_or_insert(tab);
     }
 
-    let title = gtk::Label::builder().label("Einstellungen").xalign(0.0).build();
+    let title = gtk::Label::builder().label(tr!("settings-title")).xalign(0.0).build();
     title.add_css_class("dm-prefs-title");
     let close = gtk::Button::builder()
         .child(&icons::widget(draw::CLOSE, 11, 3.0))
-        .tooltip_text("Schließen (Esc)")
+        .tooltip_text(tr!("action-close"))
         .valign(gtk::Align::Center)
         .build();
     close.add_css_class("circular");
@@ -97,12 +98,12 @@ fn page(groups: &[gtk::Box]) -> gtk::Box {
     b
 }
 
-fn group(title: &str, rows: &[&adw::ActionRow]) -> gtk::Box {
-    let head = gtk::Label::builder().label(title).xalign(0.0).accessible_role(gtk::AccessibleRole::Heading).build();
+fn group(title: String, rows: &[&adw::ActionRow]) -> gtk::Box {
+    let head = gtk::Label::builder().label(&title).xalign(0.0).accessible_role(gtk::AccessibleRole::Heading).build();
     head.add_css_class("dm-prefs-heading");
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
     list.add_css_class("boxed-list");
-    crate::access::name(&list, title);
+    crate::access::name(&list, &title);
     for r in rows {
         list.append(*r);
     }
@@ -112,12 +113,12 @@ fn group(title: &str, rows: &[&adw::ActionRow]) -> gtk::Box {
     b
 }
 
-fn row(title: &str, sub: &str) -> adw::ActionRow {
+fn row(title: String, sub: String) -> adw::ActionRow {
     adw::ActionRow::builder().title(title).subtitle(sub).subtitle_lines(0).use_markup(false).build()
 }
 
 /// Zeile mit Schalter; ein Klick irgendwo in die Zeile schaltet um.
-fn switch(title: &str, sub: &str, on: bool) -> (adw::ActionRow, gtk::Switch) {
+fn switch(title: String, sub: String, on: bool) -> (adw::ActionRow, gtk::Switch) {
     let r = row(title, sub);
     let s = gtk::Switch::builder().active(on).valign(gtk::Align::Center).build();
     r.add_suffix(&s);
@@ -128,13 +129,13 @@ fn switch(title: &str, sub: &str, on: bool) -> (adw::ActionRow, gtk::Switch) {
 /// Zeile mit Auswahlmenü. `options` liefert (Kennung, Text) und wird vor jedem Aufklappen gefragt, `value` den Text
 /// auf dem Knopf.
 fn select(
-    title: &'static str,
-    sub: &str,
+    title: String,
+    sub: String,
     options: impl Fn() -> Vec<(String, String)> + 'static,
     current: impl Fn() -> String + 'static,
     pick: impl Fn(&str, Rc<dyn Fn()>) + 'static,
 ) -> adw::ActionRow {
-    let r = row(title, sub);
+    let r = row(title.clone(), sub);
     let text = gtk::Label::new(None);
     let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     content.append(&text);
@@ -182,18 +183,18 @@ fn select(
 fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notify) -> gtk::Box {
     let win = window.downgrade();
     let start = select(
-        "Neue Fenster öffnen mit",
-        "Auch: zuletzt geöffneter Ordner oder ein eigener",
+        tr!("settings-start"),
+        tr!("settings-start-sub"),
         || {
             let own = settings::get().start_folder;
             let mut list = vec![
-                (Start::Home.id().to_string(), "Persönlicher Ordner".to_string()),
-                (Start::Last.id().to_string(), "Zuletzt geöffneter Ordner".to_string()),
+                (Start::Home.id().to_string(), tr!("settings-start-home")),
+                (Start::Last.id().to_string(), tr!("settings-start-last")),
             ];
             if !own.is_empty() {
                 list.push((Start::Own.id().to_string(), crate::window::folder_name(&gio::File::for_uri(&own))));
             }
-            list.push(("waehlen".to_string(), if own.is_empty() { "Eigener Ordner …" } else { "Anderer Ordner …" }.to_string()));
+            list.push(("waehlen".to_string(), if own.is_empty() { tr!("settings-start-own") } else { tr!("settings-start-other") }));
             list
         },
         || settings::get().start.id().to_string(),
@@ -204,7 +205,7 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
             let Some(win) = win.upgrade() else { return };
             let own = settings::get().start_folder;
             let from = if own.is_empty() { gio::File::for_path(glib::home_dir()) } else { gio::File::for_uri(&own) };
-            let o = crate::folderpick::Options { title: "Neue Fenster öffnen mit", accept: "Auswählen", write: false };
+            let o = crate::folderpick::Options { title: tr!("settings-start"), accept: tr!("settings-start-choose"), write: false };
             crate::folderpick::show(&win, o, &from, move |f| {
                 settings::update(|s| {
                     s.start = Start::Own;
@@ -215,12 +216,12 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
         },
     );
 
-    let click = row("Dateien und Ordner öffnen mit", "Bei Einfachklick markieren Strg, Umschalt oder Aufziehen");
+    let click = row(tr!("settings-click"), tr!("settings-click-sub"));
     let segment = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     segment.add_css_class("dm-scopes");
     segment.set_valign(gtk::Align::Center);
-    let double = gtk::ToggleButton::with_label("Doppelklick");
-    let single = gtk::ToggleButton::with_label("Einfachklick");
+    let double = gtk::ToggleButton::with_label(&tr!("settings-click-double"));
+    let single = gtk::ToggleButton::with_label(&tr!("settings-click-single"));
     single.set_group(Some(&double));
     for b in [&double, &single] {
         b.add_css_class("flat");
@@ -231,21 +232,19 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
     click.add_suffix(&segment);
 
     let (progress, progress_on) = switch(
-        "Fortschrittsfenster zeigen",
-        "Geht auf, wenn Kopieren, Verschieben, Entpacken oder Komprimieren länger als eine Sekunde dauert. Der Knopf \
-         „Übertragungen“ unten im Fenster bleibt in jedem Fall.",
+        tr!("settings-progress"),
+        tr!("settings-progress-sub"),
         settings::get().progress,
     );
     progress_on.connect_active_notify(|s| settings::update(|set| set.progress = s.is_active()));
 
     // Standard-Dateimanager und Hintergrundbetrieb gehören zusammen: der Knopf stellt beides um
-    let manager = row("", "");
+    let manager = row(String::new(), String::new());
     let button = gtk::Button::builder().valign(gtk::Align::Center).build();
     manager.add_suffix(&button);
     let (background, toggle) = switch(
-        "Im Hintergrund bereit",
-        "„Im Ordner anzeigen“ aus Browser und anderen Programmen öffnet openfileman. Startet mit der Anmeldung, braucht \
-         ohne Fenster etwa 50 MB, mit Suchindex 170 MB Speicher.",
+        tr!("settings-background"),
+        tr!("settings-background-sub"),
         settings::get().background,
     );
     let own = Rc::new(Cell::new(false));
@@ -258,21 +257,18 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
             let m = service::manager();
             own.set(m.own);
             if m.own {
-                manager.set_title("openfileman ist der Standard");
-                manager.set_subtitle("Ordner, USB-Sticks, Papierkorb und Super+E öffnen openfileman");
-                button.set_label(&format!("Zurück zu „{}“", m.other));
+                manager.set_title(&tr!("settings-manager-own"));
+                manager.set_subtitle(&tr!("settings-manager-own-sub"));
+                button.set_label(&tr!("settings-manager-back", name = m.other));
                 button.remove_css_class("suggested-action");
             } else {
-                manager.set_title(&format!("„{}“ ist der Standard", m.other));
+                manager.set_title(&tr!("settings-manager-other", name = m.other.as_str()));
                 manager.set_subtitle(&if m.installed {
-                    format!(
-                        "Mit openfileman öffnen Ordner, USB-Sticks, Papierkorb und Super+E hier. „{}“ bleibt installiert.",
-                        m.other
-                    )
+                    tr!("settings-manager-other-sub", name = m.other)
                 } else {
-                    "Umstellen geht erst, wenn openfileman als Paket installiert ist".to_string()
+                    tr!("settings-manager-no-package")
                 });
-                button.set_label("openfileman verwenden");
+                button.set_label(&tr!("settings-manager-use"));
                 button.add_css_class("suggested-action");
             }
             button.set_sensitive(m.installed);
@@ -310,10 +306,10 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
     });
 
     page(&[
-        group("Start", &[&start]),
-        group("Öffnen", &[&click]),
-        group("Übertragungen", &[&progress]),
-        group("Standard-Dateimanager", &[&manager, &background]),
+        group(tr!("settings-group-start"), &[&start]),
+        group(tr!("settings-group-open"), &[&click]),
+        group(tr!("settings-group-transfers"), &[&progress]),
+        group(tr!("settings-group-manager"), &[&manager, &background]),
     ])
 }
 
@@ -322,18 +318,22 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
 fn view(window: &adw::ApplicationWindow) -> gtk::Box {
     const LAST: &str = "zuletzt";
     let mode = select(
-        "Ansicht",
-        "Auch fest: Details, Liste oder Symbole",
+        tr!("settings-view"),
+        tr!("settings-view-sub"),
         || {
-            let fixed = [(ViewMode::Details, "Details"), (ViewMode::List, "Liste"), (ViewMode::Icons, "Symbole")];
-            let mut list = vec![(LAST.to_string(), "Wie zuletzt".to_string())];
-            list.extend(fixed.map(|(m, name)| (m.id().to_string(), name.to_string())));
+            let fixed = [
+                (ViewMode::Details, tr!("settings-view-details")),
+                (ViewMode::List, tr!("settings-view-list")),
+                (ViewMode::Icons, tr!("settings-view-icons")),
+            ];
+            let mut list = vec![(LAST.to_string(), tr!("settings-view-last"))];
+            list.extend(fixed.map(|(m, name)| (m.id().to_string(), name)));
             list
         },
         || settings::get().fixed_view.map_or(LAST, |m| m.id()).to_string(),
         |id, _| settings::update(|s| s.fixed_view = (id != LAST).then(|| ViewMode::from_id(id))),
     );
-    let (hidden, toggle) = switch("Versteckte Dateien zeigen", "Jederzeit umschaltbar mit Strg+H", settings::get().hidden);
+    let (hidden, toggle) = switch(tr!("settings-hidden"), tr!("settings-hidden-sub"), settings::get().hidden);
     // Wie Strg+H: gilt auch gleich für den offenen Ordner
     let win = window.downgrade();
     toggle.connect_active_notify(move |t| {
@@ -344,12 +344,16 @@ fn view(window: &adw::ApplicationWindow) -> gtk::Box {
         }
     });
     let thumbs = select(
-        "Vorschaubilder erzeugen",
-        "Auch: überall oder nie. Auf Netzlaufwerken muss dafür jede Datei übertragen werden.",
+        tr!("settings-thumbnails"),
+        tr!("settings-thumbnails-sub"),
         || {
-            [(Thumbs::Local, "Auf diesem Rechner"), (Thumbs::Everywhere, "Überall"), (Thumbs::Never, "Nie")]
-                .map(|(m, name)| (m.id().to_string(), name.to_string()))
-                .to_vec()
+            [
+                (Thumbs::Local, tr!("settings-thumbnails-local")),
+                (Thumbs::Everywhere, tr!("settings-thumbnails-everywhere")),
+                (Thumbs::Never, tr!("settings-thumbnails-never")),
+            ]
+            .map(|(m, name)| (m.id().to_string(), name))
+            .to_vec()
         },
         || settings::get().thumbs.id().to_string(),
         |id, _| {
@@ -363,10 +367,10 @@ fn view(window: &adw::ApplicationWindow) -> gtk::Box {
     glib::spawn_future_local(async move {
         let blocked = gio::spawn_blocking(dm_core::sandbox::blocked).await.unwrap_or(false);
         if let Some(r) = w.upgrade().filter(|_| blocked) {
-            r.set_subtitle(&format!("{} Neue Bilder entstehen deshalb nicht.", dm_core::sandbox::BLOCKED));
+            r.set_subtitle(&tr!("settings-thumbnails-blocked", reason = dm_core::sandbox::blocked_text()));
         }
     });
-    page(&[group("Neue Fenster und Tabs", &[&mode, &hidden]), group("Vorschaubilder", &[&thumbs])])
+    page(&[group(tr!("settings-group-new"), &[&mode, &hidden]), group(tr!("settings-group-thumbnails"), &[&thumbs])])
 }
 
 // ─── Suche ─────────────────────────────────────────────────────────────────────────────────────────
@@ -374,13 +378,13 @@ fn view(window: &adw::ApplicationWindow) -> gtk::Box {
 fn index(dialog: &adw::Dialog) -> gtk::Box {
     let now = settings::get();
     let (all, on) = switch(
-        "Alle Dateien im Index halten",
-        "Findet Dateien auf der ganzen Platte sofort. Ohne Index geht nur die Suche im geöffneten Ordner.",
+        tr!("settings-index"),
+        tr!("settings-index-sub"),
         now.index,
     );
-    let (net, net_on) = switch("Netzlaufwerke mit aufnehmen", "Nur verbundene; das erste Einlesen kann dauern", now.search_net);
-    let state = row("", "");
-    let button = gtk::Button::builder().label("Neu aufbauen").valign(gtk::Align::Center).build();
+    let (net, net_on) = switch(tr!("settings-network"), tr!("settings-network-sub"), now.search_net);
+    let state = row(String::new(), String::new());
+    let button = gtk::Button::builder().label(tr!("settings-index-rebuild")).valign(gtk::Align::Center).build();
     button.connect_clicked(|_| search::rebuild());
     state.add_suffix(&button);
 
@@ -408,5 +412,5 @@ fn index(dialog: &adw::Dialog) -> gtk::Box {
     let keep = Cell::new(Some(refresh));
     dialog.connect_closed(move |_| drop(keep.take()));
 
-    page(&[group("Sofortsuche", &[&all, &net]), group("Index", &[&state])])
+    page(&[group(tr!("settings-group-search"), &[&all, &net]), group(tr!("settings-group-index"), &[&state])])
 }

@@ -445,7 +445,7 @@ fn with_7z(path: &Path, out: &Path, work: &Path, password: Option<&str>, meter: 
     }
     // Eine gesperrte Sandbox endet ebenfalls mit 1, dann ist nichts da
     if code != Some(0) && fs::read_dir(out)?.next().is_none() && sandbox::blocked() {
-        return Err(Problem::Text(sandbox::BLOCKED.into()));
+        return Err(Problem::Text(sandbox::blocked_text()));
     }
     // 1: entpackt, mit Hinweisen
     if matches!(code, Some(0 | 1)) {

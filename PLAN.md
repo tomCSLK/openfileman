@@ -1026,9 +1026,10 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
        Fehler, mehrere Aufträge, zwei Fenster, Beenden, Schalter aus, Komprimieren, Entpacken; hell, dunkel, hoher Kontrast, Schrift 150 %,
        Namen für Vorleseprogramme. Nicht geprüft: Maus, Netzlaufwerk, USB-Stick.
      - *Prüfhilfe:* `DM_FORTSCHRITT=laeuft|kompakt|pause|frage|mehrere|fehler|zaehlt|umbenennen` zeigt einen Zustand mit erfundenen Angaben.
-     - *Vorschlag, nicht umgesetzt:* Knopf in der Karte, der das Fenster nach „Im Hintergrund“ wieder öffnet.
+     - *Offen, Abweichung vom Entwurf* (erst nach v0.4.1 bemerkt): Laut Notiz auf der Leinwand holt der Knopf „Übertragungen“ das Fenster nach „Im
+       Hintergrund“ zurück. Bisher öffnet er nur die Karte. Vorschlag: Knopf in der Karte, der das Fenster wieder öffnet.
 
-8. **Mehrsprachige Oberfläche** (Wunsch des Nutzers 2026-12-13, nach 7.8 und vor 7.7c; Schritte vorgeschlagen, Umsetzung erst nach „go“).
+8. **Mehrsprachige Oberfläche** (Wunsch des Nutzers 2026-12-13, nach 7.8 und vor 7.7c; „go“ am selben Tag, schrittweise).
    Anlass: Das Repo ist öffentlich, die Oberfläche gibt es nur auf Deutsch.
    **Bestand** (grob gezählt): rund 900 Textstellen, etwa 680 verschiedene Texte, davon gut 140 mit eingesetzten Werten; die meisten in
    `fileops.rs`, `window.rs`, `shortcuts.rs`, `quicklook.rs`, `search.rs`. Gut 100 stecken in `dm-core` (Fehlermeldungen, Dateiarten).
@@ -1042,6 +1043,18 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
    GTK, GIO und den Dateiarten („JPEG-Bild“) mitwechseln.
    - 8.1 **Grundlage:** `dm-i18n` mit Katalogen, Sprachwahl und Tests; ein Bereich als Muster (Einstellungen). Die Auswahl „Sprache“ steht nicht
      im Entwurf, zuerst ein Entwurfsbild. Sichtbar wird sie erst, wenn Englisch vollständig ist (8.4).
+     **Umgesetzt 2026-12-13**, Abnahme des Entwurfsbilds offen:
+     - *Kataloge:* `locales/{de,en}/common.ftl` und `settings.ftl`, fest eingebaut über `dm-i18n`. Im Programm `tr!("name", wert = …)`; der Name
+       steht immer als fester Text da. Zahlen gliedert der Katalog (1.234 / 1,234), Nachkommastellen über `dm_i18n::decimal`. Keine Verweise,
+       Attribute und Begriffe in den Katalogen, jeder Text in einer Zeile.
+     - *Tests:* gleiche Texte und Werte in allen Sprachen, jeder Text wird im Programm gebraucht und umgekehrt, mit denselben Werten; in Englisch
+       keine Umlaute und deutschen Anführungszeichen.
+     - *Sprachwahl* (`language.rs`): vor GTK, über `LANGUAGE`, nur wenn die Sprache von der des Systems abweicht. Gestartete Programme und Terminals
+       bekommen die ursprüngliche Umgebung. Einstellung `sprache` (leer = System). Bis 8.4 bleibt alles deutsch (`ENGLISH_READY`), Englisch
+       zeigt nur die Prüfhilfe `DM_SPRACHE=en`.
+     - *Muster:* Dialog „Einstellungen“ ganz, samt Stand des Index und Fehlermeldungen. Deutsch pixelgleich wie vorher (Seite „Allgemein“).
+     - *Entwurfsbild „Sprache“* auf der Leinwand (`EinstellungenSprache`), **noch nicht abgenommen:** eigene Gruppe oben in „Allgemein“, Vorgabe „Wie
+       das System (Deutsch)“, Knopf „Neu starten“ nach der Auswahl. Ohne den Knopf gälte die Auswahl im Hintergrundbetrieb erst nach der Anmeldung.
    - 8.2 **Hauptfenster:** Kopf- und Befehlsleiste, Seitenleiste, Dateiliste, Kontextmenüs, Vorschau, Statusleiste, Vorlesenamen, Tastenkürzel
      („Strg“/„Ctrl“).
    - 8.3 **Dialoge und Kern:** Dateioperationen, Übertragungen, Umbenennen, Eigenschaften, Vergleich, Schnellansicht, Netz, Sofortsuche,

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>openfileman – Einstellungen: Sprache</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; min-height: 760px; box-sizing: border-box; padding: 28px 40px; background: #cfd3da; font-family: Inter, system-ui, sans-serif; font-size: 13px; color: #1f1f23; display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 32px 60px">
+<sc-for list="{{states}}" as="s" hint-placeholder-count="4">
+<div style="flex: none; width: 640px; max-width: 100%; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 14px; font-weight: 600">{{s.caption}}</h2>
+<section role="dialog" aria-label="{{s.title}}" style="position: relative; height: 300px; display: flex; flex-direction: column; border-radius: 14px; overflow: hidden; background: {{s.c.win}}; color: {{s.c.fg}}; box-shadow: 0 0 0 1px {{s.c.border}}, 0 12px 34px rgba(0,0,0,0.25)">
+<header style="flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; height: 60px; padding: 0 14px 0 20px; box-sizing: border-box">
+<div style="font-size: 15px; font-weight: 600">{{s.title}}</div>
+<div role="group" aria-label="{{s.pages}}" style="display: flex; gap: 4px">
+<sc-for list="{{s.tabs}}" as="t" hint-placeholder-count="3">
+<button aria-pressed="{{t.on}}" style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: {{t.bg}}; color: {{t.color}}; font: inherit; font-weight: 600">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{t.d}}"></path></svg>{{t.name}}</button>
+</sc-for>
+</div>
+<div style="display: flex; justify-content: flex-end">
+<button aria-label="{{s.close}}" style="width: 28px; height: 28px; border: 0; border-radius: 14px; background: {{s.c.btn}}; color: {{s.c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+</header>
+<div style="flex: 1; min-height: 0; overflow: hidden; padding: 14px 40px 0; display: flex; flex-direction: column; gap: 26px">
+<sc-for list="{{s.groups}}" as="g" hint-placeholder-count="3">
+<div style="flex: none">
+<h3 style="margin: 0 0 8px; font-size: 14px; font-weight: 700">{{g.title}}</h3>
+<div style="display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 10px 16px; box-sizing: border-box; border-radius: 12px; background: {{g.c.view}}; box-shadow: 0 0 0 1px {{g.c.border}}">
+<div style="flex: 1; min-width: 0">
+<div style="font-size: 14px">{{g.row}}</div>
+<div style="font-size: 12px; line-height: 1.4; color: {{g.c.dim}}; margin-top: 2px">{{g.sub}}</div>
+</div>
+<sc-if value="{{g.restart}}" hint-placeholder-val="{{ false }}">
+<button style="flex: none; height: 34px; padding: 0 14px; border: 0; border-radius: 6px; background: {{g.c.button}}; color: #ffffff; font: inherit; font-weight: 600">{{g.restart}}</button>
+</sc-if>
+<button aria-label="{{g.row}}: {{g.value}}" style="flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 0; border-radius: 6px; background: {{g.c.btn}}; color: {{g.c.fg}}; font: inherit">{{g.value}}
+<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
+</div>
+</div>
+</sc-for>
+</div>
+<sc-if value="{{s.menu}}" hint-placeholder-val="{{ false }}">
+<div role="menu" aria-label="{{s.lang}}" style="position: absolute; top: 152px; right: 52px; width: 226px; padding: 6px; box-sizing: border-box; border-radius: 12px; background: {{s.c.view}}; box-shadow: 0 0 0 1px {{s.c.border}}, 0 8px 24px rgba(0,0,0,0.22)">
+<sc-for list="{{s.options}}" as="o" hint-placeholder-count="3">
+<div role="menuitemradio" aria-checked="{{o.on}}" style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 6px; background: {{o.bg}}">
+<span style="box-sizing: border-box; width: 14px; height: 14px; border-radius: 7px; border: {{o.ring}}"></span>{{o.name}}</div>
+</sc-for>
+</div>
+</sc-if>
+</section>
+</div>
+</sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":760}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Farben wie in den Einstellungen (Einstellungen.dc.html)
+    const light = { win: '#fafafb', view: '#ffffff', fg: '#1f1f23', dim: '#5c5c62', border: '#dadade', btn: '#e6e6ea', sel: '#dfecfb', accentFg: '#174f9e', button: '#2a6fc9', hover: '#f0f0f3' };
+    const dark = { win: '#242428', view: '#2e2e33', fg: '#f2f2f4', dim: '#a9a9ae', border: '#3d3d43', btn: '#3f3f46', sel: '#24384f', accentFg: '#86b5ef', button: '#2a6fc9', hover: '#3a3a40' };
+    const icons = ['M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4', 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4'];
+    const de = { title: 'Einstellungen', pages: 'Seiten', close: 'Schließen (Esc)', tabs: ['Allgemein', 'Ansicht', 'Suche'], lang: 'Sprache', sub: 'Language · Menüs und Meldungen', system: 'Wie das System (Deutsch)',
+      start: ['Start', 'Neue Fenster öffnen mit', 'Auch: zuletzt geöffneter Ordner oder ein eigener', 'Persönlicher Ordner'] };
+    const en = { title: 'Settings', pages: 'Pages', close: 'Close (Esc)', tabs: ['General', 'View', 'Search'], lang: 'Language', sub: 'Menus and messages', system: 'Same as system (German)',
+      start: ['Start', 'Open new windows with', 'Also: the last opened folder or one of your own', 'Home folder'] };
+    const state = (caption, t, c, o) => ({
+      caption, c, title: t.title, pages: t.pages, close: t.close, lang: t.lang, menu: !!o.menu,
+      tabs: t.tabs.map((name, i) => ({ name, d: icons[i], on: i === 0, bg: i === 0 ? c.sel : 'transparent', color: i === 0 ? c.accentFg : c.fg })),
+      options: [t.system, 'Deutsch', 'English'].map((name, i) => ({ name, on: i === 0, bg: i === 2 ? c.hover : 'transparent', ring: i === 0 ? '4px solid ' + c.button : '1.5px solid ' + c.dim })),
+      groups: [
+        { c, title: t.lang, row: t.lang, sub: o.sub || t.sub, value: o.value || t.system, restart: o.restart || false },
+        { c, title: t.start[0], row: t.start[1], sub: t.start[2], value: t.start[3], restart: false },
+      ],
+    });
+    return { states: [
+      state('Vorgabe: wie das System', de, light, {}),
+      state('Auswahl: jede Sprache mit ihrem eigenen Namen', de, light, { menu: true }),
+      state('Nach der Auswahl: gilt nach einem Neustart', de, light, { value: 'English', sub: 'Gilt nach einem Neustart · Takes effect after a restart', restart: 'Neu starten' }),
+      state('Nach dem Neustart, dunkel', en, dark, { value: 'English' }),
+    ] };
+  }
+}
+</script>
+</body>
+</html>

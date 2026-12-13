@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use adw::prelude::*;
+use dm_i18n::tr;
 use dm_core::content::{self, Batch, Found};
 use dm_core::extract::TextCache;
 use dm_core::index::{Index, Options, Periods, Results, Scope};
@@ -384,7 +385,7 @@ fn run_job(job: Job) {
                     let local = if cur.has_net() { cur.patch(&[], |_, net| !net) } else { cur.patch(&[], |_, _| true) };
                     let roots: Vec<PathBuf> = net_roots().into_iter().filter(|r| r.is_dir()).collect();
                     if roots.is_empty() {
-                        return done(Some(local), true, Some("keine Netzlaufwerke eingebunden".into()));
+                        return done(Some(local), true, Some(tr!("index-note-no-network")));
                     }
                     let cancel = Arc::new(AtomicBool::new(false));
                     let c2 = cancel.clone();
@@ -395,7 +396,7 @@ fn run_job(job: Job) {
                     match dm_core::index::build_with(&roots, true, 4, &cancel, &|_| {}) {
                         Some(net) => done(Some(local.merge(&net)), true, None),
                         // abgebrochen: den bisherigen Stand behalten
-                        None => done(None, true, Some("Netzlaufwerke: Einlesen nach 2 Min. abgebrochen".into())),
+                        None => done(None, true, Some(tr!("index-note-network-timeout"))),
                     }
                 }
             }
@@ -554,29 +555,34 @@ fn current() -> State {
 pub fn summary() -> (String, String, bool) {
     let s = current();
     if !s.on {
-        return ("Kein Index".into(), "Abgeschaltet, belegt keinen Platz".into(), false);
+        return (tr!("settings-index-off"), tr!("settings-index-off-sub"), false);
     }
     let title = match &s.index {
-        Some(i) if i.len() == 1 => "1 Eintrag".to_string(),
-        Some(i) => format!("{} Einträge", thousands(i.len())),
-        None => "Noch kein Index".into(),
+        Some(i) => tr!("settings-index-entries", n = i.len()),
+        None => tr!("settings-index-none"),
     };
     if let Some(n) = s.scanning {
-        return (title, format!("Wird eingelesen … {}", count_text(n)), false);
+        return (title, tr!("settings-index-scanning", files = count_text(n)), false);
     }
-    let Some(i) = &s.index else { return (title, "Wird geladen …".into(), false) };
-    let read = crate::format::modified(i.built).replacen("Heute", "heute", 1).replacen("Gestern", "gestern", 1);
-    let state = if now() - i.built > STALE { "" } else { "Aktuell · " };
-    let mut sub = format!("{state}zuletzt ganz gelesen {read}");
+    let Some(i) = &s.index else { return (title, tr!("settings-index-loading"), false) };
+    let mut parts = Vec::new();
+    if now() - i.built <= STALE {
+        parts.push(tr!("settings-index-current"));
+    }
+    parts.extend(crate::format::when(i.built).map(|(day, time)| match day {
+        crate::format::Day::Today => tr!("settings-index-read-today", time = time),
+        crate::format::Day::Yesterday => tr!("settings-index-read-yesterday", time = time),
+        crate::format::Day::Date(date) => tr!("settings-index-read-date", date = date, time = time),
+    }));
     if let Some(size) = cache_path().and_then(|c| std::fs::metadata(c).ok()).map(|m| m.len()) {
-        sub += &format!(" · {} auf der Platte", glib::format_size(size));
+        parts.push(tr!("settings-index-size", size = glib::format_size(size).as_str()));
     }
     if s.net_scanning {
-        sub += " · Netzlaufwerke werden eingelesen …";
-    } else if let Some(n) = &s.net_note {
-        sub += &format!(" · {n}");
+        parts.push(tr!("settings-index-network"));
+    } else {
+        parts.extend(s.net_note.clone());
     }
-    (title, sub, true)
+    (title, parts.join(" · "), true)
 }
 
 /// Anzahl der überwachten Ordner (für die Prüfung).
@@ -588,26 +594,14 @@ fn watched() -> usize {
 
 /// „1,2 Mio. Dateien“, „852.533 Dateien“
 fn count_text(n: usize) -> String {
-    if n == 1 {
-        "1 Datei".into()
-    } else if n >= 1_000_000 {
-        format!("{} Mio. Dateien", format!("{:.1}", n as f64 / 1e6).replace('.', ","))
+    if n >= 1_000_000 {
+        tr!("count-files-millions", millions = dm_i18n::decimal(n as f64 / 1e6, 1))
     } else {
-        format!("{} Dateien", thousands(n))
+        tr!("count-files", n = n)
     }
 }
 
-pub(crate) fn thousands(n: usize) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push('.');
-        }
-        out.push(c);
-    }
-    out
-}
+pub(crate) use dm_i18n::integer as thousands;
 
 /// „vor 2 Min.“, „gerade eben“
 fn age_text(secs: i64) -> String {

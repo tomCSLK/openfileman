@@ -178,7 +178,7 @@ pub fn make(exec: &str, file: &Path, size: u32) -> Result<Made, MakeError> {
     match ok && there {
         true => Ok(made),
         // Sonst fehlte das Bild auch dann noch, wenn die Sandbox wieder geht
-        false if sandbox::blocked() => Err(setup(&sandbox::BLOCKED)),
+        false if sandbox::blocked() => Err(setup(&sandbox::blocked_text())),
         false => Err(MakeError::Unusable),
     }
 }

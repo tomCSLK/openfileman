@@ -958,7 +958,7 @@ pub fn extract_to(ctx: &Ctx, pane: &Rc<Pane>) {
     if let Some(dir) = test_env("DM_ENTPACKEN_NACH") {
         return go(gio::File::for_path(dir));
     }
-    let o = crate::folderpick::Options { title: "Entpacken nach", accept: "Entpacken", write: true };
+    let o = crate::folderpick::Options { title: "Entpacken nach".into(), accept: "Entpacken".into(), write: true };
     // Archiv im Netz oder in „Zuletzt verwendet“: beim persönlichen Ordner anfangen
     let start = Some(pane.location()).filter(|f| f.is_native()).unwrap_or_else(|| gio::File::for_path(glib::home_dir()));
     crate::folderpick::show(&ctx.window, o, &start, go);

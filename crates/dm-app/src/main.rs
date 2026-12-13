@@ -15,6 +15,7 @@ mod folderpick;
 mod format;
 mod icons;
 mod item;
+mod language;
 mod launch;
 mod login;
 mod netfind;
@@ -51,6 +52,7 @@ fn main() -> glib::ExitCode {
         return glib::ExitCode::SUCCESS;
     }
     service::limit_memory();
+    language::start();
     let mut flags = gio::ApplicationFlags::HANDLES_OPEN;
     // Prüf-Schnappschuss läuft getrennt von einem offenen Dateimanager
     if std::env::var_os("DM_SCHNAPPSCHUSS").is_some() {

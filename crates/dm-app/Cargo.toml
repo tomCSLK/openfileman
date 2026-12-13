@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 dm-core.workspace = true
+dm-i18n.workspace = true
 gtk.workspace = true
 adw.workspace = true
 sourceview.workspace = true

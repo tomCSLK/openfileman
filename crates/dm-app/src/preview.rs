@@ -583,9 +583,8 @@ pub(crate) fn apps_popover(
                 if let Some(p) = pop.upgrade() {
                     p.popdown();
                 }
-                let ctx = b.display().app_launch_context();
-                if let Err(e) = app.launch(std::slice::from_ref(&file), Some(&ctx)) {
-                    notify(&format!("{} ließ sich nicht starten: {}", app.display_name(), e.message()));
+                if let Err(e) = crate::launch::launch(&app, std::slice::from_ref(&file), b) {
+                    notify(&e);
                 }
             });
             list.append(&button);

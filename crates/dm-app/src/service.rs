@@ -13,6 +13,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 
 use adw::prelude::*;
+use dm_i18n::tr;
 use gtk::{gio, glib};
 
 const NAME: &str = "org.freedesktop.FileManager1";
@@ -212,7 +213,9 @@ fn after_change(app: &adw::Application) -> glib::ControlFlow {
     crate::settings::flush();
     if file.is_some() {
         // Kehrt nur bei einem Fehler zurück; dann läuft die alte Fassung eben weiter
-        let e = std::process::Command::new(&exe).arg(SERVICE_ARG).exec();
+        let mut cmd = std::process::Command::new(&exe);
+        crate::language::restore(&mut cmd);
+        let e = cmd.arg(SERVICE_ARG).exec();
         eprintln!("Neue Fassung ließ sich nicht starten: {e}");
     } else {
         withdraw();
@@ -286,7 +289,7 @@ fn exe() -> Option<String> {
 fn write_autostart(on: bool) -> Result<(), String> {
     let file = autostart_file();
     let result = if on {
-        let exe = exe().ok_or("Programmpfad unbekannt")?;
+        let exe = exe().ok_or_else(|| tr!("settings-autostart-no-path"))?;
         file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&file, autostart_text(&exe)))
     } else if std::fs::read_to_string(&file).is_ok_and(|t| t.contains(SERVICE_ARG)) {
         std::fs::remove_file(&file)
@@ -294,7 +297,7 @@ fn write_autostart(on: bool) -> Result<(), String> {
         // Keiner da oder nicht von hier
         Ok(())
     };
-    result.map_err(|e| format!("Autostart ({}): {e}", file.display()))
+    result.map_err(|e| tr!("settings-autostart-failed", file = file.display().to_string(), error = e.to_string()))
 }
 
 /// Beim Start: Eintrag und Einstellung abgleichen. Einen vorhandenen Eintrag lässt es in Ruhe, vielleicht hat ihn der
@@ -339,7 +342,7 @@ pub fn manager() -> Manager {
     let current = gio::AppInfo::default_for_type(FOLDER, false);
     let own = current.as_ref().and_then(|a| a.id()).is_some_and(|i| i == own_id().as_str());
     let other = if own { previous() } else { current };
-    let other = other.map_or_else(|| "Dateien".to_string(), |a| a.display_name().to_string());
+    let other = other.map_or_else(|| tr!("settings-manager-files"), |a| a.display_name().to_string());
     Manager { own, other, installed: own || app_by_id(&own_id()).is_some() }
 }
 
@@ -352,16 +355,16 @@ fn previous() -> Option<gio::AppInfo> {
 
 /// openfileman als Standard eintragen bzw. den vorigen wieder; der Hintergrundbetrieb geht mit.
 pub fn set_manager(app: &adw::Application, own: bool) -> Result<(), String> {
-    let fail = |e: glib::Error| format!("Standard ließ sich nicht eintragen: {}", e.message());
+    let fail = |e: glib::Error| tr!("settings-manager-failed", error = e.message());
     if own {
-        let us = app_by_id(&own_id()).ok_or("openfileman ist nicht als Paket installiert")?;
+        let us = app_by_id(&own_id()).ok_or_else(|| tr!("settings-manager-not-installed"))?;
         let before = gio::AppInfo::default_for_type(FOLDER, false).and_then(|a| a.id());
         us.set_as_default_for_type(FOLDER).map_err(fail)?;
         if let Some(id) = before.filter(|i| *i != own_id().as_str()) {
             crate::settings::update(|s| s.previous_manager = id.to_string());
         }
     } else {
-        previous().ok_or("Kein anderer Dateimanager gefunden")?.set_as_default_for_type(FOLDER).map_err(fail)?;
+        previous().ok_or_else(|| tr!("settings-manager-none"))?.set_as_default_for_type(FOLDER).map_err(fail)?;
     }
     set_background(app, own)
 }

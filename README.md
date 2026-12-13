@@ -11,7 +11,8 @@ folders side by side, works entirely from the keyboard and does not freeze when 
 </p>
 
 > **Status: early version.** Expect rough edges, keep backups, and please report what you find.
-> **The user interface is in German only** for now.
+> **The user interface is in German only** for now. English is planned next; further languages can follow on request
+> ([open an issue](https://github.com/tomCSLK/openfileman/issues)).
 
 ## Features
 

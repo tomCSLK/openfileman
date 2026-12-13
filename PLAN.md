@@ -999,6 +999,34 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      mit 0.3.2). Strg+Q und Alt+F4 lösen es nicht aus, das offene Menü nimmt sie nicht an. Die Prüfhilfe schließt Menüs jetzt vorher.
    Nicht enthalten, nur auf Wunsch: mehrteilige Archive, Lesezeichen in der Seitenleiste (2026-12-11 nicht gewählt).
 
+8. **Mehrsprachige Oberfläche** (Wunsch des Nutzers 2026-12-13, **als Nächstes**, vor 7.7c; Schritte vorgeschlagen, Umsetzung erst nach „go“).
+   Anlass: Das Repo ist öffentlich, die Oberfläche gibt es nur auf Deutsch.
+   **Bestand** (grob gezählt): rund 900 Textstellen, etwa 680 verschiedene Texte, davon gut 140 mit eingesetzten Werten; die meisten in
+   `fileops.rs`, `window.rs`, `shortcuts.rs`, `quicklook.rs`, `search.rs`. Gut 100 stecken in `dm-core` (Fehlermeldungen, Dateiarten).
+   Viele Stellen bilden die Mehrzahl von Hand („1 Datei“/„3 Dateien“, „wurde“/„wurden“) oder setzen Sätze aus Teilen zusammen.
+   **Vorschlag zur Technik:** Fluent (`fluent-bundle`, MIT/Apache) wie bei den Schwesterprojekten: Texte in `locales/<sprache>/*.ftl`, im
+   Programm eingebaut, Mehrzahl und Satzbau je Sprache. Eigenes kleines Crate (`dm-i18n`) für `dm-core` und `dm-app`. Deutsch bleibt
+   Ausgangssprache, Englisch wird mitgepflegt; ein Test achtet darauf, dass beide Kataloge dieselben Texte mit denselben Werten haben
+   und keiner unbenutzt ist. Eine weitere Sprache ist dann nur ein weiterer Katalog, auch als Beitrag von außen.
+   **Vorschlag zum Verhalten:** Sprache des Systems, sonst Englisch; in den Einstellungen („Allgemein“) „Sprache: Wie das System / Deutsch /
+   English“, wirkt ab dem nächsten Start. Die gewählte Sprache muss vor dem Start von GTK gesetzt sein (`LANGUAGE`), damit auch Texte aus
+   GTK, GIO und den Dateiarten („JPEG-Bild“) mitwechseln.
+   - 8.1 **Grundlage:** `dm-i18n` mit Katalogen, Sprachwahl und Tests; ein Bereich als Muster (Einstellungen). Die Auswahl „Sprache“ steht nicht
+     im Entwurf, zuerst ein Entwurfsbild. Sichtbar wird sie erst, wenn Englisch vollständig ist (8.4).
+   - 8.2 **Hauptfenster:** Kopf- und Befehlsleiste, Seitenleiste, Dateiliste, Kontextmenüs, Vorschau, Statusleiste, Vorlesenamen, Tastenkürzel
+     („Strg“/„Ctrl“).
+   - 8.3 **Dialoge und Kern:** Dateioperationen, Übertragungen, Umbenennen, Eigenschaften, Vergleich, Schnellansicht, Netz, Sofortsuche,
+     Meldungen aus `dm-core` (dort Fehlerarten statt fertiger Sätze, wo das Programm sie auswertet).
+   - 8.4 **Formate, Suche, Englisch:** Datum, Uhrzeit, Zahlen und Sortierung nach der Region des Systems. Kurzsyntax der Suche: deutsche und
+     englische Schlüssel gelten immer (`größer:`/`larger:`, geht großteils schon), die Filterknöpfe schreiben sie in der Sprache der Oberfläche.
+     Neue Namen („Neuer Ordner“, „Kopie“) in der Sprache der Oberfläche. Englische Texte vollständig, vom Nutzer durchgesehen.
+   - 8.5 **Prüfen und Paket:** alle Ansichten auf Englisch und mit künstlich verlängerten Texten (weitere Sprachen), auch bei 680 px und
+     Schrift 150 %; Menüeintrag und Paketbeschreibung auf Englisch mit deutscher Fassung, README mit englischen Bildern, `CONTRIBUTING.md` mit Anleitung zum Übersetzen.
+     Die Prüfhilfen, die Menütexte auf Deutsch erwarten (`DM_SEITENMENUE`, `dev/sandbox-pruefen.sh`), laufen fest auf Deutsch.
+     Danach Testpaket, Release (Vorschlag 0.5.0) nur auf Ansage.
+   **Entschieden (Nutzer, 2026-12-13):** Start mit Deutsch und Englisch, weitere Sprachen auf Anfrage. Vorerst bleibt es bei der Planung; in der
+   README vermerkt. Nicht enthalten: Doku und Code-Kommentare bleiben deutsch.
+
 **Vorbereitung auf das öffentliche Repo** (Auftrag des Nutzers 2026-12-13, umgesetzt am selben Tag; Aufbau wie bei den
 Schwesterprojekten): README auf Englisch mit Bildern (`docs/images/`), `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`,
 `THIRD-PARTY-LICENSES.txt` (`dev/third-party-licenses.py`, auch im Paket), `deny.toml`, CI (`.github/workflows/ci.yml`), Vorlagen für

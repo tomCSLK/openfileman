@@ -45,6 +45,9 @@ Ordner mit 100 000 Dateien flüssig anzeigt, eine Datei per Ziehen in Firefox ho
 
 ### Prüfstein-Prototyp (Stand 2026-12-09)
 
+Die beiden Prototypen sind seit 2026-12-13 nicht mehr im Repo (Wunsch des Nutzers), nur noch in der Historie (bis Commit
+`431f44f`).
+
 `prototyp/` (Crate `dm-pruefstein`, Wegwerfcode): GTK 4.14 + libadwaita 1.5 über gtk4-rs 0.11, Ordner lesen über
 GIO (`enumerate_children` in Stapeln, asynchron), `GtkColumnView` mit Filter- und Sortiermodell, Ziehen als
 `GdkFileList`, Zwischenablage mit `x-special/gnome-copied-files` + Dateiliste + Text. Testordner
@@ -849,6 +852,8 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      **Umgesetzt 2026-12-12.** Vier Symbolentwürfe auf der Leinwand (SVG in `docs/entwurf/symbol/`), der Nutzer hat
      **B „Ordner mit Lupe“** gewählt. Eingebaut als `packaging/linux/icons/hicolor/` (farbig und einfarbig), im
      Menüeintrag, im Autostart (vorhandene Einträge bekommen das neue Symbol beim nächsten Start) und im Dialog „Info“.
+     **Neue Vorschläge 2026-12-13** (Nutzer: wirkt klein, Ordner mit „o“ gewünscht): Tafel `ProgrammsymbolO`, SVG `e-` bis `i-`,
+     noch nicht entschieden. Das heutige füllt in der Leiste 26 × 25 von 32 Pixeln, die neuen etwa 29 × 27.
      Beschreibung für die Softwareverwaltung: `packaging/linux/…metainfo.xml` (AppStream, englisch und deutsch); bei
      neuer Version oben einen Eintrag unter `releases` anlegen, ein Test achtet darauf.
      Geprüft im Ubuntu-24.04-Container (Basis von Zorin 18): Installieren, Aktualisieren, erneut Einspielen, Entfernen.
@@ -912,10 +917,10 @@ Meldungen. Inhalt und Historie auf Zugangsdaten, Adressen und Namen durchsucht: 
 Dateien eines erfundenen Benutzers „alex“ und entstehen in einer Abriegelung, nie aus dem echten Persönlichen Ordner.
 Kein `cargo fmt` (der Code folgt nicht dem rustfmt-Standard).
 **Befunde der CI** (Ubuntu 24.04): Dort sperrt AppArmor ab Werk die Sandbox (`kernel.apparmor_restrict_unprivileged_userns=1`; Zorin
-schaltet das ab), also keine Vorschaubilder, PDF-Seiten, 7z/RAR; beim Entpacken erscheint dann fälschlich „Das Archiv ist
-leer“. Steht in der README, behoben ist es nicht (Vorschlag: AppArmor-Profil im Paket und richtige Meldung, nach „go“).
+schaltet das ab; Ubuntu selbst gibt „Dateien“ mit dem Profil `/etc/apparmor.d/nautilus` frei), also keine Vorschaubilder, PDF-Seiten, 7z/RAR; beim Entpacken erscheint dann fälschlich „Das Archiv ist
+leer“. Steht in der README, behoben ist es nicht (Vorschlag: gleiches Profil `/etc/apparmor.d/openfileman` im Paket und richtige Meldung, nach „go“).
 Ebenso offen: `pdftotext` der Inhaltssuche läuft ohne Sandbox.
 **Offen, nur auf Ansage:** umschalten; direkt danach in GitHub „Private vulnerability reporting“ einschalten (`SECURITY.md`
-verweist darauf, geht erst bei öffentlichen Repos). Entscheidung des Nutzers: ob `prototyp/` und `prototyp-cosmic/` aus dem Repo sollen.
+verweist darauf, geht erst bei öffentlichen Repos). Das macht der Nutzer später (2026-12-13).
 
 Danach: Arbeitsbereiche (noch nicht näher beschrieben), erstes Release und die Einbindung in die eigene Distro.

@@ -7,4 +7,6 @@
 # Bau und Testdaten
 target/
 **/*.rs.bk
-/prototyp/testdaten/
+# Reste der entfernten Prototypen (Bau, 100 000 Testdateien)
+/prototyp/
+/prototyp-cosmic/

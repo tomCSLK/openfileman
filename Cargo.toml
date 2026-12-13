@@ -1,8 +1,6 @@
 [workspace]
 resolver = "3"
 members = ["crates/dm-core", "crates/dm-app"]
-# Wegwerf-Prototypen mit eigenem Cargo.lock
-exclude = ["prototyp", "prototyp-cosmic"]
 
 [workspace.package]
 version = "0.3.1"

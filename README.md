@@ -50,9 +50,9 @@ This needs a current stable [Rust toolchain](https://rustup.rs) (edition 2024). 
 `cargo run --release -p dm-app -- ~/Documents`. Thumbnails, PDF pages and text from PDF files then need `bubblewrap` and
 `poppler-utils`; network folders need `gvfs-backends`, video and music `libgtk-4-media-gstreamer`.
 
-**On Ubuntu** (24.04 and newer) the system does not allow `bubblewrap` to create its sandbox by default. openfileman then
-shows no thumbnails, no PDF pages and cannot read 7z and RAR archives; everything else works. Debian and Zorin OS are not
-affected.
+**On Ubuntu 24.04** the system does not allow `bubblewrap` to create its sandbox by default. openfileman then shows no
+thumbnails, no PDF pages and cannot read 7z and RAR archives. Zorin OS 18 is not affected; newer Ubuntu versions and Debian
+have not been tested yet.
 
 openfileman becomes the default file manager only if you choose so in its settings (`Ctrl+,`), and can be switched back
 there.

@@ -10,6 +10,7 @@ pub mod discover;
 pub mod entry;
 pub mod extract;
 pub mod index;
+pub mod label;
 pub mod listing;
 pub mod markdown;
 pub mod net;

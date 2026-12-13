@@ -968,9 +968,36 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
    - 7.6 **Prüfrunde:** Prüfliste für den Nutzer mit allem, was hier nicht prüfbar war (Super+E, USB-Stick, Anmeldung,
      SMB/SFTP, RAR, Touchpad, Ziehen mit der Maus); Befunde beheben, dazu Tempo und Speicher im Dauerbetrieb messen.
      **Prüfliste erstellt 2026-12-13** (50 Punkte in 10 Abschnitten): `~/Dokumente/openfileman-Pruefliste-0.3.3.docx` und `.pdf`,
-     Rückmeldung des Nutzers mit den Nummern offen. Zum Speicher: Der Dienst des Nutzers belegte nach gut 1,5 Stunden mit offenem
-     Fenster 440 MB (davon 333 MB eigener Speicher, noch die Fassung vor 0.3.3); ohne Fenster waren es in 6.1 rund 170 MB. Ursache
-     offen, in 7.6 untersuchen.
+     Rückmeldung des Nutzers mit den Nummern offen.
+     **Speicher im Dauerbetrieb, behoben 2026-12-13** (`service::limit_memory`, noch in keinem Testpaket): Beim Nutzer 290 bis 440 MB
+     mit offenem Fenster. Ursache: Jede Änderung in einem überwachten Ordner schreibt den Suchindex neu (rund 90 MB, höchstens
+     alle 10 s), und glibc behielt die freigegebenen Blöcke. Jetzt gehen Blöcke ab 1 MB sofort ans System zurück. Gemessen in
+     einer getrennten Sitzung, 9 Runden Blättern, Tabs, Vergleich, Suche: vorher 327 bis 546 MB, jetzt gleichbleibend 274 MB
+     (davon rund 100 MB Programm und Grafiktreiber); nur Suchindex und Änderungen: vorher bis 396, jetzt 231 MB.
+     *Rechenzeit:* beim Nutzer 35 bis 45 % eines Kerns, aber nur während der Bedienung. In Ruhe 0 %; bei Maus, Mausrad und
+     Pfeiltasten etwa wie „Dateien“ oder darunter (Mausrad 32 gegen 81 %, Pfeiltasten 59 gegen 75 %). Nichts geändert.
+     Offen: mehrere Tage beim Nutzer (Punkt 50 der Prüfliste).
+   - 7.7 **Wünsche aus der Prüfrunde** (Nutzer, 2026-12-13; „go“ für a und b am selben Tag, ohne Entwurfsbild vorab):
+     - 7.7a **Eigener Dialog „Ordner wählen“**, umgesetzt (`folderpick.rs`), Test durch den Nutzer offen. Ersetzt das GNOME-Fenster
+       (`gtk::FileDialog`) bei „Entpacken nach …“ und „Neue Fenster öffnen mit“. Links Orte und Laufwerke, rechts Pfadleiste und
+       Unterordner, unten das Ziel: der markierte Ordner, ohne Markierung der geöffnete. „Neuer Ordner“ oben rechts. Ohne
+       Schreibrecht bleibt „Entpacken“ gesperrt, mit Grund; Netzorte nur beim Startordner (Entpacken geht nur lokal).
+       Tasten: ↑↓, Tippen springt zum Namen, Enter hinein, Rücktaste/Alt+Hoch hinauf, Strg+Enter nimmt das Ziel, Strg+L Pfad,
+       Strg+H Verstecktes, Strg+Umschalt+N, F5, Esc. Geprüft mit echten Tasten unter Wayland, 680 px, Schrift 150 %, hell, dunkel,
+       hoher Kontrast, Namen für Vorleseprogramme. **Nicht im Entwurf.**
+     - 7.7b **Laufwerksbezeichnung ändern**, umgesetzt (`drives.rs`, Regeln in `dm-core/label.rs`), Test durch den Nutzer offen.
+       „Umbenennen …“ im Kontextmenü der Seitenleiste, nur Wechseldatenträger, über UDisks2 (kein Passwort). Ablauf: ansehen,
+       fragen, aushängen, `SetLabel`, wieder einhängen; offene Bereiche kehren in ihren Ordner zurück, auch wenn es scheitert.
+       Regeln stehen unter dem Feld: FAT 11 Zeichen ohne Umlaute und in Großbuchstaben, exFAT 11, NTFS 32, ext4 16 Bytes. Leer
+       entfernt die Bezeichnung. Belegt: GNOME fragt nach, beim Abbrechen bleibt alles. exFAT braucht `exfatprogs`; das Paket
+       installiert es fest mit (Nutzer, 2026-12-13). Fehlt ein Werkzeug trotzdem, nennt ein Dialog den Befehl. Verschlüsselte Sticks (LUKS) gehen noch nicht.
+       Geprüft am echten UDisks2, nur mit Abbildern (FAT32, ext4, NTFS; exFAT nur die Meldung). **Nicht im Entwurf.**
+     - Paketliste ergänzt (Nutzer, 2026-12-13): empfohlen jetzt auch `7zip-rar`, HEIC/AVIF, WebP, SVG, UDisks2, `dosfstools`,
+       `ntfs-3g`. Beim Nutzer fehlten nur `exfatprogs` und `7zip-rar`. **RAR entpacken ist weiter ungeprüft** (kein Testarchiv).
+     - 7.7c **Wechseldatenträger formatieren**, später, eigenes „go“: `Block.Format` über UDisks2, nur Wechseldatenträger, mit deutlicher
+       Rückfrage (Name, Größe, Inhalt geht verloren). Prüfen nur an künstlichen Abbildern, nie an echten Geräten.
+     Beim Prüfen gefunden: GNOME Shell 46 stürzt in der Testsitzung ab, wenn ein Programm mit offenem Menü hart beendet wird (auch
+     mit 0.3.2). Strg+Q und Alt+F4 lösen es nicht aus, das offene Menü nimmt sie nicht an. Die Prüfhilfe schließt Menüs jetzt vorher.
    Nicht enthalten, nur auf Wunsch: mehrteilige Archive, Lesezeichen in der Seitenleiste (2026-12-11 nicht gewählt).
 
 **Vorbereitung auf das öffentliche Repo** (Auftrag des Nutzers 2026-12-13, umgesetzt am selben Tag; Aufbau wie bei den

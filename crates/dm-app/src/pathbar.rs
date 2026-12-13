@@ -286,7 +286,7 @@ pub fn special_place(file: &gio::File) -> Option<(&'static str, &'static str)> {
 }
 
 /// Pfad für den Textmodus: unter dem Home-Ordner mit `~`.
-fn display_path(file: &gio::File) -> String {
+pub fn display_path(file: &gio::File) -> String {
     if let Some(p) = file.path().filter(|_| file.has_uri_scheme("file")) {
         let home = glib::home_dir();
         if p == home {

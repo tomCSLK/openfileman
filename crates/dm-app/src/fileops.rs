@@ -924,18 +924,10 @@ pub fn extract_to(ctx: &Ctx, pane: &Rc<Pane>) {
     if let Some(dir) = test_env("DM_ENTPACKEN_NACH") {
         return go(gio::File::for_path(dir));
     }
-    let d = gtk::FileDialog::builder()
-        .title("Entpacken nach")
-        .accept_label("Entpacken")
-        .initial_folder(&pane.location())
-        .modal(true)
-        .build();
-    d.select_folder(Some(&ctx.window), None::<&gio::Cancellable>, move |r| {
-        // Fehler heißt hier: abgebrochen
-        if let Ok(dest) = r {
-            go(dest);
-        }
-    });
+    let o = crate::folderpick::Options { title: "Entpacken nach", accept: "Entpacken", write: true };
+    // Archiv im Netz oder in „Zuletzt verwendet“: beim persönlichen Ordner anfangen
+    let start = Some(pane.location()).filter(|f| f.is_native()).unwrap_or_else(|| gio::File::for_path(glib::home_dir()));
+    crate::folderpick::show(&ctx.window, o, &start, go);
 }
 
 fn start_extract(ctx: &Ctx, pane: &Rc<Pane>, archives: Vec<String>, dest: gio::File, password: Option<String>) {
@@ -1144,7 +1136,7 @@ pub fn rename(ctx: &Ctx, pane: &Rc<Pane>) {
 }
 
 /// Kleines Feld für einen Namen, an `anchor` geheftet. `taken` liefert eine Meldung, wenn der Name nicht geht.
-fn name_popover(
+pub(crate) fn name_popover(
     anchor: &gtk::Widget,
     title: &str,
     initial: &str,

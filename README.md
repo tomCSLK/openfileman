@@ -48,7 +48,7 @@ sudo apt install ./target/debian/openfileman_*.deb
 
 This needs a current stable [Rust toolchain](https://rustup.rs) (edition 2024). To run it without installing:
 `cargo run --release -p dm-app -- ~/Documents`. Thumbnails, PDF pages and text from PDF files then need `bubblewrap` and
-`poppler-utils`; network folders need `gvfs-backends`, video and music `libgtk-4-media-gstreamer`.
+`poppler-utils`; renaming exFAT drives needs `exfatprogs`, network folders need `gvfs-backends`, video and music `libgtk-4-media-gstreamer`.
 
 Ubuntu 24.04 lets only programs with an AppArmor profile create such a sandbox. The package brings that profile
 (`/etc/apparmor.d/openfileman`), so thumbnails, PDF pages, 7z and RAR work there as well; the CI checks this on a stock

@@ -7,6 +7,18 @@ test packages.
 
 ## [Unreleased]
 
+### Added
+
+- Own folder dialog for "Entpacken nach …" and the start folder in the settings, instead of the one from GNOME; fully usable by
+  keyboard, with "Neuer Ordner".
+- Removable drives can be renamed from the context menu of the sidebar (FAT, NTFS, ext4, exFAT). The package now
+  installs `exfatprogs` for this.
+- The package recommends what RAR archives, HEIC, AVIF, WebP and SVG images and renaming FAT and NTFS drives need.
+
+### Fixed
+
+- Memory no longer grows with use: space freed after updating the search index goes back to the system right away.
+
 ## 0.3.3 - 2026-12-13
 
 ### Added

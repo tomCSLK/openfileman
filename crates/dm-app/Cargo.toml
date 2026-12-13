@@ -45,9 +45,12 @@ auswählt.
 # gvfs, die Netzlaufwerke in der Suche über gvfs-fuse; auf Zorin ist beides dabei.
 # poppler-utils liest für die Inhaltssuche den Text aus PDF-Dateien und zeichnet die Seiten der Schnellansicht
 # bwrap (bubblewrap) schottet die Programme ab, die Vorschaubilder und PDF-Seiten erzeugen
-# Empfohlen: GStreamer für Video und Musik in der Schnellansicht, 7z für die Inhaltsliste seltener Archive
-depends = "$auto, poppler-utils, bubblewrap"
-recommends = "gvfs-backends, gvfs-fuse, libgdk-pixbuf2.0-bin, libgtk-4-media-gstreamer, gstreamer1.0-plugins-good, gstreamer1.0-libav, 7zip | p7zip-full"
+# exfatprogs (klein, 0,2 MB) zum Umbenennen von Sticks mit exFAT; fest dabei auf Wunsch des Nutzers (2026-12-13)
+# Empfohlen: GStreamer für Video und Musik in der Schnellansicht, 7z für seltene Archive, 7zip-rar zum Entpacken von RAR
+# (Ubuntu: multiverse; ohne diese Quelle übergeht apt es), Bildformate HEIC/AVIF, WebP und SVG, UDisks2 mit den Werkzeugen
+# für FAT und NTFS (Laufwerke einhängen und umbenennen)
+depends = "$auto, poppler-utils, bubblewrap, exfatprogs"
+recommends = "gvfs-backends, gvfs-fuse, libgdk-pixbuf2.0-bin, libgtk-4-media-gstreamer, gstreamer1.0-plugins-good, gstreamer1.0-libav, 7zip | p7zip-full, 7zip-rar, heif-gdk-pixbuf, heif-thumbnailer, webp-pixbuf-loader, librsvg2-common, udisks2, dosfstools, ntfs-3g"
 # Früherer Name der Testpakete: wird beim Einspielen ersetzt
 conflicts = "dateimanager"
 replaces = "dateimanager"

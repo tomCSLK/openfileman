@@ -59,6 +59,21 @@ pub fn is_service_start() -> bool {
     std::env::args_os().nth(1).is_some_and(|a| a == SERVICE_ARG)
 }
 
+/// Große Blöcke (ab 1 MB) einzeln vom System holen und beim Freigeben sofort zurückgeben. glibc hebt diese Grenze von selbst
+/// auf bis zu 32 MB an und behält die Blöcke dann; weil jedes Nachziehen des Suchindex ihn neu schreibt (rund 90 MB), wuchs
+/// der Speicher so um 100 bis 150 MB. Beim Start aufrufen, bevor etwas Großes angelegt wird.
+pub fn limit_memory() {
+    #[cfg(target_env = "gnu")]
+    {
+        const M_MMAP_THRESHOLD: i32 = -3;
+        unsafe extern "C" {
+            fn mallopt(param: i32, value: i32) -> i32;
+        }
+        // Sicher: stellt nur die Speicherverwaltung ein, gültige Werte, noch kein zweiter Faden
+        unsafe { mallopt(M_MMAP_THRESHOLD, 1 << 20) };
+    }
+}
+
 /// Nach dem Schließen eines Fensters: freien Speicher ans System zurückgeben. Von selbst behält ihn glibc, und der
 /// Hintergrundbetrieb läuft den ganzen Tag.
 pub fn release_memory() {

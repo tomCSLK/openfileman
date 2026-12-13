@@ -201,20 +201,16 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
             if id != "waehlen" {
                 return settings::update(|s| s.start = Start::from_id(id));
             }
-            let d = gtk::FileDialog::builder().title("Neue Fenster öffnen mit").accept_label("Auswählen").modal(true).build();
+            let Some(win) = win.upgrade() else { return };
             let own = settings::get().start_folder;
-            if !own.is_empty() {
-                d.set_initial_folder(Some(&gio::File::for_uri(&own)));
-            }
-            d.select_folder(win.upgrade().as_ref(), None::<&gio::Cancellable>, move |r| {
-                // Fehler heißt hier: abgebrochen
-                if let Ok(f) = r {
-                    settings::update(|s| {
-                        s.start = Start::Own;
-                        s.start_folder = f.uri().to_string();
-                    });
-                    refresh();
-                }
+            let from = if own.is_empty() { gio::File::for_path(glib::home_dir()) } else { gio::File::for_uri(&own) };
+            let o = crate::folderpick::Options { title: "Neue Fenster öffnen mit", accept: "Auswählen", write: false };
+            crate::folderpick::show(&win, o, &from, move |f| {
+                settings::update(|s| {
+                    s.start = Start::Own;
+                    s.start_folder = f.uri().to_string();
+                });
+                refresh();
             });
         },
     );

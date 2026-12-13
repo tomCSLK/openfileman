@@ -9,7 +9,9 @@ mod compare;
 mod connect;
 mod contextmenu;
 mod dnd;
+mod drives;
 mod fileops;
+mod folderpick;
 mod format;
 mod icons;
 mod item;
@@ -43,6 +45,7 @@ use gtk::{gio, glib};
 const APP_ID: &str = "io.github.tomcslk.openfileman";
 
 fn main() -> glib::ExitCode {
+    service::limit_memory();
     let mut flags = gio::ApplicationFlags::HANDLES_OPEN;
     // Prüf-Schnappschuss läuft getrennt von einem offenen Dateimanager
     if std::env::var_os("DM_SCHNAPPSCHUSS").is_some() {

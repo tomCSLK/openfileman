@@ -52,6 +52,30 @@ const TILES: [Tile; 6] = [
 
 const FOLDER: &str = "M3 6h6l2 2h10v11H3z";
 
+/// Orte für „Ordner wählen“: persönlicher Ordner, Benutzerordner, Laufwerke, mit `net` auch verbundene Netzorte.
+pub fn places(net: bool) -> Vec<(String, &'static str, gio::File)> {
+    let home = glib::home_dir();
+    let mut out = vec![("Persönlicher Ordner".to_string(), HOME, gio::File::for_path(&home))];
+    for t in &TILES {
+        // Nicht eingerichtete Benutzerordner zeigen auf den persönlichen
+        if let Some(p) = glib::user_special_dir(t.dir).filter(|p| *p != home && p.is_dir()) {
+            out.push((t.label.to_string(), t.path, gio::File::for_path(p)));
+        }
+    }
+    out.push(("System".into(), DRIVE, gio::File::for_path("/")));
+    let mut mounts: Vec<gio::Mount> = gio::VolumeMonitor::get().mounts().into_iter().filter(|m| !m.is_shadowed()).collect();
+    mounts.sort_by_key(|m| (!m.root().is_native(), m.name().to_lowercase()));
+    for m in mounts {
+        let root = m.root();
+        if root.is_native() {
+            out.push((m.name().to_string(), DRIVE, root));
+        } else if net {
+            out.push((m.name().to_string(), SERVER, root));
+        }
+    }
+    out
+}
+
 /// Strichsymbol für einen Ort (Tabs): Benutzerordner, Papierkorb, Netz usw. wie in der Seitenleiste.
 pub fn place_icon(file: &gio::File) -> &'static str {
     if file.has_uri_scheme("trash") {
@@ -132,6 +156,8 @@ pub struct Data {
 
 type TextFn = Rc<dyn Fn(&str)>;
 type FileFn = Rc<dyn Fn(&gio::File)>;
+/// Schickt die Bereiche unter einem Ort weg und liefert, was sie an den neuen Ort zurückholt.
+type AsideFn = Rc<dyn Fn(&gio::File) -> Box<dyn FnOnce(&gio::File)>>;
 
 mod node_imp {
     use super::*;
@@ -280,6 +306,8 @@ pub struct Sidebar {
     on_notify: RefCell<Option<TextFn>>,
     /// Vor dem Aushängen: Bereiche, die dort stehen, woanders hin
     on_leave: RefCell<Option<FileFn>>,
+    /// Vor dem Umbenennen eines Laufwerks: wie `on_leave`, mit Rückkehr (7.7)
+    on_aside: RefCell<Option<AsideFn>>,
     /// Prüfhilfe DM_SEITENMENUE nur einmal
     test_menu_done: Cell<bool>,
     /// Prüfhilfe DM_AUFKLAPPEN nur einmal
@@ -398,6 +426,7 @@ impl Sidebar {
                 on_connect: RefCell::new(None),
                 on_notify: RefCell::new(None),
                 on_leave: RefCell::new(None),
+                on_aside: RefCell::new(None),
                 test_menu_done: Cell::new(false),
                 test_expand_done: Cell::new(false),
                 bookmarks_monitor: RefCell::new(None),
@@ -418,7 +447,7 @@ impl Sidebar {
         this.connect_keys();
 
         // Laufwerke und Netz: jetzt und bei jeder Änderung
-        for sig in ["mount-added", "mount-removed", "mount-changed", "volume-added", "volume-removed"] {
+        for sig in ["mount-added", "mount-removed", "mount-changed", "volume-added", "volume-removed", "volume-changed"] {
             let w = Rc::downgrade(&this);
             this.volumes.connect_local(sig, false, move |args| {
                 if let Some(s) = w.upgrade() {
@@ -494,6 +523,11 @@ impl Sidebar {
     /// Vor dem Aushängen eines Orts aufgerufen (Wurzel des Orts).
     pub fn connect_leave(&self, f: impl Fn(&gio::File) + 'static) {
         *self.on_leave.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Laufwerk kurz aushängen: Bereiche verlassen den Ort und kehren danach zurück.
+    pub fn connect_aside(&self, f: impl Fn(&gio::File) -> Box<dyn FnOnce(&gio::File)> + 'static) {
+        *self.on_aside.borrow_mut() = Some(Rc::new(f));
     }
 
     fn notify(&self, text: &str) {
@@ -687,6 +721,18 @@ impl Sidebar {
                 }
             }));
         }
+        let volume = d.mount.as_ref().and_then(|m| m.volume()).or_else(|| d.volume.clone());
+        if d.kind == Kind::Drive
+            && let Some(v) = volume.filter(crate::drives::may_rename)
+        {
+            menu.append(&separator());
+            let w2 = w.clone();
+            add(&menu, &mut items, draw::RENAME, "Umbenennen …", Box::new(move || {
+                if let Some(s) = w2.upgrade() {
+                    s.rename_drive(v.clone());
+                }
+            }));
+        }
         if d.kind == Kind::Found
             && let Some(f) = d.file.clone()
         {
@@ -748,6 +794,131 @@ impl Sidebar {
             b.grab_focus();
         }
         items
+    }
+
+    /// Bezeichnung eines Wechseldatenträgers ändern (7.7): erst ansehen, dann fragen.
+    fn rename_drive(self: &Rc<Self>, v: gio::Volume) {
+        use crate::drives::Refusal;
+        let Some(device) = v.identifier("unix-device") else { return };
+        let w = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let r = crate::drives::inspect(&device).await;
+            let Some(s) = w.upgrade() else { return };
+            match r {
+                Ok(disk) => s.ask_label(v, disk),
+                Err(Refusal::Text(t)) => s.notify(&t),
+                Err(Refusal::Package(fs, package)) => {
+                    let body = format!(
+                        "Zum Umbenennen von Laufwerken mit {fs} braucht das System das Paket „{package}“. \
+                         Im Terminal installieren mit:\n\nsudo apt install {package}"
+                    );
+                    let d = adw::AlertDialog::new(Some("Ein Paket fehlt"), Some(&body));
+                    d.add_response("close", "Schließen");
+                    d.present(Some(&s.root));
+                }
+            }
+        });
+    }
+
+    fn ask_label(self: &Rc<Self>, v: gio::Volume, disk: crate::drives::Disk) {
+        let body = v.get_mount().map(|_| "Das Laufwerk wird dafür kurz ausgehängt und gleich wieder eingehängt.");
+        let d = adw::AlertDialog::new(Some("Laufwerk umbenennen"), body);
+        let entry = gtk::Entry::builder().text(&disk.label).placeholder_text("ohne Bezeichnung").activates_default(true).build();
+        crate::access::name(&entry, "Neue Bezeichnung");
+        let rule = dm_core::label::hint(&disk.fs);
+        let hint = gtk::Label::builder().label(&rule).xalign(0.0).wrap(true).max_width_chars(36).build();
+        hint.add_css_class("caption");
+        let bx = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        bx.append(&entry);
+        bx.append(&hint);
+        d.set_extra_child(Some(&bx));
+        d.add_responses(&[("cancel", "Abbrechen"), ("rename", "Umbenennen")]);
+        d.set_response_appearance("rename", adw::ResponseAppearance::Suggested);
+        d.set_default_response(Some("rename"));
+        d.set_close_response("cancel");
+        d.set_response_enabled("rename", false);
+        let (d2, fs, old) = (d.downgrade(), disk.fs.clone(), disk.label.clone());
+        entry.connect_changed(move |e| {
+            let r = dm_core::label::check(&fs, &e.text());
+            if let Some(d) = d2.upgrade() {
+                d.set_response_enabled("rename", r.as_ref().is_ok_and(|l| *l != old));
+            }
+            hint.set_text(r.as_ref().err().unwrap_or(&rule));
+            if r.is_err() { hint.add_css_class("error") } else { hint.remove_css_class("error") }
+        });
+        let (w, e, disk) = (Rc::downgrade(self), entry.clone(), RefCell::new(Some(disk)));
+        d.connect_response(None, move |_, r| {
+            if r == "rename"
+                && let Some(s) = w.upgrade()
+                && let Some(disk) = disk.take()
+                && let Ok(label) = dm_core::label::check(&disk.fs, &e.text())
+            {
+                s.write_label(v.clone(), disk, label);
+            }
+        });
+        d.present(Some(&self.root));
+        let e = entry.clone();
+        glib::idle_add_local_once(move || {
+            e.grab_focus();
+            e.select_region(0, -1);
+        });
+        if let Some(text) = crate::fileops::test_env("DM_EINGABE") {
+            glib::timeout_add_local_once(std::time::Duration::from_millis(400), move || {
+                entry.set_text(&text);
+                if d.is_response_enabled("rename") {
+                    crate::fileops::test_answer(&d);
+                }
+            });
+        }
+    }
+
+    /// Aushängen, Bezeichnung schreiben, wieder einhängen. Auch wenn das Schreiben scheitert, kommt das Laufwerk zurück.
+    fn write_label(self: &Rc<Self>, v: gio::Volume, disk: crate::drives::Disk, label: String) {
+        let w = Rc::downgrade(self);
+        let name = v.name().to_string();
+        let say = move |t: String| {
+            if let Some(s) = w.upgrade() {
+                s.notify(&t);
+            }
+        };
+        let aside = self.on_aside.borrow().clone();
+        let parent = self.root.root().and_downcast::<gtk::Window>();
+        glib::spawn_future_local(async move {
+            let mut back = None;
+            let mounted = v.get_mount();
+            if let Some(m) = &mounted {
+                let root = m.root();
+                back = aside.map(|f| f(&root));
+                // kurz warten, bis die Bereiche ihre Überwachung dort beendet haben
+                glib::timeout_future(std::time::Duration::from_millis(150)).await;
+                let op = gtk::MountOperation::new(parent.as_ref());
+                if let Err(e) = m.unmount_with_operation_future(gio::MountUnmountFlags::NONE, Some(&op)).await {
+                    if let Some(back) = back {
+                        back(&root);
+                    }
+                    if e.matches(gio::IOErrorEnum::Busy) {
+                        say(format!("„{name}“ wird noch benutzt (ein Programm hat dort Dateien offen)"));
+                    } else if !e.matches(gio::IOErrorEnum::FailedHandled) && !e.matches(gio::IOErrorEnum::Cancelled) {
+                        say(format!("„{name}“ ließ sich nicht aushängen: {}", e.message()));
+                    }
+                    return;
+                }
+            }
+            let written = disk.set_label(&label).await;
+            let again = if mounted.is_some() { Some(disk.mount().await) } else { None };
+            if let (Some(Ok(root)), Some(back)) = (&again, back) {
+                back(root);
+            }
+            let done = match written {
+                Ok(()) if label.is_empty() => "Bezeichnung entfernt".to_string(),
+                Ok(()) => format!("Das Laufwerk heißt jetzt „{label}“"),
+                Err(e) => format!("„{name}“ ließ sich nicht umbenennen: {e}"),
+            };
+            say(match again {
+                Some(Err(e)) => format!("{done}, ließ sich aber nicht wieder einhängen: {e}"),
+                _ => done,
+            });
+        });
     }
 
     /// Namen eines Netz-Lesezeichens ändern (Datei wie bei Nautilus).

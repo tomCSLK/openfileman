@@ -538,6 +538,27 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
         }
     });
     let w = Rc::downgrade(&win);
+    sidebar.connect_aside(move |root| {
+        let home = gio::File::for_path(glib::home_dir());
+        let mut left = Vec::new();
+        for p in w.upgrade().map(|w| w.all_panes()).unwrap_or_default() {
+            let loc = p.location();
+            let inside = if loc.equal(root) { Some(std::path::PathBuf::new()) } else { root.relative_path(&loc) };
+            if let Some(inside) = inside {
+                p.navigate(home.clone());
+                left.push((Rc::downgrade(&p), inside));
+            }
+        }
+        Box::new(move |root| {
+            for (p, inside) in left {
+                // Wer inzwischen woanders ist, bleibt dort
+                if let Some(p) = p.upgrade().filter(|p| p.location().equal(&home)) {
+                    p.navigate(if inside.as_os_str().is_empty() { root.clone() } else { root.resolve_relative_path(inside) });
+                }
+            }
+        })
+    });
+    let w = Rc::downgrade(&win);
     sidebar.connect_connect(move || {
         if let Some(w) = w.upgrade() {
             gio::prelude::ActionGroupExt::activate_action(&w.window, "connect-server", None);
@@ -1940,6 +1961,9 @@ fn add_actions(win: &Rc<Win>) {
     let weak = window.downgrade();
     keys.connect_key_pressed(move |_, key, _, mods| {
         use gtk::gdk::{Key, ModifierType as M};
+        if weak.upgrade().is_some_and(|w| crate::folderpick::key(w.upcast_ref(), key, mods)) {
+            return glib::Propagation::Stop;
+        }
         if key != Key::F3 {
             return glib::Propagation::Proceed;
         }
@@ -2117,6 +2141,17 @@ fn add_actions(win: &Rc<Win>) {
     });
 }
 
+/// Nur für den Prüfmodus: offene Menüs vor dem Beenden schließen. GNOME Shell 46 stürzt unter Wayland ab, wenn ein
+/// Programm mit offenem Menü hart endet (im Betrieb nicht möglich: ein offenes Menü nimmt Strg+Q und Alt+F4 nicht an).
+fn close_popovers() {
+    for w in gtk::Window::list_toplevels() {
+        for _ in 0..20 {
+            let Some(p) = find_popover(&w) else { break };
+            p.set_visible(false);
+        }
+    }
+}
+
 fn find_popover(w: &gtk::Widget) -> Option<gtk::Popover> {
     let mut child = w.first_child();
     while let Some(c) = child {
@@ -2212,6 +2247,10 @@ fn snapshot_and_quit(window: &adw::ApplicationWindow, path: std::path::PathBuf) 
             }
         }
         if let Some(app) = w.application() {
+            close_popovers();
+            if let Some(d) = gtk::gdk::Display::default() {
+                d.sync();
+            }
             app.quit();
         }
     });

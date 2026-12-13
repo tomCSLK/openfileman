@@ -18,7 +18,7 @@ pub const FIRST: usize = 2000;
 pub const FLUSH: Duration = Duration::from_millis(300);
 
 const GIO_ATTRS: &str = "standard::name,standard::display-name,standard::target-uri,standard::type,standard::size,standard::is-symlink,\
-                         standard::fast-content-type,time::modified";
+                         standard::fast-content-type,time::modified,trash::orig-path,trash::deletion-date";
 
 #[derive(Clone, Debug)]
 pub enum Source {
@@ -170,7 +170,9 @@ fn gio_entry(info: &gio::FileInfo) -> Entry {
     );
     let display = info.display_name().to_string();
     let e = if display.is_empty() || display == e.display { e } else { e.with_display(display) };
-    e.with_target(info.attribute_string("standard::target-uri").map(|s| s.to_string()))
+    let mut e = e.with_target(info.attribute_string("standard::target-uri").map(|s| s.to_string()));
+    e.trashed = crate::trash::trashed(info).map(Box::new);
+    e
 }
 
 /// Einzelne Einträge eines Ordners neu lesen (Live-Aktualisierung). `None`: gibt es nicht (mehr).

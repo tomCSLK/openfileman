@@ -30,7 +30,15 @@ pub mod draw {
     pub const OTHER_PANE: &str = "M3 4h18v16H3zM12 4v16M6 12h4M8 10l2 2-2 2";
     pub const COMPRESS: &str = "M3 4h18v4H3zM5 8v12h14V8M10 12h4";
     pub const EXTRACT: &str = "M3 4h18v4H3zM5 8v12h14V8M12 17.5v-6M9.5 14l2.5-2.5 2.5 2.5";
+    pub const DUPLICATE: &str = "M8 8h12v12H8zM4 16V4h12M14 11v6M11 14h6";
+    /// Datei mit gebogenem Pfeil (Verknüpfung)
+    pub const SYMLINK: &str = "M6 3h8l4 4v14H6zM9 17a4 4 0 0 1 4-4h2M13 10.5l2.5 2.5-2.5 2.5";
+    pub const FILE: &str = "M6 3h8l4 4v14H6zM14 3v4h4";
+    pub const TEMPLATE: &str = "M6 3h8l4 4v14H6zM9 11h6M9 14h6M9 17h4";
     pub const INFO: &str = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7h.01";
+    pub const EYE: &str = "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z";
+    /// Wiederherstellen (Papierkorb)
+    pub const RESTORE: &str = "M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3";
     pub const PLAY: &str = "M7 4.5v15l12-7.5z";
     pub const BACK: &str = "M15 18l-6-6 6-6";
     pub const FORWARD: &str = super::CHEVRON;
@@ -228,7 +236,7 @@ mod tests {
         use super::draw::*;
         for p in [
             CUT, COPY, RENAME, TRASH, OPEN, APPS, TAB, TERMINAL, LINK, OTHER_PANE, COMPRESS, EXTRACT, INFO, PLAY, BACK, FORWARD,
-            NEW_FOLDER, NEW_FILE, PASTE, FOLDER, SERVER, DISK, EJECT, PLUS, MINUS, CLOSE, FULLSCREEN, TURN_LEFT, TURN_RIGHT,
+            DUPLICATE, SYMLINK, FILE, TEMPLATE, NEW_FOLDER, NEW_FILE, PASTE, FOLDER, SERVER, DISK, EJECT, PLUS, MINUS, CLOSE, FULLSCREEN, TURN_LEFT, TURN_RIGHT,
             SIDEBAR, UP, RELOAD, MENU, HOME, RECENT, DOWN, SORT, FILTER, DETAILS, LIST, PREVIEW, SPLIT, SLIDERS, SEARCH,
         ] {
             assert!(gtk::gsk::Path::parse(p).is_ok(), "{p}");

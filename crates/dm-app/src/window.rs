@@ -11,8 +11,10 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use dm_core::KindFilter;
+use dm_core::templates::Template;
 use gtk::{gio, glib};
 
+use crate::fileops::New;
 use crate::icons::{self, draw};
 use crate::pane::{Pane, ViewMode};
 use crate::pathbar::{PathBar, special_place};
@@ -70,6 +72,10 @@ struct Win {
     new_btn: gtk::MenuButton,
     /// „Entpacken“, nur bei markierten Archiven
     extract: gtk::Box,
+    /// Befehle der Befehlsleiste: überall sonst bzw. im Papierkorb (7.1)
+    cmds: gtk::Box,
+    trash_cmds: gtk::Box,
+    sort_btn: gtk::MenuButton,
     /// Knopf „Übertragungen“ in der Statuszeile samt Karte (2.2)
     transfers: Rc<crate::transfers::Panel>,
     /// Liegen Dateien in der Zwischenablage? (für „Einfügen“)
@@ -251,7 +257,7 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
     let header = gtk::WindowHandle::builder().child(&bar).build();
 
     // ─── Befehlsleiste ───
-    let (cmdbar, filter_label, preview_toggle, new_btn, extract) = command_bar();
+    let CommandBar { bar: cmdbar, filter_label, preview: preview_toggle, new_btn, extract, cmds, trash_cmds, sort_btn } = command_bar();
 
     // ─── Statuszeile ───
     let status = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
@@ -388,6 +394,9 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
         filter_label,
         new_btn,
         extract,
+        cmds,
+        trash_cmds,
+        sort_btn,
         transfers,
         clip_files: Cell::new(crate::fileops::clipboard_has_files(&window.clipboard())),
         ops: crate::fileops::Ctx { window: window.clone(), toasts: ops_toasts },
@@ -457,7 +466,7 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
     });
     // Ablegen in diesem Fenster (2.3): das Ergebnis markiert der Bereich, der das Ziel zeigt
     let w = Rc::downgrade(&win);
-    crate::dnd::register_window(&window, move |uris, dest, moving| {
+    crate::dnd::register_window(&window, move |uris, dest, how| {
         let Some(w) = w.upgrade() else { return };
         let active = w.pane();
         let panes = w.all_panes();
@@ -465,7 +474,7 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
             .chain(panes.iter().cloned())
             .find(|p| p.location().equal(&dest))
             .unwrap_or(active);
-        crate::fileops::drop_files(&w.ops, &target, panes, uris, &dest, moving);
+        crate::fileops::drop_files(&w.ops, &target, panes, uris, &dest, how);
     });
     let w = Rc::downgrade(&win);
     crate::fileops::connect_undo_changed(move || {
@@ -1211,7 +1220,19 @@ impl Win {
             self.title.set_text(&format!("{} ⇄ {}", folder_name(&panes[0].location()), folder_name(&panes[1].location())));
             self.search.set_placeholder_text(Some("Im aktiven Bereich suchen (Strg+F)"));
         } else {
-            self.search.set_placeholder_text(Some(&format!("In „{name}“ suchen (Strg+F)")));
+            let hint = if pane.is_trash_root() { "Im Papierkorb suchen (Strg+F)".into() } else { format!("In „{name}“ suchen (Strg+F)") };
+            self.search.set_placeholder_text(Some(&hint));
+        }
+        // Befehlsleiste: im Papierkorb nur, was dort geht
+        let trash = pane.is_trash();
+        if self.trash_cmds.is_visible() != trash {
+            self.cmds.set_visible(!trash);
+            self.trash_cmds.set_visible(trash);
+        }
+        let columns = if pane.is_trash_root() { "trash" } else { "" };
+        if self.sort_btn.widget_name() != columns {
+            self.sort_btn.set_widget_name(columns);
+            self.sort_btn.set_menu_model(Some(&sort_menu(pane.is_trash_root())));
         }
         self.back.set_sensitive(pane.can_go_back());
         self.forward.set_sensitive(pane.can_go_forward());
@@ -1238,7 +1259,11 @@ impl Win {
         self.keys.set_visible(split);
         self.free.set_visible(!split);
         self.timing.set_visible(!split);
-        self.free.set_text(&s.free.map(|f| format!("{} frei", glib::format_size(f))).unwrap_or_default());
+        self.free.set_text(&match (pane.trash_bytes(), s.free) {
+            (Some(b), _) if s.total > 0 => format!("{} im Papierkorb", glib::format_size(b)),
+            (None, Some(f)) => format!("{} frei", glib::format_size(f)),
+            _ => String::new(),
+        });
         self.timing.set_text(&match (s.loading, s.elapsed) {
             (true, _) => "lädt …".to_string(),
             (false, Some(e)) => format!("Gelesen in {} ms", e.as_millis()),
@@ -1303,10 +1328,17 @@ impl Win {
         enable("new-file", !virt);
         self.new_btn.set_sensitive(!virt);
         enable("rename", !typing && n > 0 && !virt);
-        enable("trash", !typing && n > 0 && !virt);
-        // Im Papierkorb heißt Löschen „endgültig“; „Zuletzt verwendet“ zeigt nur Verweise
-        enable("delete", !typing && n > 0 && (!virt || pane.is_trash()));
+        // Im Papierkorb heißt Löschen „endgültig“ (nicht in Ordnern darin); „Zuletzt verwendet“ zeigt nur Verweise
+        enable("trash", !typing && n > 0 && (!virt || pane.is_trash_root()));
+        enable("delete", !typing && n > 0 && (!virt || pane.is_trash_root()));
+        enable("restore", !typing && n > 0 && pane.is_trash_root());
+        enable("empty-trash", !pane.is_trash_root() || pane.status().total > 0);
         enable("undo", !typing && crate::fileops::can_undo());
+        enable("redo", !typing && crate::fileops::can_redo());
+        // 7.3
+        enable("new-from", !virt);
+        enable("duplicate", !typing && n > 0 && !virt);
+        enable("link", !typing && n > 0 && !virt && pane.location().is_native());
         // Zwischenablage (2.2); im Papierkorb und in „Zuletzt verwendet“ wird nichts eingefügt
         enable("copy", !typing && n > 0 && !pane.is_trash());
         enable("cut", !typing && n > 0 && !virt);
@@ -1423,22 +1455,130 @@ fn line_button(b: &impl IsA<gtk::Button>, path: &str, size: i32, width: f32, nam
 }
 
 /// Befehlsleiste wie im Entwurf, mit dessen Strichsymbolen.
-fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton, gtk::Box) {
+struct CommandBar {
+    bar: gtk::Box,
+    filter_label: gtk::Label,
+    preview: gtk::ToggleButton,
+    new_btn: gtk::MenuButton,
+    extract: gtk::Box,
+    cmds: gtk::Box,
+    trash_cmds: gtk::Box,
+    sort_btn: gtk::MenuButton,
+}
+
+/// Menü „Sortieren“; im Papierkorb mit dessen Spalten.
+fn sort_menu(trash: bool) -> gio::Menu {
+    let columns: &[(&str, &str)] = if trash {
+        &[("Name", "name"), ("Ursprungsort", "origin"), ("Gelöscht", "deleted"), ("Größe", "size")]
+    } else {
+        &[("Name", "name"), ("Geändert", "modified"), ("Größe", "size"), ("Typ", "type")]
+    };
+    let menu = gio::Menu::new();
+    let cols = gio::Menu::new();
+    for (label, id) in columns {
+        let item = gio::MenuItem::new(Some(label), None);
+        item.set_action_and_target_value(Some("win.sort-by"), Some(&id.to_variant()));
+        cols.append_item(&item);
+    }
+    menu.append_section(None, &cols);
+    let dir = gio::Menu::new();
+    dir.append(Some("Absteigend"), Some("win.sort-desc"));
+    menu.append_section(None, &dir);
+    menu
+}
+
+/// Befehle im Papierkorb (7.1): statt „Neu“, Ausschneiden usw., die dort nicht gehen.
+fn trash_commands() -> gtk::Box {
+    let group = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let button = |icon: &str, text: &str, action: &str, tip: &str, class: Option<&str>| {
+        let child = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        child.append(&icons::widget(icon, 16, 1.8));
+        child.append(&gtk::Label::new(Some(text)));
+        let b = gtk::Button::builder().child(&child).action_name(action).tooltip_text(tip).focus_on_click(false).build();
+        b.add_css_class("dm-trashcmd");
+        if let Some(c) = class {
+            b.add_css_class(c);
+        }
+        b
+    };
+    group.append(&button(draw::RESTORE, "Wiederherstellen", "win.restore", "Markiertes an den ursprünglichen Ort zurück", None));
+    group.append(&button(draw::CLOSE, "Endgültig löschen", "win.delete", "Endgültig löschen (Entf)", Some("flat")));
+    group.append(&separator());
+    let empty = button(draw::TRASH, "Papierkorb leeren …", "win.empty-trash", "Alles im Papierkorb endgültig löschen", Some("flat"));
+    empty.add_css_class("dm-danger");
+    group.append(&empty);
+    group.append(&separator());
+    group.set_visible(false);
+    group
+}
+
+/// Menü „Neu“: Ordner, leere Datei, darunter die Vorlagen (Unterordner als Untermenü).
+fn fill_new_menu(menu: &gio::Menu, templates: &[Template]) {
+    fn add(menu: &gio::Menu, templates: &[Template]) {
+        for t in templates {
+            // Unterstriche sind im Menütext sonst Kürzelzeichen
+            let label = t.name().replace('_', "__");
+            match t {
+                Template::File(p) => {
+                    let item = gio::MenuItem::new(Some(&label), None);
+                    let uri = gio::File::for_path(p).uri().to_string();
+                    item.set_action_and_target_value(Some("win.new-from"), Some(&uri.to_variant()));
+                    menu.append_item(&item);
+                }
+                Template::Folder(_, inner) => {
+                    let sub = gio::Menu::new();
+                    add(&sub, inner);
+                    menu.append_submenu(Some(&label), &sub);
+                }
+            }
+        }
+    }
+    menu.remove_all();
+    let basic = gio::Menu::new();
+    basic.append(Some("Ordner"), Some("win.new-folder"));
+    basic.append(Some("Leere Datei"), Some("win.new-file"));
+    menu.append_section(None, &basic);
+    if dm_core::templates::dir().is_some_and(|d| d.is_dir()) {
+        let from = gio::Menu::new();
+        add(&from, templates);
+        from.append(Some("Ordner „Vorlagen“ öffnen"), Some("win.open-templates"));
+        menu.append_section(Some("Aus Vorlage"), &from);
+    }
+}
+
+fn command_bar() -> CommandBar {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     bar.add_css_class("dm-commandbar");
 
     let (child, _) = labeled(icons::widget(draw::PLUS, 15, 2.0), "Neu");
     let new_menu = gio::Menu::new();
-    new_menu.append(Some("Ordner"), Some("win.new-folder"));
-    new_menu.append(Some("Leere Datei"), Some("win.new-file"));
+    fill_new_menu(&new_menu, &crate::fileops::templates());
     let new_btn = gtk::MenuButton::builder()
         .child(&child)
         .menu_model(&new_menu)
         .tooltip_text("Neu (Ordner: Strg+Umschalt+N)")
         .build();
     new_btn.add_css_class("dm-new");
-    bar.append(&new_btn);
-    bar.append(&separator());
+    // Vorlagen: einmal gleich, dann bei jedem Öffnen neu lesen (das Menü zieht nach, falls sich etwas geändert hat)
+    let reload = move || {
+        let menu = new_menu.clone();
+        glib::spawn_future_local(async move {
+            let before = crate::fileops::templates();
+            let now = crate::fileops::load_templates().await;
+            if now != before {
+                fill_new_menu(&menu, &now);
+            }
+        });
+    };
+    reload();
+    new_btn.connect_active_notify(move |b| {
+        if b.is_active() {
+            reload();
+        }
+    });
+    let cmds = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    cmds.append(&new_btn);
+    cmds.append(&separator());
 
     for (icon, tip, action) in [
         (draw::CUT, "Ausschneiden (Strg+X)", Some("win.cut")),
@@ -1456,23 +1596,15 @@ fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton, g
             Some(a) => b.set_action_name(Some(a)),
             None => b.set_sensitive(false),
         }
-        bar.append(&b);
+        cmds.append(&b);
     }
-    bar.append(&separator());
+    cmds.append(&separator());
+    bar.append(&cmds);
+    let trash_cmds = trash_commands();
+    bar.append(&trash_cmds);
 
-    let sort_menu = gio::Menu::new();
-    let cols = gio::Menu::new();
-    for (label, id) in [("Name", "name"), ("Geändert", "modified"), ("Größe", "size"), ("Typ", "type")] {
-        let item = gio::MenuItem::new(Some(label), None);
-        item.set_action_and_target_value(Some("win.sort-by"), Some(&id.to_variant()));
-        cols.append_item(&item);
-    }
-    sort_menu.append_section(None, &cols);
-    let dir = gio::Menu::new();
-    dir.append(Some("Absteigend"), Some("win.sort-desc"));
-    sort_menu.append_section(None, &dir);
     let (child, _) = labeled(icons::widget(draw::SORT, 16, 1.8), "Sortieren");
-    let sort_btn = gtk::MenuButton::builder().child(&child).menu_model(&sort_menu).build();
+    let sort_btn = gtk::MenuButton::builder().child(&child).menu_model(&sort_menu(false)).build();
     sort_btn.add_css_class("flat");
     bar.append(&sort_btn);
 
@@ -1540,7 +1672,7 @@ fn command_bar() -> (gtk::Box, gtk::Label, gtk::ToggleButton, gtk::MenuButton, g
     split.add_css_class("flat");
     split.add_css_class("dm-toggle");
     bar.append(&split);
-    (bar, filter_label, preview, new_btn, extract)
+    CommandBar { bar, filter_label, preview, new_btn, extract, cmds, trash_cmds, sort_btn }
 }
 
 fn separator() -> gtk::Separator {
@@ -1716,12 +1848,35 @@ fn add_actions(win: &Rc<Win>) {
         w.pane().set_kind_filter(KindFilter::from_id(v.str().unwrap_or("")).unwrap_or_default());
     });
     // Dateioperationen (2.1)
-    add("new-folder", |w| crate::fileops::create(&w.ops, &w.pane(), w.new_btn.upcast_ref(), true));
-    add("new-file", |w| crate::fileops::create(&w.ops, &w.pane(), w.new_btn.upcast_ref(), false));
+    add("new-folder", |w| crate::fileops::create(&w.ops, &w.pane(), w.new_btn.upcast_ref(), New::Folder));
+    add("new-file", |w| crate::fileops::create(&w.ops, &w.pane(), w.new_btn.upcast_ref(), New::File));
+    // Neu aus einer Vorlage (7.3), Ziel: URI der Vorlage
+    let action = gio::SimpleAction::new("new-from", Some(glib::VariantTy::STRING));
+    let weak = Rc::downgrade(win);
+    action.connect_activate(move |_, v| {
+        let (Some(w), Some(uri)) = (weak.upgrade(), v.and_then(|v| v.str())) else { return };
+        if let Some(p) = gio::File::for_uri(uri).path() {
+            crate::fileops::create(&w.ops, &w.pane(), w.new_btn.upcast_ref(), New::Template(p));
+        }
+    });
+    window.add_action(&action);
+    let action = gio::SimpleAction::new("open-templates", None);
+    let weak = Rc::downgrade(win);
+    action.connect_activate(move |_, _| {
+        if let (Some(w), Some(d)) = (weak.upgrade(), dm_core::templates::dir()) {
+            w.add_tab(gio::File::for_path(d), w.active.get() + 1, true);
+        }
+    });
+    window.add_action(&action);
+    add("duplicate", |w| crate::fileops::duplicate(&w.ops, &w.pane()));
+    add("link", |w| crate::fileops::link(&w.ops, &w.pane()));
     add("rename", |w| crate::fileops::rename(&w.ops, &w.pane()));
     add("trash", |w| crate::fileops::trash(&w.ops, &w.pane()));
     add("delete", |w| crate::fileops::delete(&w.ops, &w.pane()));
+    add("restore", |w| crate::fileops::restore(&w.ops, &w.pane()));
+    add("empty-trash", |w| crate::fileops::empty_trash(&w.ops));
     add("undo", |w| crate::fileops::undo(&w.ops, w.all_panes()));
+    add("redo", |w| crate::fileops::redo(&w.ops, w.all_panes()));
     // Schnellansicht (5.2); die Leertaste selbst fängt die Liste ab, ein Kürzel gälte auch in Textfeldern
     add("quick-look", |w| {
         w.open_quick();
@@ -1811,6 +1966,7 @@ fn add_actions(win: &Rc<Win>) {
             let sel = pane.selected();
             let single = sel.len() == 1 && !tabs_only;
             for (f, e) in sel {
+                let f = if e.is_dir() { pane.folder_of(&e) } else { f };
                 if e.is_dir() && !single {
                     w.add_tab(f, w.active.get() + 1, false);
                 } else if !tabs_only {

@@ -6,6 +6,8 @@
 //! Umschalt Verschieben (unter Wayland wählt der Compositor danach die Aktion, wir lesen sie aus dem Ablegen).
 //! Gezogen wird eine Dateiliste (`GdkFileList`); GTK bietet daraus `text/uri-list` und die Portal-Formate an,
 //! so dass auch Browser, Mailprogramme und abgeschottete Programme sie annehmen.
+//!
+//! Mit Alt fragt ein kleines Menü an der Ablegestelle: kopieren, verschieben oder verknüpfen (7.3).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -14,8 +16,19 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 
-/// Ablegen ausführen: Quellen (URIs), Zielordner, verschieben?
-pub type DropFn = Rc<dyn Fn(Vec<String>, gio::File, bool)>;
+/// Was mit dem Abgelegten geschieht
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    Copy,
+    Move,
+    Link,
+}
+
+/// Ablegen ausführen: Quellen (URIs), Zielordner, wie
+pub type DropFn = Rc<dyn Fn(Vec<String>, gio::File, How)>;
+
+/// Was Quelle und Ziele anbieten. `ASK` wählt unter Wayland der Compositor, wenn Alt gedrückt ist.
+pub const ACTIONS: gdk::DragAction = gdk::DragAction::COPY.union(gdk::DragAction::MOVE).union(gdk::DragAction::ASK);
 
 thread_local! {
     /// Was gerade aus diesem Programm gezogen wird (URIs), damit ein Ordner nicht auf sich selbst oder in
@@ -25,7 +38,7 @@ thread_local! {
     static HANDLERS: RefCell<HashMap<usize, (glib::WeakRef<gtk::Window>, DropFn)>> = RefCell::new(HashMap::new());
 }
 
-pub fn register_window(window: &impl IsA<gtk::Window>, f: impl Fn(Vec<String>, gio::File, bool) + 'static) {
+pub fn register_window(window: &impl IsA<gtk::Window>, f: impl Fn(Vec<String>, gio::File, How) + 'static) {
     let w = window.upcast_ref::<gtk::Window>();
     HANDLERS.with(|h| {
         let mut h = h.borrow_mut();
@@ -34,12 +47,63 @@ pub fn register_window(window: &impl IsA<gtk::Window>, f: impl Fn(Vec<String>, g
     });
 }
 
-/// Das Ablegen an das Fenster des Widgets geben.
-fn deliver(widget: &gtk::Widget, uris: Vec<String>, dest: gio::File, moving: bool) {
+/// Das Ablegen an das Fenster des Widgets geben. `how` ist `None`, wenn erst gefragt werden soll (Menü an der
+/// Stelle `x`, `y` von `widget`).
+fn deliver(widget: &gtk::Widget, uris: Vec<String>, dest: gio::File, how: Option<How>, (x, y): (f64, f64)) {
     let Some(window) = widget.root().and_downcast::<gtk::Window>() else { return };
     let f = HANDLERS.with(|h| h.borrow().get(&(window.as_ptr() as usize)).map(|(_, f)| f.clone()));
-    if let Some(f) = f {
-        f(uris, dest, moving);
+    let Some(f) = f else { return };
+    match how {
+        Some(how) => f(uris, dest, how),
+        None => ask(&window, widget, (x, y), uris, dest, f),
+    }
+}
+
+/// Der erste sichtbare `GtkBox` im Fenster, von außen gesucht.
+fn plain_box(w: &gtk::Widget) -> Option<gtk::Widget> {
+    let children = std::iter::successors(w.first_child(), |c| c.next_sibling());
+    children.filter(|c| c.is_mapped()).find_map(|c| if c.type_() == gtk::Box::static_type() { Some(c) } else { plain_box(&c) })
+}
+
+/// Menü nach dem Ablegen mit Alt. Es hängt am Fensterinhalt, weil sich das Ziel (Pfadleiste, Seitenleiste)
+/// währenddessen neu aufbauen kann.
+fn ask(window: &gtk::Window, widget: &gtk::Widget, (x, y): (f64, f64), uris: Vec<String>, dest: gio::File, f: DropFn) {
+    use crate::contextmenu::{close_menu, item, open_at, separator};
+    use crate::icons::draw;
+    // Ein Kasten mit gewöhnlicher Anordnung: in der Überlagerung ganz außen (Schnellansicht) würde das Menü auf
+    // die Fensterhöhe gezogen
+    let Some(content) = plain_box(window.upcast_ref()) else { return };
+    let at = gtk::graphene::Point::new(x as f32, y as f32);
+    let at = widget.compute_point(&content, &at).unwrap_or(at);
+    let menu = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    menu.set_width_request(230);
+    let native = dest.is_native() && uris.iter().all(|u| gio::File::for_uri(u).is_native());
+    let mut first = None;
+    for (icon, label, how) in [
+        (draw::COPY, "Hierher kopieren", How::Copy),
+        (draw::FORWARD, "Hierher verschieben", How::Move),
+        (draw::LINK, "Hierher verknüpfen", How::Link),
+    ] {
+        let b = item(icon, label, "");
+        if how == How::Link && !native {
+            b.set_sensitive(false);
+            b.set_tooltip_text(Some("Verknüpfungen gehen nur auf lokalen Laufwerken"));
+        }
+        let (uris, dest, f) = (uris.clone(), dest.clone(), f.clone());
+        b.connect_clicked(move |b| {
+            close_menu(b);
+            f(uris.clone(), dest.clone(), how);
+        });
+        menu.append(&b);
+        first.get_or_insert(b);
+    }
+    menu.append(&separator());
+    let cancel = item(draw::CLOSE, "Abbrechen", "Esc");
+    cancel.connect_clicked(close_menu);
+    menu.append(&cancel);
+    open_at(&content, &gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1), &menu);
+    if let Some(b) = first {
+        b.grab_focus();
     }
 }
 
@@ -97,7 +161,11 @@ fn choose(target: &gtk::DropTarget, dest: &gio::File) -> Option<gdk::DragAction>
     if dest.has_uri_scheme("recent") {
         return None;
     }
-    let offered = target.current_drop().map(|d| d.actions()).unwrap_or(gdk::DragAction::COPY | gdk::DragAction::MOVE);
+    let offered = offered(target);
+    if asks(target) && offered.contains(gdk::DragAction::ASK) {
+        return Some(gdk::DragAction::ASK);
+    }
+    let offered = offered - gdk::DragAction::ASK;
     // Nur eine Aktion möglich (Quelle bietet nur Kopieren an, oder Strg/Umschalt gedrückt): diese
     if offered == gdk::DragAction::COPY || offered == gdk::DragAction::MOVE {
         return Some(offered);
@@ -120,12 +188,30 @@ fn choose(target: &gtk::DropTarget, dest: &gio::File) -> Option<gdk::DragAction>
     Some(if same { gdk::DragAction::MOVE } else { gdk::DragAction::COPY })
 }
 
+fn offered(target: &gtk::DropTarget) -> gdk::DragAction {
+    target.current_drop().map(|d| d.actions()).unwrap_or(ACTIONS)
+}
+
+/// Alt gedrückt: fragen. Unter Wayland bleibt dann nur `ASK` übrig; Programme, die es nicht anbieten, erkennt
+/// man an der Taste selbst.
+fn asks(target: &gtk::DropTarget) -> bool {
+    offered(target) == gdk::DragAction::ASK || target.current_event_state().contains(gdk::ModifierType::ALT_MASK)
+}
+
+/// Was beim Ablegen geschieht; `None`: fragen.
+fn final_how(target: &gtk::DropTarget, uris: &[String], dest: &gio::File) -> Option<How> {
+    if !dest.has_uri_scheme("trash") && asks(target) {
+        return None;
+    }
+    Some(if final_moving(target, uris, dest) { How::Move } else { How::Copy })
+}
+
 /// Beim Ablegen von außen ist die Dateiliste da: Laufwerk der Quelle prüfen.
 fn final_moving(target: &gtk::DropTarget, uris: &[String], dest: &gio::File) -> bool {
     if dest.has_uri_scheme("trash") {
         return true;
     }
-    let offered = target.current_drop().map(|d| d.actions()).unwrap_or(gdk::DragAction::COPY | gdk::DragAction::MOVE);
+    let offered = offered(target) - gdk::DragAction::ASK;
     if offered == gdk::DragAction::COPY {
         return false;
     }
@@ -198,7 +284,7 @@ fn may_open(dest: &gio::File) -> bool {
 /// Ablegeziel mit festem Ordner (Seitenleiste, Pfadleiste). Hervorhebung über `:drop(active)` und
 /// die Klasse `dm-drop`; `open` öffnet den Ordner, wenn man beim Ziehen darüber verweilt.
 pub fn folder_target(widget: &impl IsA<gtk::Widget>, dest: gio::File, open: impl Fn() + 'static) {
-    let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY | gdk::DragAction::MOVE);
+    let target = gtk::DropTarget::new(gdk::FileList::static_type(), ACTIONS);
     target.set_preload(true);
     let hover: Rc<Hover> = Rc::default();
     let open = Rc::new(open);
@@ -227,7 +313,7 @@ pub fn folder_target(widget: &impl IsA<gtk::Widget>, dest: gio::File, open: impl
             w.remove_css_class("dm-drop");
         }
     });
-    target.connect_drop(move |t, value, _, _| {
+    target.connect_drop(move |t, value, x, y| {
         hover.stop();
         let Some(w) = t.widget() else { return false };
         w.remove_css_class("dm-drop");
@@ -235,8 +321,8 @@ pub fn folder_target(widget: &impl IsA<gtk::Widget>, dest: gio::File, open: impl
         if uris.is_empty() || choose(t, &dest).is_none() {
             return false;
         }
-        let moving = final_moving(t, &uris, &dest);
-        deliver(&w, uris, dest.clone(), moving);
+        let how = final_how(t, &uris, &dest);
+        deliver(&w, uris, dest.clone(), how, (x, y));
         true
     });
     widget.add_controller(target);
@@ -249,7 +335,7 @@ pub fn tab_target(
     dest: impl Fn() -> Option<gio::File> + 'static,
     select: impl Fn() + 'static,
 ) {
-    let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY | gdk::DragAction::MOVE);
+    let target = gtk::DropTarget::new(gdk::FileList::static_type(), ACTIONS);
     target.set_preload(true);
     let hover: Rc<Hover> = Rc::default();
     let dest = Rc::new(dest);
@@ -278,7 +364,7 @@ pub fn tab_target(
             w.remove_css_class("dm-drop");
         }
     });
-    target.connect_drop(move |t, value, _, _| {
+    target.connect_drop(move |t, value, x, y| {
         hover.stop();
         let Some(w) = t.widget() else { return false };
         w.remove_css_class("dm-drop");
@@ -287,20 +373,22 @@ pub fn tab_target(
         if uris.is_empty() || choose(t, &d).is_none() {
             return false;
         }
-        let moving = final_moving(t, &uris, &d);
-        deliver(&w, uris, d, moving);
+        let how = final_how(t, &uris, &d);
+        deliver(&w, uris, d, how, (x, y));
         true
     });
     widget.add_controller(target);
 }
 
-/// Nur im Prüfmodus: `DM_ABLEGEN="QUELLE|QUELLE>ZIEL[,verschieben]"` legt nach einer Sekunde ab, als wäre
+/// Nur im Prüfmodus: `DM_ABLEGEN="QUELLE|QUELLE>ZIEL[,verschieben|,verknuepfen|,fragen]"` legt nach einer Sekunde ab, als wäre
 /// es gezogen worden (Pfade oder URIs); ZIEL `tab:N` ist der Ordner des N-ten Tabs (ab 0, über `tab_dest`).
 pub fn test_drop(window: &impl IsA<gtk::Window>, tab_dest: impl Fn(usize) -> Option<gio::File> + 'static) {
     let Some(spec) = crate::fileops::test_env("DM_ABLEGEN") else { return };
-    let (spec, moving) = match spec.strip_suffix(",verschieben") {
-        Some(s) => (s.to_string(), true),
-        None => (spec, false),
+    let (spec, how) = match spec.rsplit_once(',') {
+        Some((s, "verschieben")) => (s.to_string(), Some(How::Move)),
+        Some((s, "verknuepfen")) => (s.to_string(), Some(How::Link)),
+        Some((s, "fragen")) => (s.to_string(), None),
+        _ => (spec, Some(How::Copy)),
     };
     let Some((src, dest)) = spec.split_once('>') else { return };
     let uris: Vec<String> = src.split('|').map(|s| gio::File::for_commandline_arg(s).uri().to_string()).collect();
@@ -318,7 +406,7 @@ pub fn test_drop(window: &impl IsA<gtk::Window>, tab_dest: impl Fn(usize) -> Opt
         end_drag();
         eprintln!("Ablegen nach {}: {}", dest.parse_name(), if ok { "erlaubt" } else { "nicht erlaubt" });
         if ok {
-            deliver(&w, uris, dest, moving);
+            deliver(&w, uris, dest, how, (500.0, 300.0));
         }
     });
 }
@@ -331,7 +419,7 @@ pub fn dynamic_target(
     resolve: impl Fn(f64, f64) -> Option<(gio::File, gtk::Widget)> + 'static,
     open: impl Fn(gio::File) + 'static,
 ) {
-    let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY | gdk::DragAction::MOVE);
+    let target = gtk::DropTarget::new(gdk::FileList::static_type(), ACTIONS);
     target.set_preload(true);
     let resolve = Rc::new(resolve);
     let open = Rc::new(open);
@@ -422,8 +510,8 @@ pub fn dynamic_target(
         if uris.is_empty() || choose(t, &dest).is_none() {
             return false;
         }
-        let moving = final_moving(t, &uris, &dest);
-        deliver(&w, uris, dest, moving);
+        let how = final_how(t, &uris, &dest);
+        deliver(&w, uris, dest, how, (x, y));
         true
     });
     widget.add_controller(target);

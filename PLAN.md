@@ -867,6 +867,12 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Entwurfsbild. **Entwurf 2026-12-12** auf der Leinwand (drei Bilder, „Papierkorb 7.1“), **abgenommen** am selben Tag: Die Befehlsleiste
      zeigt im Papierkorb Wiederherstellen, Endgültig löschen und Papierkorb leeren statt der Befehle, die dort nicht gehen;
      Wiederherstellen legt fehlende Ordner wieder an und fragt bei gleichem Namen wie beim Kopieren.
+     **Umgesetzt 2026-12-12, geprüft 2026-12-13** (hell und dunkel, echte Tasten und Klicks, beide Kontextmenüs, geteilte
+     Ansicht); offen der Papierkorb auf einem USB-Stick und der Test durch den Nutzer. Ist der Bereich schmal, weicht die Spalte
+     „Ursprungsort“ (er steht dann im Hinweis beim Überfahren). Kern `trash.rs`: `Job::Restore`, `Job::EmptyTrash`, `Undo::Restore`, Belegung; neue Tests. Oberfläche: Spalten
+     „Ursprungsort“ und „Gelöscht“ (eigene Sortierung, wird nicht als Einstellung gemerkt), Befehlsleiste, Kontextmenüs,
+     Vorschau, Rückfrage. Behoben: „Löschen“ im Papierkorb ließ die Angabe in `Trash/info` liegen.
+     **Prüfen nur abgeriegelt** (bwrap, echter Papierkorb ausgeblendet): `EmptyTrash` leert sonst den echten.
    - 7.2 **Sofortsuche:** Dateien direkt im persönlichen Ordner unter „Ort“ als „~“ zusammenfassen (Fehler seit 4.2),
      Schnellansicht mit der Leertaste auch für Treffer.
      **Umgesetzt 2026-12-12, Test durch den Nutzer offen.** `Index::place`: Dateien direkt im persönlichen Ordner
@@ -879,6 +885,18 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Nicht im Entwurf: Hinweis „Leertaste Schnellansicht“ in der Fußzeile der Suche.
    - 7.3 **Fehlende Dateibefehle:** Verknüpfung erstellen, Duplizieren, „Neu“ aus dem Ordner „Vorlagen“, Wiederholen
      (Strg+Umschalt+Z), beim Ablegen mit Alt fragen (Kopieren, Verschieben, Verknüpfen).
+     **Umgesetzt 2026-12-13, Test durch den Nutzer offen.**
+     **Duplizieren** (Strg+D): Kopie im selben Ordner als „Name (2)“. **Verknüpfung erstellen** (Strg+M): „Verknüpfung mit
+     NAME“, voller Pfad als Ziel, nur lokal; beides auch im Kontextmenü. **Vorlagen:** `templates.rs` liest den Ordner „Vorlagen“
+     (Unterordner als Untermenü, höchstens 100), im Knopf „Neu“ und im Menü des Ordners; dazu „Ordner „Vorlagen“ öffnen“.
+     **Wiederholen** (Strg+Umschalt+Z, auch Strg+Y): `Job::Undo` liefert in `Report::undo` das Gegenstück; `fileops.rs` führt zwei
+     Listen, jeder neue Auftrag leert die zum Wiederholen. Der Hinweis nach „Rückgängig“ hat den Knopf „Wiederholen“.
+     **Alt beim Ablegen:** kleines Menü an der Ablegestelle (`dnd.rs`, `How`, GDK-Aktion `ASK`).
+     Behoben: Pfeiltasten und Tab führten aus den Kontextmenüs hinaus; ältere Hinweise mit „Rückgängig“ stauten sich und ihr
+     Knopf traf den falschen Schritt; abgebrochenes Zurückverschieben galt als erledigt. Geprüft mit echten Tasten in der
+     Abriegelung und neuen Tests. **Nicht geprüft:** Ziehen mit der Maus und Alt unter GNOME (Broadway kann kein Ziehen), das Menü
+     selbst über `DM_ABLEGEN="…,fragen"`.
+     Nicht im Entwurf: die zwei Zeilen im Kontextmenü, „Neu aus Vorlage …“, der Abschnitt „Aus Vorlage“ in „Neu“, das Frage-Menü.
    - 7.4 **Ordnervergleich:** Unterordner mitvergleichen, bei „anders“ fragen, welche Seite gilt.
    - 7.5 **Bedienbarkeit:** Namen für Vorleseprogramme an allen Knöpfen ohne Text, hoher Kontrast, große Schrift,
      reduzierte Animationen. Dazu die Mindestbreite: Das Fenster lässt sich nicht schmaler als rund 1140 px ziehen (aufgefallen

@@ -643,6 +643,19 @@ impl Sidebar {
                 }
             }));
         }
+        if d.file.as_ref().is_some_and(|f| f.uri() == dm_core::trash::ROOT) {
+            menu.append(&separator());
+            let w2 = w.clone();
+            add(&menu, &mut items, draw::TRASH, "Papierkorb leeren …", Box::new(move || {
+                if let Some(s) = w2.upgrade() {
+                    let _ = s.root.activate_action("win.empty-trash", None);
+                }
+            }));
+            if let Some((_, b)) = items.last() {
+                b.add_css_class("dm-danger");
+                b.set_sensitive(!d.extra.is_empty());
+            }
+        }
         if let Some(m) = d.mount.clone().filter(|m| m.can_eject() || m.can_unmount()) {
             menu.append(&separator());
             let label = if net { "Trennen" } else if m.can_eject() { "Auswerfen" } else { "Aushängen" };

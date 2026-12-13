@@ -10,6 +10,9 @@ pub enum SortColumn {
     Size,
     Modified,
     Type,
+    /// Nur im Papierkorb: Ursprungsort und Löschdatum
+    Origin,
+    Deleted,
 }
 
 /// Natürliche Sortierung auf Bytes: Ziffernfolgen werden als Zahlen verglichen, führende Nullen zählen nicht.
@@ -58,6 +61,18 @@ pub fn compare(a: &Entry, b: &Entry, column: SortColumn) -> Ordering {
         SortColumn::Size => a.size.cmp(&b.size).then_with(by_name),
         SortColumn::Modified => a.mtime.cmp(&b.mtime).then_with(by_name),
         SortColumn::Type => a.content_type.cmp(&b.content_type).then_with(by_name),
+        SortColumn::Origin => {
+            let dir = |e: &Entry| e.trashed.as_ref().and_then(|t| t.from.parent()).map(|p| p.to_string_lossy().to_lowercase());
+            match (dir(a), dir(b)) {
+                (Some(x), Some(y)) => natural_cmp(x.as_bytes(), y.as_bytes()),
+                (x, y) => x.is_some().cmp(&y.is_some()),
+            }
+            .then_with(by_name)
+        }
+        SortColumn::Deleted => {
+            let when = |e: &Entry| e.trashed.as_ref().map_or(0, |t| t.when);
+            when(a).cmp(&when(b)).then_with(by_name)
+        }
     }
 }
 

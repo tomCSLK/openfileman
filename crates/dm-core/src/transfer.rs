@@ -115,12 +115,12 @@ impl Work<'_> {
     }
 
     /// Nachfragen (oder die Antwort „für alle“ nehmen). Wartet, bis die Oberfläche antwortet.
-    fn resolve(&mut self, src: &gio::File, s: Stat, d: Stat) -> Result<ConflictAction, glib::Error> {
+    fn resolve(&mut self, dst: &gio::File, s: Stat, d: Stat) -> Result<ConflictAction, glib::Error> {
         if let Some(a) = self.apply_all {
             return Ok(a);
         }
         let (tx, rx) = mpsc::channel::<Resolution>();
-        let conflict = Conflict { name: label(src), source: s, target: d, count: self.conflicts.max(1) };
+        let conflict = Conflict { name: label(dst), source: s, target: d, count: self.conflicts.max(1) };
         self.send(true);
         let _ = self.updates.send_blocking(Update::Conflict { id: self.id, conflict, reply: tx });
         loop {
@@ -140,12 +140,12 @@ impl Work<'_> {
 
     /// Ziel klären: `Ok(None)` heißt überspringen; sonst Ziel und ob überschrieben werden darf. Bei einem
     /// vorhandenen Ordner und einem Ordner als Quelle wird zusammengeführt (`merge`).
-    fn target(&mut self, src: &gio::File, s: Stat, dst: gio::File) -> Result<Option<Target>, glib::Error> {
+    fn target(&mut self, s: Stat, dst: gio::File) -> Result<Option<Target>, glib::Error> {
         let Some(d) = stat(&dst) else { return Ok(Some(Target { dst, overwrite: false, merge: false })) };
         if s.dir && d.dir {
             return Ok(Some(Target { dst, overwrite: false, merge: true }));
         }
-        match self.resolve(src, s, d)? {
+        match self.resolve(&dst, s, d)? {
             ConflictAction::Skip => {
                 self.skipped += 1;
                 Ok(None)
@@ -185,7 +185,7 @@ impl Work<'_> {
         while let Some(info) = children.next_file(None::<&gio::Cancellable>)? {
             let child = src.child(info.name());
             let Some(cs) = stat(&child) else { continue };
-            match self.target(&child, cs, t.dst.child(info.name()))? {
+            match self.target(cs, t.dst.child(info.name()))? {
                 None => complete = false,
                 Some(ct) => match self.copy_tree(&child, cs, &ct) {
                     Ok(c) => complete &= c,
@@ -318,7 +318,7 @@ impl Work<'_> {
             for name in names {
                 let child = src.child(&name);
                 let Some(cs) = stat(&child) else { continue };
-                match self.target(&child, cs, t.dst.child(&name))? {
+                match self.target(cs, t.dst.child(&name))? {
                     None => complete = false,
                     Some(ct) => match self.move_tree(&child, cs, &ct) {
                         Ok(c) => complete &= c,
@@ -473,7 +473,7 @@ fn work(
         if !moving && src.equal(&dst) {
             dst = dest_dir.child(unique_name(&dest_dir, &label(&src)));
         }
-        let outcome = w.target(&src, s, dst).and_then(|t| match t {
+        let outcome = w.target(s, dst).and_then(|t| match t {
             None => Ok(None),
             Some(t) => {
                 let ok = if moving { w.move_tree(&src, s, &t)? } else { w.copy_tree(&src, s, &t)? };
@@ -483,6 +483,9 @@ fn work(
         match outcome {
             Ok(None) => {}
             Ok(Some((t, complete))) => {
+                if moving && complete {
+                    crate::trash::forget(&src);
+                }
                 let uri = t.dst.uri().to_string();
                 r.done.push(src.uri().to_string());
                 r.results.push(uri.clone());
@@ -513,6 +516,63 @@ fn work(
     };
 }
 
+/// Ergebnis von [`move_exact`] je Eintrag.
+pub(crate) struct Landed {
+    pub uri: String,
+    /// Neu am Ziel (nichts ersetzt oder zusammengeführt, alles angekommen)
+    pub fresh: bool,
+}
+
+/// Verschieben an genau diese Orte: (Quelle, Ziel), für das Wiederherstellen aus dem Papierkorb. Fragen wie sonst.
+/// `None`: übersprungen oder misslungen (steht dann in `r`).
+pub(crate) fn move_exact(
+    id: JobId,
+    pairs: &[(gio::File, gio::File)],
+    control: &Control,
+    updates: &async_channel::Sender<Update>,
+    r: &mut Report,
+) -> Vec<Option<Landed>> {
+    let mut w = Work {
+        id,
+        control,
+        updates,
+        p: Progress { id, items_total: pairs.len() as u64, ..Progress::default() },
+        last: Instant::now(),
+        conflicts: pairs.iter().filter(|(_, d)| stat(d).is_some_and(|d| !d.dir)).count(),
+        apply_all: None,
+        errors: Vec::new(),
+        skipped: 0,
+        quiet: false,
+    };
+    w.send(true);
+    let mut out = Vec::new();
+    for (src, dst) in pairs {
+        let outcome = match stat(src) {
+            _ if r.cancelled => Ok(None),
+            None => Err(glib::Error::new(gio::IOErrorEnum::NotFound, "nicht mehr vorhanden")),
+            Some(s) => w.target(s, dst.clone()).and_then(|t| match t {
+                None => Ok(None),
+                Some(t) => {
+                    let complete = w.move_tree(src, s, &t)?;
+                    Ok(Some(Landed { uri: t.dst.uri().to_string(), fresh: complete && !t.merge && !t.overwrite }))
+                }
+            }),
+        };
+        out.push(outcome.unwrap_or_else(|e| {
+            if e.matches(gio::IOErrorEnum::Cancelled) {
+                r.cancelled = true;
+            } else {
+                w.errors.push(format!("{}: {}", label(dst), e.message()));
+            }
+            None
+        }));
+    }
+    w.send(true);
+    r.errors.append(&mut w.errors);
+    r.skipped = w.skipped;
+    out
+}
+
 /// Rückgängig für Verschieben: jeden Eintrag an seinen alten Ort zurück.
 pub(crate) fn move_back(
     id: JobId,
@@ -521,7 +581,11 @@ pub(crate) fn move_back(
     updates: &async_channel::Sender<Update>,
     r: &mut Report,
 ) {
+    let mut moved = Vec::new();
     for (old, new) in pairs {
+        if r.cancelled {
+            break;
+        }
         let old_f = file(old);
         let Some(parent) = old_f.parent() else { continue };
         if old_f.query_exists(None::<&gio::Cancellable>) {
@@ -538,11 +602,16 @@ pub(crate) fn move_back(
         {
             sub.errors.push(e.message().to_string());
         }
-        if sub.errors.is_empty() {
+        r.cancelled = sub.cancelled;
+        if sub.errors.is_empty() && !sub.cancelled {
             r.done.push(new.clone());
             r.results.push(old.clone());
+            moved.push((new.clone(), old.clone()));
         }
         r.errors.append(&mut sub.errors);
+    }
+    if !moved.is_empty() {
+        r.undo = Some(Undo::Move { pairs: moved });
     }
 }
 

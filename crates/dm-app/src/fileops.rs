@@ -10,9 +10,11 @@ use std::ffi::OsString;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use dm_core::ops::{self, Job, JobId, Queue, Report, Undo, Update};
+use dm_core::ops::{self, Job, JobId, JobKind, Queue, Report, Undo, Update};
+use dm_core::templates::Template;
 use gtk::{gio, glib};
 
+use crate::dnd::How;
 use crate::pane::Pane;
 
 /// Was nach einem Auftrag passieren soll
@@ -21,12 +23,42 @@ type Done = Box<dyn FnOnce(Report)>;
 thread_local! {
     static QUEUE: OnceCell<Queue> = const { OnceCell::new() };
     static WAITING: RefCell<HashMap<JobId, Done>> = RefCell::new(HashMap::new());
-    static UNDO: RefCell<Vec<(JobId, Undo)>> = const { RefCell::new(Vec::new()) };
+    static UNDO: RefCell<Vec<Step>> = const { RefCell::new(Vec::new()) };
+    /// Zurückgenommenes, zum Wiederholen; jeder neue Auftrag leert die Liste
+    static REDO: RefCell<Vec<Step>> = const { RefCell::new(Vec::new()) };
+    /// Vorlagen, wie zuletzt gelesen
+    static TEMPLATES: RefCell<Vec<Template>> = const { RefCell::new(Vec::new()) };
     static UNDO_LISTENERS: RefCell<Vec<Box<dyn Fn()>>> = RefCell::new(Vec::new());
+    /// Hinweis mit „Rückgängig“ oder „Wiederholen“: weicht dem nächsten solchen. Die Knöpfe gelten immer dem
+    /// letzten Schritt, ein gestauter älterer Hinweis träfe den falschen.
+    static STEP_TOAST: RefCell<glib::WeakRef<adw::Toast>> = RefCell::new(glib::WeakRef::new());
     /// „… zum Kopieren gemerkt“: weicht dem nächsten Hinweis, statt ihn aufzuhalten
     static CLIP_TOAST: RefCell<glib::WeakRef<adw::Toast>> = RefCell::new(glib::WeakRef::new());
     /// Zuletzt gewähltes Archivformat (für diese Sitzung)
     static LAST_FORMAT: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Ein Schritt, der sich zurücknehmen bzw. wiederholen lässt.
+struct Step {
+    id: JobId,
+    undo: Undo,
+    /// „Verschieben“, für „Verschieben wiederholt“
+    verb: &'static str,
+}
+
+fn verb_of(kind: JobKind) -> &'static str {
+    match kind {
+        JobKind::Trash | JobKind::Delete | JobKind::EmptyTrash => "Löschen",
+        JobKind::Rename | JobKind::RenameMany => "Umbenennen",
+        JobKind::CreateFolder | JobKind::CreateFile => "Anlegen",
+        JobKind::Link => "Verknüpfen",
+        JobKind::Copy => "Kopieren",
+        JobKind::Move => "Verschieben",
+        JobKind::Compress => "Komprimieren",
+        JobKind::Extract => "Entpacken",
+        JobKind::Restore => "Wiederherstellen",
+        JobKind::Undo => "Rückgängig",
+    }
 }
 
 /// Wo Fragen und Hinweise erscheinen.
@@ -44,6 +76,12 @@ impl Ctx {
     pub(crate) fn add(&self, toast: adw::Toast) {
         if let Some(t) = CLIP_TOAST.with(|c| c.borrow().upgrade()) {
             t.dismiss();
+        }
+        if toast.action_name().is_some_and(|a| a == "win.undo" || a == "win.redo") {
+            if let Some(t) = STEP_TOAST.with(|c| c.borrow().upgrade()) {
+                t.dismiss();
+            }
+            STEP_TOAST.with(|c| c.borrow().set(Some(&toast)));
         }
         self.toasts.add_toast(toast);
     }
@@ -72,15 +110,19 @@ pub fn with_queue<R>(f: impl FnOnce(&Queue) -> R) -> R {
 
 /// Auftrag einreihen; `done` läuft im Hauptthread, wenn er fertig ist. Rückgängig wird hier gemerkt.
 pub(crate) fn run(job: Job, done: impl FnOnce(Report) + 'static) -> JobId {
-    let remember = !matches!(job, Job::Undo(_));
+    let kind = job.kind();
     with_queue(|q| {
         let id = q.push(job);
         WAITING.with(|w| {
             w.borrow_mut().insert(
                 id,
                 Box::new(move |report: Report| {
-                    if remember && let Some(u) = report.undo.clone() {
-                        UNDO.with(|s| s.borrow_mut().push((report.id, u)));
+                    // Was `Job::Undo` zurückgibt, sortiert `step` ein (Rückgängig oder Wiederholen)
+                    if kind != JobKind::Undo && !report.done.is_empty() {
+                        REDO.with(|s| s.borrow_mut().clear());
+                        if let Some(undo) = report.undo.clone() {
+                            UNDO.with(|s| s.borrow_mut().push(Step { id: report.id, undo, verb: verb_of(kind) }));
+                        }
                         undo_changed();
                     }
                     done(report);
@@ -131,14 +173,18 @@ pub fn confirm_quit(window: &impl IsA<gtk::Widget>, go: impl Fn() + 'static) {
 
 /// Auftrag, dessen Rückgängig als nächstes dran wäre (für den Knopf in der Übertragungskarte).
 pub fn undo_top() -> Option<JobId> {
-    UNDO.with(|s| s.borrow().last().map(|(id, _)| *id))
+    UNDO.with(|s| s.borrow().last().map(|s| s.id))
 }
 
 pub fn can_undo() -> bool {
     UNDO.with(|s| !s.borrow().is_empty())
 }
 
-/// Fenster melden sich hier, um „Rückgängig“ ein- und auszuschalten.
+pub fn can_redo() -> bool {
+    REDO.with(|s| !s.borrow().is_empty())
+}
+
+/// Fenster melden sich hier, um „Rückgängig“ und „Wiederholen“ ein- und auszuschalten.
 pub fn connect_undo_changed(f: impl Fn() + 'static) {
     UNDO_LISTENERS.with(|l| l.borrow_mut().push(Box::new(f)));
 }
@@ -185,6 +231,11 @@ fn uris(sel: &[(gio::File, dm_core::Entry)]) -> Vec<String> {
 // ─── Papierkorb und Löschen ─────────────────────────────────────────────────
 
 pub fn trash(ctx: &Ctx, pane: &Rc<Pane>) {
+    // Im Papierkorb ist Entf endgültig (mit Rückfrage)
+    if pane.is_trash() {
+        delete(ctx, pane);
+        return;
+    }
     let sel = pane.selected();
     if sel.is_empty() {
         return;
@@ -213,7 +264,7 @@ pub fn trash(ctx: &Ctx, pane: &Rc<Pane>) {
 
 /// Umschalt+Entf: endgültig löschen, nach Rückfrage.
 pub fn delete(ctx: &Ctx, pane: &Rc<Pane>) {
-    let sel = pane.selected();
+    let sel = if pane.is_trash() { pane.selected_trash() } else { pane.selected() };
     if !sel.is_empty() {
         confirm_delete(ctx, pane, sel, false);
     }
@@ -254,31 +305,171 @@ fn confirm_delete(ctx: &Ctx, pane: &Rc<Pane>, sel: Vec<(gio::File, dm_core::Entr
     d.present(Some(&ctx.window));
 }
 
-// ─── Rückgängig ─────────────────────────────────────────────────────────────
+// ─── Papierkorb: wiederherstellen, leeren (7.1) ─────────────────────────────
 
+/// Markiertes an den ursprünglichen Ort zurück. Gibt es dort schon etwas mit dem Namen, kommt die gewohnte Frage.
+pub fn restore(ctx: &Ctx, pane: &Rc<Pane>) {
+    let sel = pane.selected_trash();
+    if sel.is_empty() || !pane.is_trash_root() {
+        return;
+    }
+    pane.prepare_removal();
+    let entries: Vec<_> = sel.iter().map(|(_, e)| e.clone()).collect();
+    let what = what(&entries);
+    let title = match entries.as_slice() {
+        [one] => format!("{what} → {}", crate::format::origin(one)),
+        _ => what.clone(),
+    };
+    let (ctx2, pane2) = (ctx.clone(), pane.clone());
+    let id = run(Job::Restore(uris(&sel)), move |r| {
+        let done = done_entries(&sel, &r.done);
+        let mut text = match done.as_slice() {
+            _ if r.cancelled => "Wiederherstellen abgebrochen".to_string(),
+            [] => "Nichts wiederhergestellt".to_string(),
+            [one] => format!("{} liegt wieder in „{}“", self::what(&done), crate::format::origin(one)),
+            _ => format!("{} wiederhergestellt", self::what(&done)),
+        };
+        if r.skipped > 0 {
+            text.push_str(&format!(", {} übersprungen", r.skipped));
+        }
+        let shown = crate::transfers::finish(r.id, r.errors.is_empty() && !r.cancelled, text.clone());
+        if !shown && (!done.is_empty() || r.cancelled || r.skipped > 0) {
+            let toast = adw::Toast::new(&text);
+            if r.undo.is_some() {
+                toast.set_button_label(Some("Rückgängig"));
+                toast.set_action_name(Some("win.undo"));
+            }
+            ctx2.add(toast);
+        }
+        show_errors(&ctx2, "Nicht alles ließ sich wiederherstellen", &r.errors);
+        pane2.after_change();
+    });
+    crate::transfers::register(id, "Wiederherstellen", title);
+}
+
+/// „12 Elemente (1,3 GB) werden endgültig gelöscht. …“
+fn empty_text(items: u64, bytes: Option<u64>) -> String {
+    let size = bytes.map(|b| format!(" ({})", glib::format_size(b))).unwrap_or_default();
+    let what = if items == 1 { format!("1 Element{size} wird") } else { format!("{items} Elemente{size} werden") };
+    format!("{what} endgültig gelöscht. Das lässt sich nicht rückgängig machen.")
+}
+
+/// Papierkorb leeren, immer nach Rückfrage. Die Belegung zu zählen kann dauern: kommt sie nicht gleich, steht erst nur
+/// die Anzahl da und die Größe folgt.
+pub fn empty_trash(ctx: &Ctx) {
+    let ctx = ctx.clone();
+    glib::spawn_future_local(async move {
+        let info = gio::File::for_uri(dm_core::trash::ROOT)
+            .query_info_future("trash::item-count", gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT)
+            .await;
+        let items = u64::from(info.map(|i| i.attribute_uint32("trash::item-count")).unwrap_or(0));
+        if items == 0 {
+            ctx.toast("Der Papierkorb ist schon leer");
+            return;
+        }
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (tx, rx) = async_channel::bounded(1);
+        let c = cancel.clone();
+        let _ = std::thread::Builder::new().name("papierkorb-zaehlen".into()).spawn(move || {
+            let _ = tx.send_blocking(dm_core::trash::total(&c));
+        });
+        let early = glib::future_with_timeout(std::time::Duration::from_millis(250), rx.recv()).await.ok().and_then(Result::ok);
+        let d = adw::AlertDialog::new(Some("Papierkorb leeren?"), Some(&empty_text(items, early.map(|t| t.bytes))));
+        d.add_responses(&[("cancel", "Abbrechen"), ("empty", "Papierkorb leeren")]);
+        d.set_response_appearance("empty", adw::ResponseAppearance::Destructive);
+        d.set_default_response(Some("cancel"));
+        d.set_close_response("cancel");
+        test_answer(&d);
+        let ctx2 = ctx.clone();
+        d.connect_response(None, move |_, resp| {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            if resp == "empty" {
+                run_empty(&ctx2);
+            }
+        });
+        d.present(Some(&ctx.window));
+        if early.is_none()
+            && let Ok(t) = rx.recv().await
+        {
+            d.set_body(&empty_text(items, Some(t.bytes)));
+        }
+    });
+}
+
+fn run_empty(ctx: &Ctx) {
+    let ctx = ctx.clone();
+    let id = run(Job::EmptyTrash, move |r| {
+        // Aus dem Papierkorb zurückholen geht für früher Gelöschtes nicht mehr
+        if !r.done.is_empty() {
+            for steps in [&UNDO, &REDO] {
+                steps.with(|s| s.borrow_mut().retain(|s| !matches!(s.undo, Undo::Trash { .. })));
+            }
+            undo_changed();
+        }
+        let text = if r.cancelled { "Leeren abgebrochen" } else { "Papierkorb geleert" };
+        let ok = r.errors.is_empty() && !r.cancelled;
+        let shown = crate::transfers::finish(r.id, ok, text.into());
+        if !shown && r.errors.is_empty() {
+            ctx.toast(text);
+        }
+        show_errors(&ctx, "Nicht alles wurde gelöscht", &r.errors);
+    });
+    crate::transfers::register(id, "Leeren", "Papierkorb".into());
+}
+
+// ─── Rückgängig und Wiederholen ─────────────────────────────────────────────
+
+/// Strg+Z
 pub fn undo(ctx: &Ctx, panes: Vec<Rc<Pane>>) {
-    let Some((_, u)) = UNDO.with(|s| s.borrow_mut().pop()) else {
-        ctx.toast("Nichts zum Rückgängigmachen");
+    step(ctx, panes, false);
+}
+
+/// Strg+Umschalt+Z: zuletzt Zurückgenommenes noch einmal (7.3)
+pub fn redo(ctx: &Ctx, panes: Vec<Rc<Pane>>) {
+    step(ctx, panes, true);
+}
+
+fn step(ctx: &Ctx, panes: Vec<Rc<Pane>>, again: bool) {
+    let from = if again { &REDO } else { &UNDO };
+    let Some(Step { undo: u, verb, .. }) = from.with(|s| s.borrow_mut().pop()) else {
+        ctx.toast(if again { "Nichts zum Wiederholen" } else { "Nichts zum Rückgängigmachen" });
         return;
     };
     undo_changed();
     let text = match &u {
+        _ if again => format!("{verb} wiederholt"),
         Undo::Trash { uris, .. } if uris.len() == 1 => "Aus dem Papierkorb zurückgeholt".to_string(),
         Undo::Trash { uris, .. } => format!("{} Elemente aus dem Papierkorb zurückgeholt", uris.len()),
         Undo::Rename { .. } => "Umbenennen rückgängig gemacht".to_string(),
         Undo::RenameMany(p) => format!("Umbenennen von {} Elementen rückgängig gemacht", p.len()),
         Undo::Create { .. } => "Angelegtes in den Papierkorb verschoben".to_string(),
         Undo::Copy { .. } => "Kopien in den Papierkorb verschoben".to_string(),
+        Undo::Restore { .. } => "Wiederhergestelltes liegt wieder im Papierkorb".to_string(),
         Undo::Move { .. } => "Verschobenes ist wieder am alten Ort".to_string(),
+        Undo::Link { uris } if uris.len() > 1 => "Verknüpfungen entfernt".to_string(),
+        Undo::Link { .. } => "Verknüpfung entfernt".to_string(),
+        Undo::Relink { .. } => "Verknüpfungen neu angelegt".to_string(),
     };
     let long = matches!(u, Undo::Move { .. });
     let ctx2 = ctx.clone();
     let id = run(Job::Undo(u), move |r| {
-        let shown = crate::transfers::finish(r.id, r.errors.is_empty(), text.clone());
-        if r.errors.is_empty() && !shown {
-            ctx2.toast(&text);
+        // Das Gegenstück kommt auf die andere Seite: Zurückgenommenes lässt sich wiederholen und umgekehrt
+        if let Some(undo) = r.undo.clone() {
+            let to = if again { &UNDO } else { &REDO };
+            to.with(|s| s.borrow_mut().push(Step { id: r.id, undo, verb }));
+            undo_changed();
         }
-        show_errors(&ctx2, "Rückgängig ging nicht ganz", &r.errors);
+        let shown = crate::transfers::finish(r.id, r.errors.is_empty() && !r.cancelled, text.clone());
+        if r.errors.is_empty() && !r.cancelled && !shown {
+            let toast = adw::Toast::new(&text);
+            if r.undo.is_some() {
+                toast.set_button_label(Some(if again { "Rückgängig" } else { "Wiederholen" }));
+                toast.set_action_name(Some(if again { "win.undo" } else { "win.redo" }));
+            }
+            ctx2.add(toast);
+        }
+        let heading = if again { "Wiederholen ging nicht ganz" } else { "Rückgängig ging nicht ganz" };
+        show_errors(&ctx2, heading, &r.errors);
         // Zurückgeholtes markieren, wo es gerade zu sehen ist
         for pane in &panes {
             let loc = pane.location();
@@ -297,7 +488,7 @@ pub fn undo(ctx: &Ctx, panes: Vec<Rc<Pane>>) {
     });
     // Zurückverschieben über Laufwerke hinweg kann dauern: dann mit Fortschritt
     if long {
-        crate::transfers::register(id, "Rückgängig", "Verschieben".into());
+        crate::transfers::register(id, if again { "Wiederholen" } else { "Rückgängig" }, "Verschieben".into());
     }
 }
 
@@ -412,6 +603,45 @@ pub fn to_other(ctx: &Ctx, from: &Rc<Pane>, to: &Rc<Pane>, moving: bool) {
     }
 }
 
+/// Auswahl im selben Ordner kopieren: „Bericht (2).pdf“ (7.3)
+pub fn duplicate(ctx: &Ctx, pane: &Rc<Pane>) {
+    let sel = pane_uris(pane);
+    if !sel.is_empty() {
+        start_transfer(ctx, pane, sel, &pane.location(), false, Vec::new());
+    }
+}
+
+/// Verknüpfungen auf die Auswahl, im selben Ordner (7.3)
+pub fn link(ctx: &Ctx, pane: &Rc<Pane>) {
+    let sel = pane_uris(pane);
+    if !sel.is_empty() {
+        make_links(ctx, pane, sel, &pane.location(), Vec::new());
+    }
+}
+
+fn make_links(ctx: &Ctx, target: &Rc<Pane>, sources: Vec<String>, dest: &gio::File, refresh: Vec<Rc<Pane>>) {
+    let (ctx, pane, dest2) = (ctx.clone(), target.clone(), dest.clone());
+    run(Job::Link { sources, dest: dest.uri().to_string() }, move |r| {
+        let text = match r.results.as_slice() {
+            [] => None,
+            [one] => Some(format!("„{}“ angelegt", ops_label(one))),
+            many => Some(format!("{} Verknüpfungen angelegt", many.len())),
+        };
+        if let Some(text) = text {
+            let toast = adw::Toast::builder().title(text).button_label("Rückgängig").action_name("win.undo").build();
+            ctx.add(toast);
+        }
+        show_errors(&ctx, "Nicht alles ließ sich verknüpfen", &r.errors);
+        if !r.results.is_empty() && pane.location().equal(&dest2) {
+            pane.select_names(r.results.iter().map(|u| OsString::from(ops_label(u))).collect());
+        }
+        pane.after_change();
+        for p in &refresh {
+            p.after_change();
+        }
+    });
+}
+
 fn pane_uris(pane: &Pane) -> Vec<String> {
     uris(&pane.selected())
 }
@@ -500,11 +730,14 @@ fn start_transfer(
     crate::transfers::register(id, verb, title);
 }
 
-/// Ablegen (2.3): nach `dest` kopieren oder verschieben; ist `dest` der Papierkorb, hineinwerfen.
+/// Ablegen (2.3): nach `dest` kopieren, verschieben oder verknüpfen; ist `dest` der Papierkorb, hineinwerfen.
 /// `target` markiert danach das Abgelegte (wenn er `dest` zeigt), `panes` lesen nach.
-pub fn drop_files(ctx: &Ctx, target: &Rc<Pane>, panes: Vec<Rc<Pane>>, sources: Vec<String>, dest: &gio::File, moving: bool) {
+pub fn drop_files(ctx: &Ctx, target: &Rc<Pane>, panes: Vec<Rc<Pane>>, sources: Vec<String>, dest: &gio::File, how: How) {
     if !dest.has_uri_scheme("trash") {
-        start_transfer(ctx, target, sources, dest, moving, panes);
+        match how {
+            How::Link => make_links(ctx, target, sources, dest, panes),
+            _ => start_transfer(ctx, target, sources, dest, how == How::Move, panes),
+        }
         return;
     }
     let what = what_uris(&sources);
@@ -781,27 +1014,58 @@ fn test_answer(d: &adw::AlertDialog) {
 
 // ─── Anlegen und Umbenennen ─────────────────────────────────────────────────
 
-/// Neuer Ordner (Strg+Umschalt+N) bzw. leere Datei: Name abfragen, anlegen, markieren.
-pub fn create(ctx: &Ctx, pane: &Rc<Pane>, anchor: &gtk::Widget, folder: bool) {
-    let wanted = if folder { "Neuer Ordner" } else { "Neue Datei.txt" };
+/// Vorlagen neu lesen (im Hintergrund; der Ordner kann groß sein oder im Netz liegen).
+pub async fn load_templates() -> Vec<Template> {
+    let found = gio::spawn_blocking(|| dm_core::templates::dir().map(|d| dm_core::templates::list(&d)).unwrap_or_default());
+    let found = found.await.unwrap_or_default();
+    TEMPLATES.with(|t| t.borrow_mut().clone_from(&found));
+    found
+}
+
+/// Vorlagen, wie zuletzt gelesen
+pub fn templates() -> Vec<Template> {
+    TEMPLATES.with(|t| t.borrow().clone())
+}
+
+/// Was „Neu“ anlegt
+#[derive(Clone)]
+pub enum New {
+    Folder,
+    File,
+    /// aus der Vorlage (7.3)
+    Template(std::path::PathBuf),
+}
+
+/// Neuer Ordner (Strg+Umschalt+N), leere Datei oder Datei aus einer Vorlage: Name abfragen, anlegen, markieren.
+pub fn create(ctx: &Ctx, pane: &Rc<Pane>, anchor: &gtk::Widget, new: New) {
+    let folder = matches!(new, New::Folder);
+    let (title, wanted) = match &new {
+        New::Folder => ("Neuer Ordner".to_string(), "Neuer Ordner".to_string()),
+        New::File => ("Neue leere Datei".to_string(), "Neue Datei.txt".to_string()),
+        New::Template(p) => {
+            let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            (format!("Neu aus „{name}“"), name)
+        }
+    };
     let p = pane.clone();
-    let initial = ops::unique_with(wanted, |n| p.has_name(n));
-    let (title, button) = if folder { ("Neuer Ordner", "Anlegen") } else { ("Neue leere Datei", "Anlegen") };
+    let initial = ops::unique_with(&wanted, |n| p.has_name(n));
     let (ctx2, pane2) = (ctx.clone(), pane.clone());
     let p = pane.clone();
     name_popover(
         anchor,
-        title,
+        &title,
         &initial,
         !folder,
-        button,
+        "Anlegen",
         move |name| p.has_name(name).then(|| format!("„{name}“ gibt es hier schon.")),
         move |name| {
             let parent = pane2.location().uri().to_string();
-            let job = if folder {
-                Job::CreateFolder { parent, name: name.clone() }
-            } else {
-                Job::CreateFile { parent, name: name.clone() }
+            let job = match &new {
+                New::Folder => Job::CreateFolder { parent, name: name.clone() },
+                New::File => Job::CreateFile { parent, name: name.clone() },
+                New::Template(p) => {
+                    Job::FromTemplate { template: gio::File::for_path(p).uri().to_string(), parent, name: name.clone() }
+                }
             };
             pane2.select_names(vec![OsString::from(&name)]);
             let (ctx3, pane3) = (ctx2.clone(), pane2.clone());

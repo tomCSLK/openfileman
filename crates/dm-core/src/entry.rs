@@ -32,6 +32,8 @@ pub struct Entry {
     pub content_type: String,
     /// Eigentliches Ziel bei virtuellen Orten (z. B. `recent:///`), als URI; sonst `None`
     pub target: Option<String>,
+    /// Nur im Papierkorb: Ursprungsort und Löschdatum
+    pub trashed: Option<Box<crate::trash::Trashed>>,
 }
 
 /// Namen, die die Datei `.hidden` im Ordner als versteckt führt (GNOME-Brauch, eine Zeile je Name).
@@ -81,6 +83,7 @@ impl Entry {
             mtime,
             content_type,
             target: None,
+            trashed: None,
         }
     }
 

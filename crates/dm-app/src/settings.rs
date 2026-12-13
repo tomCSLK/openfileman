@@ -324,6 +324,8 @@ pub fn sort_id(c: SortColumn) -> &'static str {
         SortColumn::Modified => "modified",
         SortColumn::Size => "size",
         SortColumn::Type => "type",
+        SortColumn::Origin => "origin",
+        SortColumn::Deleted => "deleted",
     }
 }
 
@@ -332,6 +334,8 @@ pub fn sort_from_id(id: &str) -> SortColumn {
         "modified" => SortColumn::Modified,
         "size" => SortColumn::Size,
         "type" => SortColumn::Type,
+        "origin" => SortColumn::Origin,
+        "deleted" => SortColumn::Deleted,
         _ => SortColumn::Name,
     }
 }

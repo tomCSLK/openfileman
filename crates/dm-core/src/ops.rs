@@ -25,6 +25,10 @@ pub enum Job {
     RenameMany(Vec<(String, String)>),
     CreateFolder { parent: String, name: String },
     CreateFile { parent: String, name: String },
+    /// Neue Datei als Kopie einer Vorlage (URI)
+    FromTemplate { template: String, parent: String, name: String },
+    /// Verknüpfungen auf die Quellen im Ordner `dest` anlegen (nur lokal)
+    Link { sources: Vec<String>, dest: String },
     /// In den Ordner `dest` kopieren
     Copy { sources: Vec<String>, dest: String },
     /// In den Ordner `dest` verschieben
@@ -33,6 +37,9 @@ pub enum Job {
     Compress { sources: Vec<String>, dest: String, format: crate::archive::ArchiveFormat },
     /// Archive in den Ordner `dest` entpacken
     Extract { archives: Vec<String>, dest: String, password: Option<String> },
+    /// Aus dem Papierkorb (`trash:///…`) an den ursprünglichen Ort zurück
+    Restore(Vec<String>),
+    EmptyTrash,
     Undo(Undo),
 }
 
@@ -52,6 +59,12 @@ pub enum Undo {
     Copy { uris: Vec<String> },
     /// Verschobenes zurück: (alter Ort, neuer Ort)
     Move { pairs: Vec<(String, String)> },
+    /// Wiederhergestelltes zurück in den Papierkorb; `dirs`: dafür eigens angelegte Ordner
+    Restore { uris: Vec<String>, dirs: Vec<String> },
+    /// Angelegte Verknüpfungen wieder entfernen (nicht ihr Ziel)
+    Link { uris: Vec<String> },
+    /// Entfernte Verknüpfungen neu anlegen: (Ort, Ziel)
+    Relink { links: Vec<(String, std::path::PathBuf)> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,10 +75,13 @@ pub enum JobKind {
     RenameMany,
     CreateFolder,
     CreateFile,
+    Link,
     Copy,
     Move,
     Compress,
     Extract,
+    Restore,
+    EmptyTrash,
     Undo,
 }
 
@@ -77,11 +93,14 @@ impl Job {
             Job::Rename { .. } => JobKind::Rename,
             Job::RenameMany(_) => JobKind::RenameMany,
             Job::CreateFolder { .. } => JobKind::CreateFolder,
-            Job::CreateFile { .. } => JobKind::CreateFile,
+            Job::CreateFile { .. } | Job::FromTemplate { .. } => JobKind::CreateFile,
+            Job::Link { .. } => JobKind::Link,
             Job::Copy { .. } => JobKind::Copy,
             Job::Move { .. } => JobKind::Move,
             Job::Compress { .. } => JobKind::Compress,
             Job::Extract { .. } => JobKind::Extract,
+            Job::Restore(_) => JobKind::Restore,
+            Job::EmptyTrash => JobKind::EmptyTrash,
             Job::Undo(_) => JobKind::Undo,
         }
     }
@@ -99,6 +118,7 @@ pub struct Report {
     pub errors: Vec<String>,
     /// Hier gibt es keinen Papierkorb (manche Netzlaufwerke, Wechseldatenträger ohne Rechte)
     pub not_trashable: Vec<String>,
+    /// Wie es zurückzunehmen ist; bei `Job::Undo` das Gegenstück, also das Wiederholen
     pub undo: Option<Undo>,
     pub cancelled: bool,
     /// Nicht entpackt, weil das Kennwort fehlt oder nicht passt
@@ -277,6 +297,8 @@ fn run(id: JobId, job: Job, control: &Control, updates: &async_channel::Sender<U
         Job::RenameMany(pairs) => crate::rename::run(id, &pairs, updates, &mut r),
         Job::CreateFolder { parent, name } => create(&parent, &name, true, &mut r),
         Job::CreateFile { parent, name } => create(&parent, &name, false, &mut r),
+        Job::FromTemplate { template, parent, name } => from_template(&template, &parent, &name, &mut r),
+        Job::Link { sources, dest } => link(&sources, &dest, &mut r),
         Job::Copy { sources, dest } => crate::transfer::run(id, false, &sources, &dest, control, updates, &mut r),
         Job::Move { sources, dest } => crate::transfer::run(id, true, &sources, &dest, control, updates, &mut r),
         Job::Compress { sources, dest, format } => {
@@ -285,6 +307,8 @@ fn run(id: JobId, job: Job, control: &Control, updates: &async_channel::Sender<U
         Job::Extract { archives, dest, password } => {
             crate::unpack::run(id, &archives, &dest, password.as_deref(), control, updates, &mut r)
         }
+        Job::Restore(uris) => crate::trash::restore(id, &uris, control, updates, &mut r),
+        Job::EmptyTrash => crate::trash::empty(id, control, updates, &mut r),
         Job::Undo(u) => undo(id, u, control, updates, &mut r),
     }
     r
@@ -342,7 +366,10 @@ fn delete(id: JobId, uris: &[String], control: &Control, updates: &async_channel
             ..Progress::default()
         }));
         match delete_tree(&f, control) {
-            Ok(()) => r.done.push(uri.clone()),
+            Ok(()) => {
+                crate::trash::forget(&f);
+                r.done.push(uri.clone());
+            }
             Err(e) if e.matches(gio::IOErrorEnum::Cancelled) => {
                 r.cancelled = true;
                 break;
@@ -356,6 +383,10 @@ fn delete(id: JobId, uris: &[String], control: &Control, updates: &async_channel
 pub(crate) fn delete_tree(f: &gio::File, control: &Control) -> Result<(), glib::Error> {
     if control.cancel.load(Ordering::Relaxed) {
         return Err(glib::Error::new(gio::IOErrorEnum::Cancelled, "abgebrochen"));
+    }
+    // Im Papierkorb löscht gvfs einen Eintrag samt Inhalt auf einmal; einzeln geht es dort nicht
+    if f.has_uri_scheme("trash") {
+        return f.delete(None::<&gio::Cancellable>);
     }
     let kind = f.query_file_type(gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, None::<&gio::Cancellable>);
     if kind == gio::FileType::Directory {
@@ -439,28 +470,133 @@ fn create(parent: &str, name: &str, folder: bool, r: &mut Report) {
     }
 }
 
+/// Neue Datei aus einer Vorlage. Eine Verknüpfung im Ordner „Vorlagen“ liefert den Inhalt ihres Ziels.
+fn from_template(template: &str, parent: &str, name: &str, r: &mut Report) {
+    if let Err(m) = check_name(name) {
+        r.errors.push(m.to_string());
+        return;
+    }
+    let f = file(parent).child(name);
+    match file(template).copy(&f, gio::FileCopyFlags::NONE, None::<&gio::Cancellable>, None) {
+        Ok(()) => {
+            // Neu ist die Datei jetzt, nicht so alt wie die Vorlage
+            let _ = f.set_attribute_uint64(
+                "time::modified",
+                now_unix().max(0) as u64,
+                gio::FileQueryInfoFlags::NONE,
+                None::<&gio::Cancellable>,
+            );
+            let uri = f.uri().to_string();
+            r.done.push(uri.clone());
+            r.results.push(uri.clone());
+            r.undo = Some(Undo::Create { uri });
+        }
+        Err(e) if e.matches(gio::IOErrorEnum::Exists) => r.errors.push(format!("„{name}“ gibt es hier schon.")),
+        Err(e) if e.matches(gio::IOErrorEnum::NotFound) => {
+            r.errors.push(format!("{name}: die Vorlage „{}“ oder der Ordner ist nicht mehr da", label(&file(template))));
+        }
+        Err(e) => r.errors.push(format!("{name}: {}", e.message())),
+    }
+}
+
+/// Verknüpfungen anlegen, mit vollem Pfad als Ziel (wie Nautilus). Im selben Ordner heißen sie
+/// „Verknüpfung mit NAME“, anderswo wie das Ziel; ist der Name vergeben, mit „(2)“.
+fn link(sources: &[String], dest: &str, r: &mut Report) {
+    let dir = file(dest);
+    for uri in sources {
+        let src = file(uri);
+        let name = label(&src);
+        let (Some(target), true, true) = (src.path(), src.is_native(), dir.is_native()) else {
+            r.errors.push(format!("{name}: Verknüpfungen gehen nur auf lokalen Laufwerken"));
+            continue;
+        };
+        let same = src.parent().is_some_and(|p| p.equal(&dir));
+        let wanted = if same { format!("Verknüpfung mit {name}") } else { name.clone() };
+        let l = dir.child(unique_name(&dir, &wanted));
+        match l.make_symbolic_link(&target, None::<&gio::Cancellable>) {
+            Ok(()) => {
+                r.done.push(uri.clone());
+                r.results.push(l.uri().to_string());
+            }
+            Err(e) if e.matches(gio::IOErrorEnum::NotSupported) => {
+                r.errors.push(format!("{name}: dieses Laufwerk kennt keine Verknüpfungen"));
+            }
+            Err(e) => r.errors.push(format!("{name}: {}", e.message())),
+        }
+    }
+    if !r.results.is_empty() {
+        r.undo = Some(Undo::Link { uris: r.results.clone() });
+    }
+}
+
+/// Angelegte Verknüpfungen entfernen. Liegt dort inzwischen etwas anderes, bleibt es.
+fn unlink(uris: &[String], r: &mut Report) {
+    let mut links = Vec::new();
+    for uri in uris {
+        let f = file(uri);
+        let result = f
+            .path()
+            .ok_or_else(|| "nicht lokal".to_string())
+            .and_then(|p| std::fs::read_link(&p).map(|t| (p, t)).map_err(|_| "ist keine Verknüpfung mehr".to_string()))
+            .and_then(|(p, t)| {
+                std::fs::remove_file(p).map(|()| t).map_err(|e| crate::transfer::io_error(e).message().to_string())
+            });
+        match result {
+            Ok(target) => {
+                r.done.push(uri.clone());
+                links.push((uri.clone(), target));
+            }
+            Err(e) => r.errors.push(format!("{}: {e}", label(&f))),
+        }
+    }
+    if !links.is_empty() {
+        r.undo = Some(Undo::Relink { links });
+    }
+}
+
+fn relink(links: &[(String, std::path::PathBuf)], r: &mut Report) {
+    for (uri, target) in links {
+        let f = file(uri);
+        match f.make_symbolic_link(target, None::<&gio::Cancellable>) {
+            Ok(()) => {
+                r.done.push(uri.clone());
+                r.results.push(uri.clone());
+            }
+            Err(e) => r.errors.push(format!("{}: {}", label(&f), e.message())),
+        }
+    }
+    if !r.done.is_empty() {
+        r.undo = Some(Undo::Link { uris: r.done.clone() });
+    }
+}
+
+/// In den Papierkorb als Teil von Rückgängig; zurück geht es über `Undo::Trash`.
+pub(crate) fn trash_back(uris: &[String], r: &mut Report) {
+    let since = now_unix() - 1;
+    for uri in uris {
+        let f = file(uri);
+        match f.trash(None::<&gio::Cancellable>) {
+            Ok(()) => r.done.push(uri.clone()),
+            Err(e) => r.errors.push(format!("{}: {}", label(&f), e.message())),
+        }
+    }
+    if !r.done.is_empty() {
+        r.undo = Some(Undo::Trash { uris: r.done.clone(), since });
+    }
+}
+
+/// Zurücknehmen. `r.undo` ist danach das Gegenstück (Wiederholen), für das, was wirklich zurückging.
 fn undo(id: JobId, u: Undo, control: &Control, updates: &async_channel::Sender<Update>, r: &mut Report) {
     match u {
-        Undo::Copy { uris } => {
-            for uri in uris {
-                let f = file(&uri);
-                match f.trash(None::<&gio::Cancellable>) {
-                    Ok(()) => r.done.push(uri),
-                    Err(e) => r.errors.push(format!("{}: {}", label(&f), e.message())),
-                }
-            }
-        }
+        Undo::Copy { uris } => trash_back(&uris, r),
         Undo::Move { pairs } => crate::transfer::move_back(id, &pairs, control, updates, r),
         Undo::Rename { uri, name } => rename(&uri, &name, r),
         Undo::RenameMany(pairs) => crate::rename::run(id, &pairs, updates, r),
-        Undo::Create { uri } => {
-            let f = file(&uri);
-            match f.trash(None::<&gio::Cancellable>) {
-                Ok(()) => r.done.push(uri),
-                Err(e) => r.errors.push(format!("{}: {}", label(&f), e.message())),
-            }
-        }
+        Undo::Create { uri } => trash_back(&[uri], r),
+        Undo::Link { uris } => unlink(&uris, r),
+        Undo::Relink { links } => relink(&links, r),
         Undo::Trash { uris, since } => restore(&uris, since, r),
+        Undo::Restore { uris, dirs } => crate::trash::undo_restore(&uris, &dirs, r),
     }
 }
 
@@ -503,6 +639,7 @@ fn restore(uris: &[String], since: i64, r: &mut Report) {
             best.insert(orig, (when, trash.child(info.name())));
         }
     }
+    let mut made: Vec<std::path::PathBuf> = Vec::new();
     for (orig, uri) in wanted {
         let target = gio::File::for_path(&orig);
         let Some((_, item)) = best.remove(&orig) else {
@@ -513,6 +650,16 @@ fn restore(uris: &[String], since: i64, r: &mut Report) {
             r.errors.push(format!("{}: am alten Ort gibt es schon etwas mit diesem Namen", label(&target)));
             continue;
         }
+        // Der Ordner kann inzwischen fehlen (gelöscht, oder beim Rückgängig eines Wiederherstellens entfernt)
+        if let Some(parent) = target.path().as_deref().and_then(std::path::Path::parent) {
+            match crate::trash::make_dirs(parent) {
+                Ok(new) => made.extend(new),
+                Err(e) => {
+                    r.errors.push(format!("{}: {}", label(&target), crate::transfer::io_error(e).message()));
+                    continue;
+                }
+            }
+        }
         match item.move_(&target, gio::FileCopyFlags::NOFOLLOW_SYMLINKS, None::<&gio::Cancellable>, None) {
             Ok(()) => {
                 r.done.push(uri.clone());
@@ -520,6 +667,10 @@ fn restore(uris: &[String], since: i64, r: &mut Report) {
             }
             Err(e) => r.errors.push(format!("{}: {}", label(&target), e.message())),
         }
+    }
+    let dirs = crate::trash::keep_used(made);
+    if !r.done.is_empty() {
+        r.undo = Some(Undo::Restore { uris: r.done.clone(), dirs });
     }
 }
 
@@ -621,6 +772,75 @@ mod tests {
         let r = run_now(Job::Undo(r.undo.expect("Rückgängig möglich")));
         assert!(r.errors.is_empty());
         assert!(dir.path().join("leer.txt").exists() && !dir.path().join("notiz.md").exists());
+    }
+
+    #[test]
+    fn umbenennen_und_verschieben_wiederholen() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = |n: &str| dir.path().join(n);
+        std::fs::write(p("a.txt"), "a").unwrap();
+        std::fs::create_dir(p("ziel")).unwrap();
+        let ren = run_now(Job::Rename { uri: uri(&p("a.txt")), name: "b.txt".into() });
+        let mv = run_now(Job::Move { sources: vec![uri(&p("b.txt"))], dest: uri(&p("ziel")) });
+        // Zweimal zurück, zweimal wieder vor, und noch einmal zurück
+        let mv = run_now(Job::Undo(mv.undo.unwrap()));
+        let ren = run_now(Job::Undo(ren.undo.unwrap()));
+        assert!(p("a.txt").exists() && !p("b.txt").exists());
+        let ren = run_now(Job::Undo(ren.undo.unwrap()));
+        assert!(p("b.txt").exists());
+        let mv = run_now(Job::Undo(mv.undo.unwrap()));
+        assert!(mv.errors.is_empty(), "{:?}", mv.errors);
+        assert!(p("ziel/b.txt").exists() && !p("b.txt").exists());
+        run_now(Job::Undo(mv.undo.unwrap()));
+        run_now(Job::Undo(ren.undo.unwrap()));
+        assert_eq!(std::fs::read_to_string(p("a.txt")).unwrap(), "a");
+    }
+
+    #[test]
+    fn verknuepfen_zurueck_und_wieder() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = |n: &str| dir.path().join(n);
+        std::fs::write(p("a.txt"), "a").unwrap();
+        std::fs::create_dir(p("ziel")).unwrap();
+        let src = vec![uri(&p("a.txt"))];
+        // Im selben Ordner mit eigenem Namen, anderswo gleichnamig, beim zweiten Mal „(2)“
+        let r = run_now(Job::Link { sources: src.clone(), dest: uri(dir.path()) });
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(std::fs::read_link(p("Verknüpfung mit a.txt")).unwrap(), p("a.txt"));
+        let r = run_now(Job::Link { sources: src.clone(), dest: uri(&p("ziel")) });
+        assert_eq!(r.results, vec![uri(&p("ziel/a.txt"))]);
+        let r2 = run_now(Job::Link { sources: src, dest: uri(&p("ziel")) });
+        assert_eq!(r2.results, vec![uri(&p("ziel/a (2).txt"))]);
+        // Zurück entfernt nur die Verknüpfung, nie das Ziel; danach geht es wieder vor
+        let back = run_now(Job::Undo(r.undo.unwrap()));
+        assert!(std::fs::symlink_metadata(p("ziel/a.txt")).is_err() && p("a.txt").exists());
+        let again = run_now(Job::Undo(back.undo.unwrap()));
+        assert_eq!(std::fs::read_link(p("ziel/a.txt")).unwrap(), p("a.txt"));
+        // Liegt dort inzwischen eine richtige Datei, bleibt sie
+        std::fs::remove_file(p("ziel/a.txt")).unwrap();
+        std::fs::write(p("ziel/a.txt"), "neu").unwrap();
+        let r = run_now(Job::Undo(again.undo.unwrap()));
+        assert_eq!(r.errors.len(), 1);
+        assert_eq!(std::fs::read_to_string(p("ziel/a.txt")).unwrap(), "neu");
+        // Im Netz nicht
+        let r = run_now(Job::Link { sources: vec!["sftp://beispiel.test/x".into()], dest: uri(dir.path()) });
+        assert_eq!(r.errors.len(), 1);
+    }
+
+    #[test]
+    fn neu_aus_vorlage() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = dir.path().join("vorlage.txt");
+        std::fs::write(&v, "Kopfzeile").unwrap();
+        std::fs::File::options().write(true).open(&v).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+        let job = || Job::FromTemplate { template: uri(&v), parent: uri(dir.path()), name: "neu.txt".into() };
+        let r = run_now(job());
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        let neu = dir.path().join("neu.txt");
+        assert_eq!(std::fs::read_to_string(&neu).unwrap(), "Kopfzeile");
+        assert!(std::fs::metadata(&neu).unwrap().modified().unwrap().elapsed().unwrap().as_secs() < 60);
+        assert_eq!(r.undo, Some(Undo::Create { uri: uri(&neu) }));
+        assert_eq!(run_now(job()).errors, ["„neu.txt“ gibt es hier schon."]);
     }
 
     #[test]

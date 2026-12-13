@@ -45,11 +45,16 @@ pub(crate) struct Facts {
     pub place: String,
     pub target: String,
     pub rights: String,
+    /// Papierkorb: Ursprungsort und Löschdatum
+    pub origin: String,
+    pub deleted: String,
 }
 
 impl Facts {
     pub fn rows(&self) -> Vec<(&'static str, &str)> {
         [
+            ("Ursprungsort", self.origin.as_str()),
+            ("Gelöscht", self.deleted.as_str()),
             ("Typ", self.kind.as_str()),
             ("Größe", self.size.as_str()),
             ("Inhalt", self.content.as_str()),
@@ -78,7 +83,10 @@ impl Facts {
                 n => format!("{} ({} Bytes)", glib::format_size(n), grouped(n)),
             },
             modified: format::modified(entry.mtime),
-            place: file.parent().map(|p| place_of(&p)).unwrap_or_default(),
+            // Die Ablage des Papierkorbs auf der Platte sagt niemandem etwas
+            place: if entry.trashed.is_some() { String::new() } else { file.parent().map(|p| place_of(&p)).unwrap_or_default() },
+            origin: format::origin(entry),
+            deleted: format::deleted(entry),
             ..Self::default()
         }
     }
@@ -156,6 +164,8 @@ pub struct Preview {
     name: gtk::Label,
     sub: gtk::Label,
     buttons: gtk::Box,
+    /// Papierkorb: „Wiederherstellen“ statt „Öffnen“
+    restore: gtk::Button,
     open: gtk::Button,
     open_with: gtk::MenuButton,
     caption: gtk::Label,
@@ -207,13 +217,20 @@ impl Preview {
         buttons.append(&open);
         buttons.append(&open_with);
 
+        let inner = gtk::Box::builder().spacing(8).halign(gtk::Align::Center).build();
+        inner.append(&icons::widget(icons::draw::RESTORE, 16, 1.8));
+        inner.append(&gtk::Label::new(Some("Wiederherstellen")));
+        let restore = gtk::Button::builder().child(&inner).action_name("win.restore").visible(false).build();
+        restore.add_css_class("suggested-action");
+        restore.add_css_class("dm-pv-btn");
+
         let caption = gtk::Label::builder().label("Eigenschaften").xalign(0.0).build();
         caption.add_css_class("dm-pv-caption");
         let props = gtk::Grid::builder().row_spacing(8).column_spacing(10).build();
 
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.add_css_class("dm-preview-content");
-        for w in [art.upcast_ref::<gtk::Widget>(), head.upcast_ref(), buttons.upcast_ref(), caption.upcast_ref(), props.upcast_ref()] {
+        for w in [art.upcast_ref::<gtk::Widget>(), head.upcast_ref(), buttons.upcast_ref(), restore.upcast_ref(), caption.upcast_ref(), props.upcast_ref()] {
             content.append(w);
         }
         let root = gtk::ScrolledWindow::builder()
@@ -232,6 +249,7 @@ impl Preview {
             name,
             sub,
             buttons,
+            restore,
             open: open.clone(),
             open_with,
             caption,
@@ -329,6 +347,7 @@ impl Preview {
         self.picture.set_paintable(None::<&gdk::Paintable>);
         self.picture.set_visible(false);
         self.facts.replace(Facts::default());
+        self.restore.set_visible(matches!(&sel, Selection::One { entry, .. } if entry.trashed.is_some()));
 
         match sel {
             Selection::Many { count, bytes } => {
@@ -346,7 +365,9 @@ impl Preview {
                 self.sub.set_text(&format!("Ordner · {}", elements(count)));
                 self.sub.set_visible(true);
                 self.buttons.set_visible(false);
-                self.facts.borrow_mut().place = place_of(&file);
+                if !file.has_uri_scheme("trash") {
+                    self.facts.borrow_mut().place = place_of(&file);
+                }
                 self.query_info(&file, generation, &cancel);
             }
             Selection::One { file, entry } => {
@@ -358,7 +379,7 @@ impl Preview {
                 let kind = format::kind(&entry);
                 self.sub.set_text(&if dir { kind.clone() } else { format!("{kind} · {}", glib::format_size(entry.size)) });
                 self.sub.set_visible(true);
-                self.buttons.set_visible(true);
+                self.buttons.set_visible(entry.trashed.is_none());
                 self.open.set_label("Öffnen");
                 if !dir {
                     self.find_program(&file, entry.size, generation);

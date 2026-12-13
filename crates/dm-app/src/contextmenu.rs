@@ -8,6 +8,7 @@
 use std::rc::Rc;
 
 use adw::prelude::*;
+use dm_core::templates::Template;
 use gtk::{gdk, gio, glib};
 
 use crate::icons::{self, draw};
@@ -81,6 +82,16 @@ fn quick(icon: &str, label: &str, action: &str) -> gtk::Button {
 /// Menü an der Stelle `(x, y)` von `anchor` öffnen. `on_item`: auf einem Eintrag (die Auswahl ist schon gesetzt),
 /// sonst ins Leere (Menü für den Ordner).
 pub fn popup(ctx: &crate::fileops::Ctx, pane: &Rc<Pane>, anchor: &gtk::Widget, x: f64, y: f64, on_item: bool) {
+    // Ins Leere: Vorlagen vorher nachlesen; dauert das, gelten die zuletzt gelesenen
+    if !on_item && !pane.is_virtual() {
+        let (ctx, pane, anchor) = (ctx.clone(), pane.clone(), anchor.clone());
+        glib::spawn_future_local(async move {
+            let load = crate::fileops::load_templates();
+            let _ = glib::future_with_timeout(std::time::Duration::from_millis(100), load).await;
+            show(&ctx, &pane, &anchor, x, y, false, None);
+        });
+        return;
+    }
     let file = pane.single_selected().filter(|(_, e)| on_item && !e.is_dir()).map(|(f, _)| f);
     let Some(file) = file else {
         show(ctx, pane, anchor, x, y, on_item, None);
@@ -117,16 +128,39 @@ fn show(
     let mut apps_box: Option<gtk::Box> = None;
 
     let sel = pane.selected();
-    if on_item && !sel.is_empty() {
-        // Schnellleiste wie im Entwurf; im Papierkorb ist Löschen endgültig
+    if pane.is_trash() {
+        // Papierkorb (7.1): nur, was dort geht. In einem Ordner darin lässt sich nur ansehen
+        if on_item && !sel.is_empty() {
+            let top = if pane.is_trash_root() {
+                action_item(draw::RESTORE, "Wiederherstellen", "", "win.restore")
+            } else {
+                action_item(draw::OPEN, "Öffnen", "Enter", "win.open")
+            };
+            main.append(&top);
+            first = top;
+            main.append(&action_item(draw::EYE, "Schnellansicht", "Leertaste", "win.quick-look"));
+            if pane.is_trash_root() {
+                main.append(&separator());
+                let del = action_item(draw::CLOSE, "Endgültig löschen …", "Entf", "win.delete");
+                del.add_css_class("dm-danger");
+                main.append(&del);
+            }
+            main.append(&separator());
+            main.append(&action_item(draw::INFO, "Eigenschaften", "Alt+Enter", "win.properties"));
+        } else {
+            first = action_item(draw::TRASH, "Papierkorb leeren …", "", "win.empty-trash");
+            first.add_css_class("dm-danger");
+            main.append(&first);
+        }
+    } else if on_item && !sel.is_empty() {
+        // Schnellleiste wie im Entwurf
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         bar.set_homogeneous(true);
         bar.add_css_class("dm-quickbar");
         bar.append(&quick(draw::CUT, "Ausschneiden", "win.cut"));
         bar.append(&quick(draw::COPY, "Kopieren", "win.copy"));
         bar.append(&quick(draw::RENAME, "Umbenennen", "win.rename"));
-        let del = if pane.is_trash() { "win.delete" } else { "win.trash" };
-        bar.append(&quick(draw::TRASH, "Löschen", del));
+        bar.append(&quick(draw::TRASH, "Löschen", "win.trash"));
         main.append(&bar);
 
         let dirs = sel.iter().filter(|(_, e)| e.is_dir()).count();
@@ -167,6 +201,8 @@ fn show(
         main.append(&separator());
         main.append(&action_item(draw::LINK, "Pfad kopieren", "Strg+Umschalt+C", "win.copy-path"));
         main.append(&action_item(draw::OTHER_PANE, "In anderen Bereich kopieren", "Umschalt+F5", "win.copy-to-other"));
+        main.append(&action_item(draw::DUPLICATE, "Duplizieren", "Strg+D", "win.duplicate"));
+        main.append(&action_item(draw::SYMLINK, "Verknüpfung erstellen", "Strg+M", "win.link"));
         main.append(&action_item(draw::COMPRESS, "Komprimieren …", "", "win.compress"));
         if crate::fileops::all_archives(&sel) {
             main.append(&action_item(draw::EXTRACT, "Hier entpacken", "", "win.extract"));
@@ -180,6 +216,15 @@ fn show(
         main.append(&new_folder);
         first = new_folder.clone();
         main.append(&action_item(draw::NEW_FILE, "Neue leere Datei …", "", "win.new-file"));
+        let templates = crate::fileops::templates();
+        if !templates.is_empty() && !pane.is_virtual() {
+            let more = item(draw::TEMPLATE, "Neu aus Vorlage …", "›");
+            main.append(&more);
+            let page = templates_page(&main, &templates);
+            let pg = page.clone();
+            more.connect_clicked(move |b| show_page(b, &pg));
+            apps_box = Some(page);
+        }
         main.append(&action_item(draw::PASTE, "Einfügen", "Strg+V", "win.paste"));
         main.append(&separator());
         main.append(&action_item(draw::TERMINAL, "Im Terminal öffnen", "", "win.terminal"));
@@ -196,7 +241,7 @@ fn show(
     // Wie im Entwurf steht die Auswahl auf dem ersten Eintrag (Pfeiltasten, Enter)
     first.grab_focus();
     if let Some(page) = apps_box
-        && crate::fileops::test_env("DM_MENUSEITE").as_deref() == Some("apps")
+        && crate::fileops::test_env("DM_MENUSEITE").as_deref() .is_some_and(|s| s == "apps" || s == "vorlagen")
     {
         show_page(&main, &page);
     }
@@ -225,6 +270,59 @@ pub(crate) fn keep_focus(parent: &impl IsA<gtk::Widget>) -> impl Fn() + 'static 
     }
 }
 
+/// Pfeiltasten, Tab, Pos1 und Ende im Menü. Selbst gemacht: Ein `GtkPopover` kennt nur Tab, und auch das führt
+/// hier hinaus in die Dateiliste dahinter.
+fn arrow_keys(popover: &gtk::Popover) {
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed(|c, key, _, _| {
+        let Some(pop) = c.widget().and_downcast::<gtk::Popover>() else { return glib::Propagation::Proceed };
+        let mut items = Vec::new();
+        collect_items(pop.upcast_ref(), &mut items);
+        let quick = |w: &gtk::Widget| w.has_css_class("dm-quick");
+        let n = items.len();
+        let cur = items.iter().position(|w| w.has_focus());
+        let at = cur.unwrap_or(0);
+        let target = match key {
+            _ if n == 0 => return glib::Propagation::Proceed,
+            gdk::Key::Home => 0,
+            gdk::Key::End => n - 1,
+            // In der Schnellleiste nebeneinander, sonst untereinander
+            gdk::Key::Left if quick(&items[at]) => at.saturating_sub(1),
+            gdk::Key::Right if quick(&items[at]) && items.get(at + 1).is_some_and(quick) => at + 1,
+            gdk::Key::Down | gdk::Key::KP_Down | gdk::Key::Tab if cur.is_some() => {
+                // Aus der Schnellleiste gleich zum ersten Eintrag darunter
+                (1..=n).map(|i| (at + i) % n).find(|i| !(quick(&items[at]) && quick(&items[*i]))).unwrap_or(at)
+            }
+            gdk::Key::Up | gdk::Key::KP_Up | gdk::Key::ISO_Left_Tab if cur.is_some() => {
+                let up = (1..=n).map(|i| (at + n - i) % n).find(|i| !(quick(&items[at]) && quick(&items[*i]))).unwrap_or(at);
+                // Hinauf in die Schnellleiste: auf ihren ersten Knopf
+                if quick(&items[up]) { items.iter().position(quick).unwrap_or(up) } else { up }
+            }
+            gdk::Key::Down | gdk::Key::Up | gdk::Key::Tab | gdk::Key::ISO_Left_Tab => 0,
+            _ => return glib::Propagation::Proceed,
+        };
+        items[target].grab_focus();
+        glib::Propagation::Stop
+    });
+    popover.add_controller(keys);
+}
+
+/// Wählbare Einträge unter `w`, in Reihenfolge.
+fn collect_items(w: &gtk::Widget, out: &mut Vec<gtk::Widget>) {
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        if c.is::<gtk::Button>() || c.is::<gtk::CheckButton>() {
+            if c.is_sensitive() && c.is_mapped() {
+                out.push(c.clone());
+            }
+        } else {
+            collect_items(&c, out);
+        }
+        child = c.next_sibling();
+    }
+}
+
 /// Ein Popover mit `child` an `rect` von `parent` öffnen; nach dem Schließen wird es abgehängt.
 pub(crate) fn open_at(parent: &gtk::Widget, rect: &gdk::Rectangle, child: &gtk::Box) -> gtk::Popover {
     let popover = gtk::Popover::new();
@@ -235,6 +333,7 @@ pub(crate) fn open_at(parent: &gtk::Widget, rect: &gdk::Rectangle, child: &gtk::
     popover.set_parent(parent);
     popover.set_pointing_to(Some(rect));
     popover.set_child(Some(child));
+    arrow_keys(&popover);
     let refocus = std::rc::Rc::new(keep_focus(parent));
     popover.connect_closed(move |p| {
         // Erst nach dem Schließen abhängen (die Aktion des Eintrags läuft noch)
@@ -268,6 +367,50 @@ fn show_page(from: &impl IsA<gtk::Widget>, page: &gtk::Box) {
     });
 }
 
+/// Zweite Seite im Menü des Ordners: Vorlagen, die aus Unterordnern als „Briefe / Mahnung.odt“.
+fn templates_page(main: &gtk::Box, templates: &[Template]) -> gtk::Box {
+    fn add(list: &gtk::Box, templates: &[Template], prefix: &str) {
+        for t in templates {
+            let label = format!("{prefix}{}", t.name());
+            match t {
+                Template::File(p) => {
+                    let b = action_item(draw::FILE, &label, "", "win.new-from");
+                    b.set_action_target_value(Some(&gio::File::for_path(p).uri().to_string().to_variant()));
+                    list.append(&b);
+                }
+                Template::Folder(_, inner) => add(list, inner, &format!("{label} / ")),
+            }
+        }
+    }
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    add(&list, templates, "");
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    page.set_width_request(310);
+    page.append(&back_item(main, "Neu aus Vorlage"));
+    page.append(&separator());
+    page.append(&long_list(&list));
+    page
+}
+
+/// Kopf der zweiten Seite: zurück zum Menü
+fn back_item(main: &gtk::Box, label: &str) -> gtk::Button {
+    let back = item(draw::BACK, label, "");
+    back.add_css_class("dm-menu-back");
+    let m = main.clone();
+    back.connect_clicked(move |b| show_page(b, &m));
+    back
+}
+
+/// Viele Einträge: nicht höher als nötig, dann scrollen
+fn long_list(list: &gtk::Box) -> gtk::ScrolledWindow {
+    gtk::ScrolledWindow::builder()
+        .child(list)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .max_content_height(360)
+        .build()
+}
+
 /// Zweite Seite: Anwendungen für „Öffnen mit“.
 fn apps_page(
     main: &gtk::Box,
@@ -279,11 +422,7 @@ fn apps_page(
     let other = files.clone();
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
     page.set_width_request(310);
-    let back = item(draw::BACK, "Öffnen mit", "");
-    back.add_css_class("dm-menu-back");
-    let m = main.clone();
-    back.connect_clicked(move |b| show_page(b, &m));
-    page.append(&back);
+    page.append(&back_item(main, "Öffnen mit"));
     page.append(&separator());
     let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
     for app in apps {
@@ -313,14 +452,7 @@ fn apps_page(
         });
         list.append(&button);
     }
-    // Viele Anwendungen: nicht höher als nötig, dann scrollen
-    let scroll = gtk::ScrolledWindow::builder()
-        .child(&list)
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .propagate_natural_height(true)
-        .max_content_height(360)
-        .build();
-    page.append(&scroll);
+    page.append(&long_list(&list));
     page.append(&separator());
     page.append(&other_app("Andere Anwendung, Standard ändern …", ctx, other));
     page

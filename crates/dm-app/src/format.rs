@@ -28,6 +28,30 @@ pub fn modified(mtime: i64) -> String {
     }
 }
 
+/// Papierkorb: Ordner, aus dem ein Eintrag stammt („~/Dokumente/Verein“, „USB-Stick/Belege“).
+pub fn origin(entry: &dm_core::Entry) -> String {
+    let Some(dir) = entry.trashed.as_ref().and_then(|t| t.from.parent()) else { return String::new() };
+    let home = glib::home_dir();
+    if let Ok(rest) = dir.strip_prefix(&home) {
+        return if rest.as_os_str().is_empty() { "~".into() } else { format!("~/{}", rest.display()) };
+    }
+    // Eingesteckte Datenträger: /media/NAME/… bzw. /run/media/NAME/…, ohne den Teil davor
+    let user = glib::user_name();
+    for base in ["/media", "/run/media"] {
+        if let Ok(rest) = dir.strip_prefix(std::path::Path::new(base).join(&user))
+            && !rest.as_os_str().is_empty()
+        {
+            return rest.display().to_string();
+        }
+    }
+    dir.display().to_string()
+}
+
+/// Papierkorb: wann gelöscht.
+pub fn deleted(entry: &dm_core::Entry) -> String {
+    entry.trashed.as_ref().map(|t| modified(t.when)).unwrap_or_default()
+}
+
 thread_local! {
     static DESCRIPTIONS: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
 }

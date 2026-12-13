@@ -170,6 +170,13 @@ pub struct Pane {
     compare: RefCell<Option<CompareMarks>>,
     compare_col: RefCell<Option<gtk::ColumnViewColumn>>,
     only_diff: Cell<bool>,
+    /// Papierkorb (7.1): eigene Spalten und Sortierung. Nach Löschdatum sortiert stehen Ordner nicht vorn (`mixed`)
+    trash_mode: Cell<bool>,
+    mixed: Rc<Cell<bool>>,
+    dirs_sorter: gtk::CustomSorter,
+    /// Belegung des Papierkorbs und für welche Anzahl von Einträgen sie gilt
+    trash_bytes: Cell<Option<u64>>,
+    trash_seen: Cell<Option<u32>>,
 }
 
 type ContextFn = Rc<dyn Fn(&gtk::Widget, f64, f64, bool)>;
@@ -210,6 +217,8 @@ const LIVE_DELAY: Duration = Duration::from_millis(150);
 const LIST_MAX_ROWS: u32 = 32;
 /// Platz, den die Namensspalte mindestens behält, bevor „Typ“ weicht.
 const NAME_MIN: i32 = 220;
+/// Ebenso im Papierkorb, bevor „Ursprungsort“ weicht (der steht dann im Hinweis beim Überfahren)
+const NAME_MIN_TRASH: i32 = 160;
 const ICONS_MAX_COLUMNS: u32 = 16;
 /// Mehr gesammelte Änderungen auf einmal: Ordner neu laden statt einzeln einpflegen.
 const LIVE_MAX: usize = 5000;
@@ -285,7 +294,12 @@ impl Pane {
         let filtered = gtk::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
 
         let sorter = gtk::MultiSorter::new();
-        sorter.append(gtk::CustomSorter::new(|a, b| sort::dirs_first(&entry_of(a), &entry_of(b)).into()));
+        let mixed = Rc::new(Cell::new(false));
+        let m = mixed.clone();
+        let dirs_sorter = gtk::CustomSorter::new(move |a, b| {
+            if m.get() { gtk::Ordering::Equal } else { sort::dirs_first(&entry_of(a), &entry_of(b)).into() }
+        });
+        sorter.append(dirs_sorter.clone());
         let sorted = gtk::SortListModel::new(Some(filtered), Some(sorter.clone()));
         // Nachsortieren in kleinen Schritten zwischen den Bildern, statt die Oberfläche anzuhalten
         sorted.set_incremental(true);
@@ -359,9 +373,15 @@ impl Pane {
             compare: RefCell::new(None),
             compare_col: RefCell::new(None),
             only_diff: Cell::new(false),
+            trash_mode: Cell::new(false),
+            mixed,
+            dirs_sorter,
+            trash_bytes: Cell::new(None),
+            trash_seen: Cell::new(None),
         });
 
         pane.add_columns();
+        pane.apply_compact();
         pane.add_grid_factories();
         if let Some(s) = pane.view.sorter() {
             sorter.append(s);
@@ -411,7 +431,11 @@ impl Pane {
             } else {
                 row.remove_css_class("dim-label");
             }
-            let tip = if e.symlink { Some(format!("{} (Verknüpfung)", e.display)) } else { None };
+            let tip = if e.trashed.is_some() {
+                Some(format!("{}\naus {}", e.display, format::origin(&e)))
+            } else {
+                e.symlink.then(|| format!("{} (Verknüpfung)", e.display))
+            };
             row.set_tooltip_text(tip.as_deref());
             drop(e);
             item.set_widget(&row);
@@ -430,6 +454,9 @@ impl Pane {
         self.columns.borrow_mut().push((col, SortColumn::Name));
 
         // Reihenfolge und Breiten wie im Entwurf
+        // Nur im Papierkorb (7.1)
+        self.text_column("Ursprungsort", 170, 0.0, SortColumn::Origin, format::origin);
+        self.text_column("Gelöscht", 150, 0.0, SortColumn::Deleted, format::deleted);
         self.text_column("Geändert", 150, 0.0, SortColumn::Modified, |e| format::modified(e.mtime));
         self.text_column("Größe", 100, 1.0, SortColumn::Size, format::size);
         self.text_column("Typ", 180, 0.0, SortColumn::Type, format::kind);
@@ -545,7 +572,9 @@ impl Pane {
                 }
                 item.set_widget(&cell);
                 // Voller Name als Hinweis (in den Ansichten oft gekürzt)
-                let tip = if e.symlink { format!("{} (Verknüpfung)", e.display) } else { e.display.clone() };
+                let tip = if e.trashed.is_some() {
+                    format!("{}\naus {}", e.display, format::origin(&e))
+                } else if e.symlink { format!("{} (Verknüpfung)", e.display) } else { e.display.clone() };
                 cell.set_tooltip_text(Some(&tip));
             });
             factory.connect_unbind(|_, obj| {
@@ -661,10 +690,17 @@ impl Pane {
                 with(&w, |p| {
                     // Zuletzt gewählte Sortierung merken (Kopfzeile oder Menü)
                     let (col, desc) = p.sort_state();
-                    crate::settings::update(|s| {
-                        s.sort = col;
-                        s.sort_desc = desc;
-                    });
+                    // Der Papierkorb hat seine eigene Sortierung, sie gilt nur dort
+                    if !p.trash_mode.get() {
+                        crate::settings::update(|s| {
+                            s.sort = col;
+                            s.sort_desc = desc;
+                        });
+                    }
+                    let mixed = p.trash_mode.get() && col == SortColumn::Deleted;
+                    if p.mixed.replace(mixed) != mixed {
+                        p.dirs_sorter.changed(gtk::SorterChange::Different);
+                    }
                     p.emit_changed();
                 })
             });
@@ -726,7 +762,7 @@ impl Pane {
     /// Ziehen aus der Liste: die Auswahl (bzw. der Eintrag unter dem Mauszeiger, wenn er nicht markiert ist).
     fn drag_source(weak: &Weak<Self>, cell: &impl IsA<gtk::Widget>, li: &gtk::ListItem) {
         let source = gtk::DragSource::new();
-        source.set_actions(gdk::DragAction::COPY | gdk::DragAction::MOVE);
+        source.set_actions(crate::dnd::ACTIONS);
         let (w, l) = (weak.clone(), li.downgrade());
         source.connect_prepare(move |_, _, _| {
             let (pane, li) = (w.upgrade()?, l.upgrade()?);
@@ -765,6 +801,8 @@ impl Pane {
             let location = pane.location();
             if let Some((item, row)) = pane.item_at(x, y)
                 && item.entry().is_dir()
+                // Im Papierkorb gibt es nur „hineinwerfen“
+                && !pane.is_trash()
             {
                 let file = pane.file_of(&item.entry());
                 return Some((file, row));
@@ -883,10 +921,7 @@ impl Pane {
         if !e.is_dir() {
             return;
         }
-        let file = match &e.target {
-            Some(t) => gio::File::for_uri(t),
-            None => self.location().child(&e.name),
-        };
+        let file = self.folder_of(&e);
         drop(e);
         let cb = self.on_open_tab.borrow().clone();
         if let Some(cb) = cb {
@@ -908,6 +943,7 @@ impl Pane {
         glib::idle_add_local_once(move || {
             let Some(p) = w.upgrade() else { return };
             p.change_pending.set(false);
+            p.measure_trash();
             let listeners: Vec<_> = p.listeners.borrow().clone();
             for l in listeners {
                 l();
@@ -1028,6 +1064,8 @@ impl Pane {
         };
         self.store.remove_all();
         self.index.borrow_mut().clear();
+        self.set_trash_mode(location.uri() == dm_core::trash::ROOT);
+        self.trash_seen.set(None);
         self.filter.changed(gtk::FilterChange::LessStrict);
         self.emit_changed();
         // Netzort (Phase 3): erst prüfen, ob der Server antwortet, dann bei Bedarf einbinden, dann lesen
@@ -1036,6 +1074,45 @@ impl Pane {
             return;
         }
         self.list(location, generation, cancel);
+    }
+
+    /// Papierkorb betreten oder verlassen: andere Spalten, zuletzt Gelöschtes zuerst; draußen wieder wie eingestellt.
+    fn set_trash_mode(&self, on: bool) {
+        if self.trash_mode.replace(on) == on {
+            return;
+        }
+        self.update_narrow(self.root.hadjustment().page_size());
+        self.apply_compact();
+        if on {
+            self.set_sort(SortColumn::Deleted, true);
+        } else {
+            self.trash_bytes.set(None);
+            let s = crate::settings::get();
+            self.set_sort(s.sort, s.sort_desc);
+        }
+    }
+
+    /// Belegung des Papierkorbs zählen, sobald sich die Anzahl der Einträge geändert hat (im Hintergrund).
+    fn measure_trash(self: &Rc<Self>) {
+        let n = self.store.n_items();
+        if !self.trash_mode.get() || self.state.borrow().loading || self.trash_seen.replace(Some(n)) == Some(n) {
+            return;
+        }
+        let w = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let total = gio::spawn_blocking(|| dm_core::trash::total(&Default::default())).await;
+            if let (Some(p), Ok(t)) = (w.upgrade(), total)
+                && p.trash_seen.get() == Some(n)
+            {
+                p.trash_bytes.set(Some(t.bytes));
+                p.emit_changed();
+            }
+        });
+    }
+
+    /// Belegung des Papierkorbs, wenn er gezeigt wird und gezählt ist.
+    pub fn trash_bytes(&self) -> Option<u64> {
+        self.trash_bytes.get().filter(|_| self.trash_mode.get())
     }
 
     /// Netzort: Probe (Hintergrund, Zeitlimit), Einbinden mit Passwortabfrage (gvfs), dann Lesen.
@@ -1472,6 +1549,12 @@ impl Pane {
             .collect()
     }
 
+    /// Auswahl im Papierkorb als Orte darin (`trash:///…`): so wird wiederhergestellt und endgültig gelöscht.
+    pub fn selected_trash(&self) -> Vec<(gio::File, dm_core::Entry)> {
+        let loc = self.location();
+        self.selected().into_iter().map(|(_, e)| (loc.child(&e.name), e)).collect()
+    }
+
     /// Der `i`-te markierte Eintrag: Datei, Eintrag, Stelle in der Liste (für die Schnellansicht).
     pub fn selected_at(&self, i: u32) -> Option<(gio::File, dm_core::Entry, u32)> {
         let bits = self.selection.selection();
@@ -1533,6 +1616,11 @@ impl Pane {
 
     pub fn is_trash(&self) -> bool {
         self.location().has_uri_scheme("trash")
+    }
+
+    /// Der Papierkorb selbst, nicht ein Ordner darin (nur hier haben Einträge einen Ursprungsort).
+    pub fn is_trash_root(&self) -> bool {
+        self.trash_mode.get()
     }
 
     /// Diese Namen markieren, sobald sie in der Liste stehen (sofort, wenn schon da).
@@ -1655,9 +1743,15 @@ impl Pane {
 
     fn activate(self: &Rc<Self>, pos: u32) {
         let Some(item) = self.selection.item(pos).and_downcast::<Item>() else { return };
-        let file = self.file_of(&item.entry());
         let dir = item.entry().is_dir();
+        let file = if dir { self.folder_of(&item.entry()) } else { self.file_of(&item.entry()) };
         self.open(file, dir);
+    }
+
+    /// Wohin es geht, wenn ein Ordner geöffnet wird. Im Papierkorb bleibt man im Papierkorb, statt in dessen Ablage auf
+    /// der Platte zu landen (dort fehlten Ursprungsort und Wiederherstellen).
+    pub fn folder_of(&self, e: &dm_core::Entry) -> gio::File {
+        if self.is_trash() { self.location().child(&e.name) } else { self.file_of(e) }
     }
 
     /// Datei eines Eintrags; virtuelle Orte (z. B. „Zuletzt verwendet“) zeigen auf das eigentliche Ziel.
@@ -1829,10 +1923,11 @@ impl Pane {
             .columns
             .borrow()
             .iter()
-            .filter(|(_, k)| *k != SortColumn::Name)
+            .filter(|(_, k)| *k != SortColumn::Name && self.column_fits(*k))
             .map(|(c, _)| c.fixed_width().max(0))
             .sum();
-        let narrow = width < f64::from(fixed + NAME_MIN);
+        let min = if self.trash_mode.get() { NAME_MIN_TRASH } else { NAME_MIN };
+        let narrow = width < f64::from(fixed + min);
         if self.compact_narrow.replace(narrow) != narrow {
             self.apply_compact();
         }
@@ -1841,9 +1936,21 @@ impl Pane {
     fn apply_compact(&self) {
         let on = self.compact_split.get() || self.compact_narrow.get();
         for (col, kind) in self.columns.borrow().iter() {
-            if *kind == SortColumn::Type {
-                col.set_visible(!on);
-            }
+            let drop = match kind {
+                SortColumn::Type => on,
+                SortColumn::Origin => self.compact_narrow.get(),
+                _ => false,
+            };
+            col.set_visible(self.column_fits(*kind) && !drop);
+        }
+    }
+
+    /// Gehört die Spalte an diesen Ort? Im Papierkorb „Ursprungsort“ und „Gelöscht“ statt „Geändert“ und „Typ“.
+    fn column_fits(&self, kind: SortColumn) -> bool {
+        match kind {
+            SortColumn::Origin | SortColumn::Deleted => self.trash_mode.get(),
+            SortColumn::Modified | SortColumn::Type => !self.trash_mode.get(),
+            SortColumn::Name | SortColumn::Size => true,
         }
     }
 

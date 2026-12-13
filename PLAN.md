@@ -911,6 +911,10 @@ Schwesterprojekten): README auf Englisch mit Bildern (`docs/images/`), `CHANGELO
 Meldungen. Inhalt und Historie auf Zugangsdaten, Adressen und Namen durchsucht: nichts gefunden. Die Bilder zeigen erfundene
 Dateien eines erfundenen Benutzers „alex“ und entstehen in einer Abriegelung, nie aus dem echten Persönlichen Ordner.
 Kein `cargo fmt` (der Code folgt nicht dem rustfmt-Standard).
+**Befunde der CI** (Ubuntu 24.04): Dort sperrt AppArmor ab Werk die Sandbox (`kernel.apparmor_restrict_unprivileged_userns=1`; Zorin
+schaltet das ab), also keine Vorschaubilder, PDF-Seiten, 7z/RAR; beim Entpacken erscheint dann fälschlich „Das Archiv ist
+leer“. Steht in der README, behoben ist es nicht (Vorschlag: AppArmor-Profil im Paket und richtige Meldung, nach „go“).
+Ebenso offen: `pdftotext` der Inhaltssuche läuft ohne Sandbox.
 **Offen, nur auf Ansage:** umschalten; direkt danach in GitHub „Private vulnerability reporting“ einschalten (`SECURITY.md`
 verweist darauf, geht erst bei öffentlichen Repos). Entscheidung des Nutzers: ob `prototyp/` und `prototyp-cosmic/` aus dem Repo sollen.
 

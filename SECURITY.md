@@ -32,6 +32,7 @@ Known and documented, not vulnerabilities in themselves:
 - PDF pages, thumbnails and the contents of some archives are read by programs of the system (`poppler-utils`, the installed
   thumbnailers, `7z`) in a `bubblewrap` sandbox without network and without access to the home folder. Pictures shown in full
   size, video and music are decoded inside openfileman by the libraries of the system (gdk-pixbuf, GStreamer).
+- The search by content reads the text of PDF files with `pdftotext` (`poppler-utils`), which does not run in the sandbox yet.
 - The search index in `~/.cache/openfileman/` contains the names of files on the disk that the user can read.
 - At the start openfileman looks for file servers in the local network by multicast. The names shown come from the devices
   themselves and are not verified; nothing is sent to a server before the user opens it.

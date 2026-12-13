@@ -1021,7 +1021,8 @@ mod tests {
         let p = Periods::default();
         let home = idx.find(d.path());
         let r = idx.search(&Query::parse("sommerfest", p), Options { scope: Scope::Everywhere, hidden: false, limit: 100, periods: p, home, threads: 2, net: false });
-        let places: Vec<(String, usize)> = r.facets.places.iter().map(|(id, n)| (idx.name(*id).to_string(), *n)).collect();
+        let mut places: Vec<(String, usize)> = r.facets.places.iter().map(|(id, n)| (idx.name(*id).to_string(), *n)).collect();
+        places.sort(); // bei Gleichstand zählt die Nummer im Index, und die hängt vom Einlesen ab
         assert_eq!(places, [("Bilder".to_string(), 2), ("Dokumente".to_string(), 2)]);
         assert!(r.facets.types.contains(&(TypeGroup::Image, 2)));
         assert!(r.facets.types.contains(&(TypeGroup::Folder, 1)));
@@ -1034,7 +1035,8 @@ mod tests {
         assert!(r.facets.types.contains(&(TypeGroup::Folder, 1)));
         assert!(r.facets.types.contains(&(TypeGroup::Image, 2)));
         assert_eq!(r.facets.year, 2);
-        let places: Vec<(String, usize)> = r.facets.places.iter().map(|(id, n)| (idx.name(*id).to_string(), *n)).collect();
+        let mut places: Vec<(String, usize)> = r.facets.places.iter().map(|(id, n)| (idx.name(*id).to_string(), *n)).collect();
+        places.sort();
         assert_eq!(places, [("Bilder".to_string(), 1), ("Dokumente".to_string(), 1)]);
         // Mit Ort: Treffer nur dort, die Orte zählen weiter alle
         let mut q = Query::parse("sommerfest", p);

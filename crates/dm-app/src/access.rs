@@ -75,16 +75,21 @@ pub fn name_columns(view: &gtk::ColumnView, text: &str) {
 /// Hinweis am unteren Rand zeigen und ansagen (libadwaita 1.5 sagt ihn nicht selbst an).
 pub fn toast(overlay: &adw::ToastOverlay, toast: adw::Toast) {
     if let Some(text) = toast.title() {
-        // Vom Fenster aus: das kennt jedes Vorleseprogramm. Von einem Teil darin, den es noch nicht gelesen hat, schickt GTK nichts
-        let from = overlay.root().map_or_else(|| overlay.clone().upcast::<gtk::Widget>(), |r| r.upcast());
-        // Nur mit AT-SPI: ohne den Dienst (kein Sitzungsbus) stürzt GTK 4.14 in `announce` ab, mit GTK_A11Y=none gibt es
-        // nicht einmal einen Kontext
-        let off = std::env::var_os("GTK_A11Y").is_some_and(|v| v == "none");
-        if !off && from.at_context().type_().name() == "GtkAtSpiContext" {
-            from.announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
-        }
+        say(overlay, &text);
     }
     overlay.add_toast(toast);
+}
+
+/// Vorleseprogramme `text` ansagen lassen.
+pub fn say(w: &impl IsA<gtk::Widget>, text: &str) {
+    // Vom Fenster aus: das kennt jedes Vorleseprogramm. Von einem Teil darin, den es noch nicht gelesen hat, schickt GTK nichts
+    let from = w.root().map_or_else(|| w.clone().upcast::<gtk::Widget>(), |r| r.upcast());
+    // Nur mit AT-SPI: ohne den Dienst (kein Sitzungsbus) stürzt GTK 4.14 in `announce` ab, mit GTK_A11Y=none gibt es
+    // nicht einmal einen Kontext
+    let off = std::env::var_os("GTK_A11Y").is_some_and(|v| v == "none");
+    if !off && from.at_context().type_().name() == "GtkAtSpiContext" {
+        from.announce(text, gtk::AccessibleAnnouncementPriority::Medium);
+    }
 }
 
 #[cfg(test)]

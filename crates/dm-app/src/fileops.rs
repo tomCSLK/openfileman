@@ -166,8 +166,11 @@ pub fn confirm_quit(window: &impl IsA<gtk::Widget>, go: impl Fn() + 'static) {
     d.connect_response(None, move |_, resp| {
         if resp == "quit" {
             go();
+        } else {
+            crate::progress::step_aside(false);
         }
     });
+    crate::progress::step_aside(true);
     d.present(Some(window));
 }
 
@@ -206,6 +209,31 @@ fn what(entries: &[dm_core::Entry]) -> String {
 /// Erledigte Einträge der Auswahl (nach URI).
 fn done_entries(sel: &[(gio::File, dm_core::Entry)], done: &[String]) -> Vec<dm_core::Entry> {
     sel.iter().filter(|(f, _)| done.iter().any(|u| *u == f.uri())).map(|(_, e)| e.clone()).collect()
+}
+
+/// Fehler einer Übertragung: im Fortschrittsfenster stehen sie schon, sonst wie üblich.
+fn transfer_errors(ctx: &Ctx, shown: crate::transfers::Shown, heading: &str, errors: &[String]) {
+    if !shown.errors {
+        show_errors(ctx, heading, errors);
+    }
+}
+
+/// Angaben für das Fortschrittsfenster. `sources` (URI) liegen nicht immer im selben Ordner (Suche, Vergleich): dann der
+/// gemeinsame darüber.
+fn route(ctx: &Ctx, what: &str, sources: &[String], to: &gio::File) -> Option<crate::transfers::Route> {
+    let mut files = sources.iter().map(|u| gio::File::for_uri(u));
+    let mut from = files.next()?.parent();
+    for f in files {
+        while let Some(dir) = from.as_ref().filter(|d| !f.has_prefix(*d)) {
+            from = dir.parent();
+        }
+    }
+    Some(crate::transfers::Route {
+        what: what.to_string(),
+        from: from.map_or_else(|| "mehrere Orte".to_string(), |f| crate::pathbar::trail(&f)),
+        to: crate::pathbar::trail(to),
+        window: ctx.window.clone(),
+    })
 }
 
 pub(crate) fn show_errors(ctx: &Ctx, heading: &str, errors: &[String]) {
@@ -335,8 +363,8 @@ pub fn restore(ctx: &Ctx, pane: &Rc<Pane>) {
         if r.skipped > 0 {
             text.push_str(&format!(", {} übersprungen", r.skipped));
         }
-        let shown = crate::transfers::finish(r.id, r.errors.is_empty() && !r.cancelled, text.clone());
-        if !shown && (!done.is_empty() || r.cancelled || r.skipped > 0) {
+        let shown = crate::transfers::finish(r.id, r.errors.is_empty() && !r.cancelled, text.clone(), &r.errors);
+        if !shown.card && (!done.is_empty() || r.cancelled || r.skipped > 0) {
             let toast = adw::Toast::new(&text);
             if r.undo.is_some() {
                 toast.set_button_label(Some("Rückgängig"));
@@ -344,10 +372,10 @@ pub fn restore(ctx: &Ctx, pane: &Rc<Pane>) {
             }
             ctx2.add(toast);
         }
-        show_errors(&ctx2, "Nicht alles ließ sich wiederherstellen", &r.errors);
+        transfer_errors(&ctx2, shown, "Nicht alles ließ sich wiederherstellen", &r.errors);
         pane2.after_change();
     });
-    crate::transfers::register(id, "Wiederherstellen", title);
+    crate::transfers::register(id, "Wiederherstellen", title, None);
 }
 
 /// „12 Elemente (1,3 GB) werden endgültig gelöscht. …“
@@ -411,13 +439,13 @@ fn run_empty(ctx: &Ctx) {
         }
         let text = if r.cancelled { "Leeren abgebrochen" } else { "Papierkorb geleert" };
         let ok = r.errors.is_empty() && !r.cancelled;
-        let shown = crate::transfers::finish(r.id, ok, text.into());
-        if !shown && r.errors.is_empty() {
+        let shown = crate::transfers::finish(r.id, ok, text.into(), &r.errors);
+        if !shown.card && r.errors.is_empty() {
             ctx.toast(text);
         }
-        show_errors(&ctx, "Nicht alles wurde gelöscht", &r.errors);
+        transfer_errors(&ctx, shown, "Nicht alles wurde gelöscht", &r.errors);
     });
-    crate::transfers::register(id, "Leeren", "Papierkorb".into());
+    crate::transfers::register(id, "Leeren", "Papierkorb".into(), None);
 }
 
 // ─── Rückgängig und Wiederholen ─────────────────────────────────────────────
@@ -462,8 +490,8 @@ fn step(ctx: &Ctx, panes: Vec<Rc<Pane>>, again: bool) {
             to.with(|s| s.borrow_mut().push(Step { id: r.id, undo, verb }));
             undo_changed();
         }
-        let shown = crate::transfers::finish(r.id, r.errors.is_empty() && !r.cancelled, text.clone());
-        if r.errors.is_empty() && !r.cancelled && !shown {
+        let shown = crate::transfers::finish(r.id, r.errors.is_empty() && !r.cancelled, text.clone(), &r.errors);
+        if r.errors.is_empty() && !r.cancelled && !shown.card {
             let toast = adw::Toast::new(&text);
             if r.undo.is_some() {
                 toast.set_button_label(Some(if again { "Rückgängig" } else { "Wiederholen" }));
@@ -472,7 +500,7 @@ fn step(ctx: &Ctx, panes: Vec<Rc<Pane>>, again: bool) {
             ctx2.add(toast);
         }
         let heading = if again { "Wiederholen ging nicht ganz" } else { "Rückgängig ging nicht ganz" };
-        show_errors(&ctx2, heading, &r.errors);
+        transfer_errors(&ctx2, shown, heading, &r.errors);
         // Zurückgeholtes markieren, wo es gerade zu sehen ist
         for pane in &panes {
             let loc = pane.location();
@@ -491,7 +519,7 @@ fn step(ctx: &Ctx, panes: Vec<Rc<Pane>>, again: bool) {
     });
     // Zurückverschieben über Laufwerke hinweg kann dauern: dann mit Fortschritt
     if long {
-        crate::transfers::register(id, if again { "Wiederholen" } else { "Rückgängig" }, "Verschieben".into());
+        crate::transfers::register(id, if again { "Wiederholen" } else { "Rückgängig" }, "Verschieben".into(), None);
     }
 }
 
@@ -712,6 +740,11 @@ fn run_transfer(
     refresh: Vec<Rc<Pane>>,
 ) {
     let verb = if moving { "Verschieben" } else { "Kopieren" };
+    let route = match &job {
+        Job::Copy { sources, .. } | Job::Move { sources, .. } => route(ctx, &what, sources, dest),
+        Job::CopyEach(items) => route(ctx, &what, &items.iter().map(|i| i.source.clone()).collect::<Vec<_>>(), dest),
+        _ => None,
+    };
     let (ctx2, pane, dest2) = (ctx.clone(), target.clone(), dest.clone());
     let id = run(job, move |r| {
         let done_verb = if moving { "verschoben" } else { "kopiert" };
@@ -726,8 +759,8 @@ fn run_transfer(
             text.push_str(&format!(", {} übersprungen", r.skipped));
         }
         let ok = r.errors.is_empty() && !r.cancelled;
-        let shown = crate::transfers::finish(r.id, ok, text.clone());
-        if !shown && (!r.done.is_empty() || r.cancelled) {
+        let shown = crate::transfers::finish(r.id, ok, text.clone(), &r.errors);
+        if !shown.card && (!r.done.is_empty() || r.cancelled) {
             let toast = adw::Toast::new(&text);
             if r.undo.is_some() {
                 toast.set_button_label(Some("Rückgängig"));
@@ -735,7 +768,7 @@ fn run_transfer(
             }
             ctx2.add(toast);
         }
-        show_errors(&ctx2, &format!("Beim {verb} ging nicht alles"), &r.errors);
+        transfer_errors(&ctx2, shown, &format!("Beim {verb} ging nicht alles"), &r.errors);
         // Eingefügtes markieren, wenn der Bereich noch dort steht
         if pane.location().equal(&dest2) {
             let names: Vec<OsString> = r
@@ -754,7 +787,7 @@ fn run_transfer(
             p.after_change();
         }
     });
-    crate::transfers::register(id, verb, title);
+    crate::transfers::register(id, verb, title, route);
 }
 
 /// Ablegen (2.3): nach `dest` kopieren, verschieben oder verknüpfen; ist `dest` der Papierkorb, hineinwerfen.
@@ -868,19 +901,20 @@ pub fn compress(ctx: &Ctx, pane: &Rc<Pane>) {
         let dest = dir.child(&file_name);
         let sources = uris(&sel);
         let title = format!("{} → {file_name}", what_uris(&sources));
+        let route = route(&ctx2, &what_uris(&sources), &sources, &dest);
         let (ctx3, pane3, dest2) = (ctx2.clone(), pane2.clone(), dest.clone());
         let job = Job::Compress { sources, dest: dest.uri().to_string(), format: fmt };
         let id = run(job, move |r| {
             let ok = r.errors.is_empty() && !r.cancelled;
             let text = if r.cancelled { "Komprimieren abgebrochen".to_string() } else { format!("„{file_name}“ erstellt") };
-            let shown = crate::transfers::finish(r.id, ok, text.clone());
-            if !shown && ok {
+            let shown = crate::transfers::finish(r.id, ok, text.clone(), &r.errors);
+            if !shown.card && ok {
                 let toast = adw::Toast::new(&text);
                 toast.set_button_label(Some("Rückgängig"));
                 toast.set_action_name(Some("win.undo"));
                 ctx3.add(toast);
             }
-            show_errors(&ctx3, "Komprimieren ging nicht", &r.errors);
+            transfer_errors(&ctx3, shown, "Komprimieren ging nicht", &r.errors);
             if ok
                 && pane3.location().equal(&dir_of(&dest2))
                 && let Some(b) = dest2.basename()
@@ -889,7 +923,7 @@ pub fn compress(ctx: &Ctx, pane: &Rc<Pane>) {
             }
             pane3.after_change();
         });
-        crate::transfers::register(id, "Komprimieren", title);
+        crate::transfers::register(id, "Komprimieren", title, route);
     });
     test_answer(&d);
     d.present(Some(&ctx.window));
@@ -933,6 +967,7 @@ pub fn extract_to(ctx: &Ctx, pane: &Rc<Pane>) {
 fn start_extract(ctx: &Ctx, pane: &Rc<Pane>, archives: Vec<String>, dest: gio::File, password: Option<String>) {
     let place = dest.basename().map(|b| b.to_string_lossy().into_owned()).unwrap_or_default();
     let title = format!("{} → {place}", what_uris(&archives));
+    let route = route(ctx, &what_uris(&archives), &archives, &dest);
     let tried = password.is_some();
     let (ctx2, pane2) = (ctx.clone(), pane.clone());
     let job = Job::Extract { archives, dest: dest.uri().to_string(), password };
@@ -945,8 +980,8 @@ fn start_extract(ctx: &Ctx, pane: &Rc<Pane>, archives: Vec<String>, dest: gio::F
             (done, _) if pane2.location().equal(&dest) => format!("{} entpackt", what_uris(done)),
             (done, _) => format!("{} nach „{place}“ entpackt", what_uris(done)),
         };
-        let shown = crate::transfers::finish(r.id, ok, text.clone());
-        if !shown && !r.done.is_empty() {
+        let shown = crate::transfers::finish(r.id, ok, text.clone(), &r.errors);
+        if !shown.card && !r.done.is_empty() {
             let toast = adw::Toast::new(&text);
             if r.undo.is_some() {
                 toast.set_button_label(Some("Rückgängig"));
@@ -954,7 +989,7 @@ fn start_extract(ctx: &Ctx, pane: &Rc<Pane>, archives: Vec<String>, dest: gio::F
             }
             ctx2.add(toast);
         }
-        show_errors(&ctx2, "Nicht alles wurde entpackt", &r.errors);
+        transfer_errors(&ctx2, shown, "Nicht alles wurde entpackt", &r.errors);
         if !r.results.is_empty() && pane2.location().equal(&dest) {
             let names = r.results.iter().filter_map(|u| gio::File::for_uri(u).basename());
             pane2.select_names(names.map(|b| b.into_os_string()).collect());
@@ -964,7 +999,7 @@ fn start_extract(ctx: &Ctx, pane: &Rc<Pane>, archives: Vec<String>, dest: gio::F
             ask_password(&ctx2, &pane2, r.locked, dest, tried);
         }
     });
-    crate::transfers::register(id, "Entpacken", title);
+    crate::transfers::register(id, "Entpacken", title, route);
 }
 
 /// Kennwort abfragen und die verschlüsselten Archive noch einmal versuchen. Es wird nirgends gespeichert.

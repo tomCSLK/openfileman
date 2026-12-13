@@ -23,6 +23,7 @@ pub mod rename;
 pub mod sandbox;
 pub mod sort;
 pub mod templates;
+pub mod tempo;
 pub mod thumbs;
 pub mod transfer;
 pub mod trash;

@@ -7,6 +7,25 @@ before it were test packages.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-13
+
+### Added
+
+- Progress window for copying, moving, compressing and extracting that take longer than a second: a graph of the speed,
+  source, target, current file, time left and what remains, or just a bar with "Weniger Details". It answers conflict
+  questions, lists waiting transfers, and stays open only to name what went wrong. "Im Hintergrund" or `Esc` closes
+  it without stopping the transfer; it can be turned off in the settings.
+
+### Changed
+
+- Progress, pause and cancel react faster on slow drives and network folders.
+- Errors name the folder of the file as well, not just its name.
+
+### Fixed
+
+- A waiting transfer disappears from the list as soon as it is cancelled.
+- An unreadable folder no longer makes the total size of a transfer wrong.
+
 ## [0.4.0] - 2026-12-13
 
 First public release.
@@ -94,5 +113,6 @@ First public release.
 - Views, tabs, split view, folder tree, preview, file operations with queue and undo, batch renaming, folder comparison,
   network folders and instant search.
 
-[Unreleased]: https://github.com/tomCSLK/openfileman/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/tomCSLK/openfileman/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/tomCSLK/openfileman/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/tomCSLK/openfileman/releases/tag/v0.4.0

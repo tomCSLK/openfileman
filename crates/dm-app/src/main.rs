@@ -24,6 +24,7 @@ mod pathbar;
 mod pdfpage;
 mod prefs;
 mod preview;
+mod progress;
 mod properties;
 mod quicklook;
 mod renamemany;

@@ -716,6 +716,7 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
             delay += 250;
         }
     }
+    crate::progress::sample(&window);
     if let Some(path) = std::env::var_os("DM_SCHNAPPSCHUSS") {
         snapshot_and_quit(&window, path.into());
     }
@@ -2152,7 +2153,7 @@ fn close_popovers() {
     }
 }
 
-fn find_popover(w: &gtk::Widget) -> Option<gtk::Popover> {
+pub(crate) fn find_popover(w: &gtk::Widget) -> Option<gtk::Popover> {
     let mut child = w.first_child();
     while let Some(c) = child {
         if let Some(p) = c.downcast_ref::<gtk::Popover>()

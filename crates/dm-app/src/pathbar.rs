@@ -265,6 +265,24 @@ fn segments(file: &gio::File) -> (&'static str, Vec<(String, gio::File)>) {
     (icon, chain)
 }
 
+/// Ort in einer Zeile: „Bilder › Sommerfest 2026“, „fotos auf nas › 2026“, „USB-Stick › Belege“.
+pub fn trail(file: &gio::File) -> String {
+    let mut parts: Vec<String> = segments(file).1.into_iter().map(|(label, _)| label).collect();
+    let user = glib::user_name().to_string_lossy().into_owned();
+    let drive = |p: &[String]| match p {
+        [_, media, name, _, ..] if media == "media" && *name == user => 3,
+        [_, run, media, name, _, ..] if run == "run" && media == "media" && *name == user => 4,
+        _ => 0,
+    };
+    // Eingesteckte Datenträger ohne den Teil davor, der persönliche Ordner nur, wenn er selbst gemeint ist
+    let skip = match drive(&parts) {
+        0 if parts.len() > 1 && file.has_prefix(&gio::File::for_path(glib::home_dir())) => 1,
+        n => n,
+    };
+    parts.drain(..skip);
+    parts.join(" › ")
+}
+
 /// Wurzel eines Netzorts: „fotos auf nas“ (Freigabe, wie Nautilus), sonst der Rechner.
 pub fn net_root_label(f: &gio::File) -> String {
     let Ok(u) = glib::Uri::parse(&f.uri(), glib::UriFlags::NONE) else { return f.uri().to_string() };

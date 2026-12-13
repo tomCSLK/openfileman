@@ -45,32 +45,32 @@
     <screenshot type="default">
       <caption>Folder tree, file list and preview</caption>
       <caption xml:lang="de">Ordnerbaum, Dateiliste und Vorschau</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.0/docs/images/main-light.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.1/docs/images/main-light.png</image>
     </screenshot>
     <screenshot>
       <caption>Instant search with filters</caption>
       <caption xml:lang="de">Sofortsuche mit Filtern</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.0/docs/images/search.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.1/docs/images/search.png</image>
     </screenshot>
     <screenshot>
       <caption>Two folders compared side by side</caption>
       <caption xml:lang="de">Zwei Ordner im Vergleich</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.0/docs/images/compare.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.1/docs/images/compare.png</image>
     </screenshot>
     <screenshot>
       <caption>Quick look at a PDF file</caption>
       <caption xml:lang="de">Schnellansicht einer PDF-Datei</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.0/docs/images/quick-look.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.1/docs/images/quick-look.png</image>
     </screenshot>
     <screenshot>
       <caption>Icon view with thumbnails</caption>
       <caption xml:lang="de">Symbolansicht mit Vorschaubildern</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.0/docs/images/icons.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.1/docs/images/icons.png</image>
     </screenshot>
     <screenshot>
       <caption>Dark appearance</caption>
       <caption xml:lang="de">Dunkle Darstellung</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.0/docs/images/main-dark.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.4.1/docs/images/main-dark.png</image>
     </screenshot>
   </screenshots>
   <branding>
@@ -83,6 +83,13 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.1" date="2026-12-13">
+      <url type="details">https://github.com/tomCSLK/openfileman/releases/tag/v0.4.1</url>
+      <description>
+        <p>New: a progress window for copying, moving, compressing and extracting, with a graph of the speed, the time left and conflict questions. It can be turned off in the settings.</p>
+        <p xml:lang="de">Neu: ein Fortschrittsfenster beim Kopieren, Verschieben, Komprimieren und Entpacken, mit Verlauf der Geschwindigkeit, Restzeit und Konfliktfragen. Es lässt sich in den Einstellungen ausschalten.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-13">
       <url type="details">https://github.com/tomCSLK/openfileman/releases/tag/v0.4.0</url>
       <description>

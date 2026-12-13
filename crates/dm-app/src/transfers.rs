@@ -5,16 +5,17 @@
 //!
 //! Der Zustand gilt für das ganze Programm (eine Warteschlange); jedes Fenster hat seinen Knopf und seine
 //! Karte und zeichnet sie aus diesem Zustand. Kurze Aufträge erscheinen gar nicht erst (dafür gibt es am Ende
-//! einen Hinweis), lange nach einer halben Sekunde.
+//! einen Hinweis), lange nach einer halben Sekunde. Denselben Zustand zeigt das Fortschrittsfenster (`progress.rs`).
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use dm_core::ops::{Conflict, ConflictAction, JobId, Progress, Resolution, Update};
+use dm_core::tempo::Tempo;
 use gtk::glib;
 
 /// Ab dieser Laufzeit erscheint ein Auftrag im Knopf.
@@ -25,28 +26,51 @@ const DONE_FOR: Duration = Duration::from_secs(10);
 const KEEP_DONE: usize = 3;
 
 #[derive(Clone)]
-enum Phase {
+pub(crate) enum Phase {
     Waiting,
     Running,
     Question(Conflict, mpsc::Sender<Resolution>),
     Done { ok: bool, text: String },
 }
 
-struct Transfer {
-    id: JobId,
+/// Was das Fortschrittsfenster zusätzlich zeigt. Nur Aufträge mit dieser Angabe öffnen es.
+#[derive(Clone)]
+pub struct Route {
+    /// „„Film.mkv““, „3 Elemente“
+    pub what: String,
+    /// „Bilder › Sommerfest 2026“
+    pub from: String,
+    pub to: String,
+    /// Fenster, aus dem der Auftrag kommt
+    pub window: adw::ApplicationWindow,
+}
+
+pub(crate) struct Transfer {
+    pub id: JobId,
     /// „Kopieren“, „Verschieben“
-    verb: &'static str,
+    pub verb: &'static str,
     /// „3 Elemente → Fotos“
-    what: String,
-    phase: Phase,
-    progress: Progress,
-    paused: bool,
+    pub what: String,
+    pub route: Option<Route>,
+    pub phase: Phase,
+    pub progress: Progress,
+    pub paused: bool,
+    /// Wartend abgebrochen: zählt nicht mehr, auch wenn die Schlange erst später bei ihm ankommt
+    pub dropped: bool,
+    /// „Im Hintergrund“: öffnet das Fortschrittsfenster nicht (mehr)
+    pub background: bool,
     /// Im Knopf und in der Karte (lange Aufträge, Fragen, Wartende)
-    visible: bool,
+    pub visible: bool,
     started: Option<Instant>,
     finished: Option<Instant>,
-    /// (Zeit, Bytes) der letzten Sekunden für die Geschwindigkeit
-    samples: VecDeque<(Instant, u64)>,
+    pub tempo: Tempo,
+}
+
+impl Transfer {
+    /// Angehalten, einzeln oder mit „Alle pausieren“.
+    pub fn is_paused(&self) -> bool {
+        self.paused || crate::fileops::with_queue(|q| q.all_paused())
+    }
 }
 
 thread_local! {
@@ -54,7 +78,15 @@ thread_local! {
     static PANELS: RefCell<Vec<Weak<Panel>>> = const { RefCell::new(Vec::new()) };
 }
 
-fn notify(question: bool) {
+/// Alle Aufträge in der Reihenfolge der Schlange ansehen.
+pub(crate) fn view<R>(f: impl FnOnce(&[Transfer]) -> R) -> R {
+    MODEL.with(|m| f(&m.borrow()))
+}
+
+pub(crate) fn notify(question: bool) {
+    crate::progress::sync();
+    // Fragen kommen in das Fortschrittsfenster, wenn es offen ist
+    let question = question && !crate::progress::is_open();
     let panels: Vec<Rc<Panel>> = PANELS.with(|p| p.borrow().iter().filter_map(Weak::upgrade).collect());
     for p in panels {
         p.sync();
@@ -65,7 +97,7 @@ fn notify(question: bool) {
 }
 
 /// Einen Auftrag anmelden, bevor er in die Schlange geht.
-pub fn register(id: JobId, verb: &'static str, what: String) {
+pub fn register(id: JobId, verb: &'static str, what: String, route: Option<Route>) {
     MODEL.with(|m| {
         let mut m = m.borrow_mut();
         // Läuft schon einer, wartet dieser sichtbar
@@ -74,19 +106,22 @@ pub fn register(id: JobId, verb: &'static str, what: String) {
             id,
             verb,
             what,
+            route,
             phase: Phase::Waiting,
             progress: Progress { id, ..Progress::default() },
             paused: false,
+            dropped: false,
+            background: false,
             visible: busy,
             started: None,
             finished: None,
-            samples: VecDeque::new(),
+            tempo: Tempo::default(),
         });
     });
     notify(false);
 }
 
-fn with_transfer<R>(id: JobId, f: impl FnOnce(&mut Transfer) -> R) -> Option<R> {
+pub(crate) fn with_transfer<R>(id: JobId, f: impl FnOnce(&mut Transfer) -> R) -> Option<R> {
     MODEL.with(|m| m.borrow_mut().iter_mut().find(|t| t.id == id).map(f))
 }
 
@@ -110,17 +145,14 @@ pub fn on_update(update: &Update) {
                         notify(false);
                     }
                 });
+                crate::progress::offer_later(id);
                 notify(false);
             }
         }
         Update::Progress(p) => {
             let known = with_transfer(p.id, |t| {
                 t.progress = p.clone();
-                let now = Instant::now();
-                t.samples.push_back((now, p.bytes_done));
-                while t.samples.front().is_some_and(|(at, _)| now.duration_since(*at) > Duration::from_secs(3)) {
-                    t.samples.pop_front();
-                }
+                t.tempo.add(Instant::now(), p.bytes_done, p.bytes_total);
             });
             if known.is_some() {
                 notify(false);
@@ -140,9 +172,18 @@ pub fn on_update(update: &Update) {
     }
 }
 
-/// Ende eines Auftrags; `text` steht danach in der Karte. Gibt zurück, ob der Auftrag sichtbar war (sonst
-/// zeigt `fileops` einen Hinweis).
-pub fn finish(id: JobId, ok: bool, text: String) -> bool {
+/// Wo das Ende eines Auftrags schon zu sehen ist.
+#[derive(Clone, Copy)]
+pub struct Shown {
+    /// Der Auftrag stand in der Karte (sonst zeigt `fileops` einen Hinweis)
+    pub card: bool,
+    /// Die Fehler stehen im Fortschrittsfenster (sonst zeigt `fileops` sie)
+    pub errors: bool,
+}
+
+/// Ende eines Auftrags; `text` steht danach in der Karte.
+pub fn finish(id: JobId, ok: bool, text: String, errors: &[String]) -> Shown {
+    let errors = view(|m| m.iter().find(|t| t.id == id).is_some_and(|t| crate::progress::failed(t, errors)));
     let visible = with_transfer(id, |t| {
         t.phase = Phase::Done { ok, text };
         t.finished = Some(Instant::now());
@@ -152,7 +193,7 @@ pub fn finish(id: JobId, ok: bool, text: String) -> bool {
     // Unsichtbare gleich vergessen, von den sichtbaren nur die letzten behalten
     MODEL.with(|m| {
         let mut m = m.borrow_mut();
-        m.retain(|t| t.visible || !matches!(t.phase, Phase::Done { .. }));
+        m.retain(|t| t.visible && !t.dropped || !matches!(t.phase, Phase::Done { .. }));
         let done: Vec<JobId> = m.iter().filter(|t| matches!(t.phase, Phase::Done { .. })).map(|t| t.id).collect();
         if done.len() > KEEP_DONE {
             let drop: Vec<JobId> = done[..done.len() - KEEP_DONE].to_vec();
@@ -163,7 +204,7 @@ pub fn finish(id: JobId, ok: bool, text: String) -> bool {
         glib::timeout_add_local_once(DONE_FOR + Duration::from_millis(100), || notify(false));
     }
     notify(false);
-    visible
+    Shown { card: visible, errors }
 }
 
 fn answer(id: JobId, action: ConflictAction, all: bool) {
@@ -171,11 +212,13 @@ fn answer(id: JobId, action: ConflictAction, all: bool) {
         let Phase::Question(_, reply) = &t.phase else { return None };
         let reply = reply.clone();
         t.phase = Phase::Running;
+        t.tempo.rest();
         Some(reply)
     })
     .flatten();
     if let Some(r) = reply {
         let _ = r.send(Resolution { action, all });
+        crate::progress::offer_later(id);
     }
     notify(false);
 }
@@ -194,19 +237,29 @@ fn test_conflict(id: JobId) {
     glib::timeout_add_local_once(Duration::from_millis(700), move || answer(id, action, all));
 }
 
-fn set_paused(id: JobId, on: bool) {
-    with_transfer(id, |t| t.paused = on);
-    crate::fileops::with_queue(|q| q.pause(id, on));
+pub(crate) fn set_paused(id: JobId, on: bool) {
+    with_transfer(id, |t| {
+        t.paused = on;
+        t.tempo.rest();
+    });
+    crate::fileops::with_queue(|q| {
+        q.pause(id, on);
+        // „Fortsetzen“ gilt auch nach „Alle pausieren“, sonst bliebe der Knopf ohne Wirkung
+        if !on {
+            q.pause_all(false);
+        }
+    });
     notify(false);
 }
 
-fn cancel(id: JobId) {
+pub(crate) fn cancel(id: JobId) {
     crate::fileops::with_queue(|q| q.cancel(id));
     // Wartet er auf eine Antwort, ist das Abbrechen die Antwort
     with_transfer(id, |t| {
         if matches!(t.phase, Phase::Question(..)) {
             t.phase = Phase::Running;
         }
+        t.dropped = matches!(t.phase, Phase::Waiting);
     });
     notify(false);
 }
@@ -215,7 +268,7 @@ fn cancel(id: JobId) {
 fn summary() -> (usize, usize, bool, Option<f64>) {
     MODEL.with(|m| {
         let m = m.borrow();
-        let vis = m.iter().filter(|t| t.visible);
+        let vis = m.iter().filter(|t| t.visible && !t.dropped);
         let mut active = 0;
         let mut questions = 0;
         let mut recent = false;
@@ -249,37 +302,60 @@ fn detail(t: &Transfer) -> String {
         return format!("{} von {} Elementen", p.items_done, p.items_total);
     }
     let amount = format!("{} von {}", glib::format_size(p.bytes_done), glib::format_size(p.bytes_total));
-    if t.paused {
+    if t.is_paused() {
         return format!("angehalten · {amount}");
     }
-    let speed = match (t.samples.front(), t.samples.back()) {
-        (Some((a, ba)), Some((b, bb))) if b.duration_since(*a) > Duration::from_millis(400) => {
-            (bb.saturating_sub(*ba)) as f64 / b.duration_since(*a).as_secs_f64()
-        }
-        _ => 0.0,
-    };
-    if speed < 1.0 {
-        return amount;
+    match speed(t) {
+        Some(s) if !matches!(t.phase, Phase::Question(..)) => format!("{amount} · {s}"),
+        _ => amount,
     }
-    let left = (p.bytes_total.saturating_sub(p.bytes_done)) as f64 / speed;
-    let eta = if left < 60.0 {
-        format!("noch etwa {} Sek.", left.ceil().max(1.0) as u64)
-    } else if left < 3600.0 {
-        format!("noch etwa {} Min.", (left / 60.0).round().max(1.0) as u64)
-    } else {
-        format!("noch etwa {} Std.", (left / 3600.0).round().max(1.0) as u64)
-    };
-    format!("{amount} · {}/s · {eta}", glib::format_size(speed as u64))
 }
 
-fn fraction(p: &Progress) -> f64 {
-    if p.bytes_total > 0 {
+/// „18 MB/s · noch etwa 1 Min.“
+pub(crate) fn speed(t: &Transfer) -> Option<String> {
+    let now = Instant::now();
+    let p = &t.progress;
+    let left = t.tempo.left(now, p.bytes_total.saturating_sub(p.bytes_done))?;
+    let (n, unit, _) = about(left);
+    Some(format!("{} · noch etwa {n} {unit}", rate_text(t.tempo.rate(now)?)))
+}
+
+/// „118 MB/s“, unter 10 mit einer Nachkommastelle („4,2 MB/s“)
+pub(crate) fn rate_text(rate: f64) -> String {
+    let s = glib::format_size(rate as u64).to_string();
+    // glib schreibt immer eine Nachkommastelle, beim Tempo flackert sie nur
+    let short = s.find([',', '.']).filter(|i| *i >= 2).and_then(|i| {
+        let digits = s[i + 1..].chars().take_while(char::is_ascii_digit).count();
+        let number: f64 = s[..i + 1 + digits].replace(',', ".").parse().ok()?;
+        Some(format!("{number:.0}{}", &s[i + 1 + digits..]))
+    });
+    format!("{}/s", short.unwrap_or(s))
+}
+
+/// Ungefähre Zeit: Zahl, Einheit kurz und ausgeschrieben (35, „Sek.“, „Sekunden“).
+pub(crate) fn about(secs: f64) -> (u64, &'static str, &'static str) {
+    let word = |n: u64, one, many| if n == 1 { one } else { many };
+    if secs < 59.5 {
+        let n = secs.ceil().max(1.0) as u64;
+        (n, "Sek.", word(n, "Sekunde", "Sekunden"))
+    } else if secs < 3570.0 {
+        let n = (secs / 60.0).round().max(1.0) as u64;
+        (n, "Min.", word(n, "Minute", "Minuten"))
+    } else {
+        let n = (secs / 3600.0).round().max(1.0) as u64;
+        (n, "Std.", word(n, "Stunde", "Stunden"))
+    }
+}
+
+pub(crate) fn fraction(p: &Progress) -> f64 {
+    let share = if p.bytes_total > 0 {
         p.bytes_done as f64 / p.bytes_total as f64
     } else if p.items_total > 0 {
         p.items_done as f64 / p.items_total as f64
     } else {
         0.0
-    }
+    };
+    share.min(1.0)
 }
 
 fn stat_text(s: &dm_core::ops::Stat) -> String {
@@ -349,6 +425,7 @@ impl Panel {
         pause_all.connect_clicked(|_| {
             let on = !crate::fileops::with_queue(|q| q.all_paused());
             crate::fileops::with_queue(|q| q.pause_all(on));
+            MODEL.with(|m| m.borrow_mut().iter_mut().for_each(|t| t.tempo.rest()));
             notify(false);
         });
         let w = Rc::downgrade(&panel);
@@ -399,11 +476,11 @@ impl Panel {
         let undo_top = crate::fileops::undo_top();
         let mut seen = Vec::new();
         MODEL.with(|m| {
-            for t in m.borrow().iter().filter(|t| t.visible) {
+            for t in m.borrow().iter().filter(|t| t.visible && !t.dropped) {
                 seen.push(t.id);
                 let key = match &t.phase {
                     Phase::Waiting => "wartet".to_string(),
-                    Phase::Running => format!("läuft {}", t.paused),
+                    Phase::Running => format!("läuft {}", t.is_paused()),
                     Phase::Question(c, _) => format!("frage {} {}", c.name, c.count),
                     Phase::Done { text, .. } => format!("fertig {text} {}", undo_top == Some(t.id)),
                 };
@@ -506,7 +583,7 @@ fn build_row(t: &Transfer, key: String, undo: bool) -> Row {
         }
         Phase::Running | Phase::Question(..) => {
             head.append(&title);
-            let paused = t.paused;
+            let paused = t.is_paused();
             let p = icon_button(
                 if paused { "media-playback-start-symbolic" } else { "media-playback-pause-symbolic" },
                 if paused { "Fortsetzen" } else { "Pausieren" },
@@ -534,7 +611,7 @@ fn build_row(t: &Transfer, key: String, undo: bool) -> Row {
     Row { root, key, bar, detail }
 }
 
-fn conflict_card(id: JobId, c: &Conflict) -> gtk::Box {
+pub(crate) fn conflict_card(id: JobId, c: &Conflict) -> gtk::Box {
     let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
     card.add_css_class("dm-conflict");
     let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -580,4 +657,17 @@ fn conflict_card(id: JobId, c: &Conflict) -> gtk::Box {
     card.append(&buttons);
     card.append(&all);
     card
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rate_text;
+
+    #[test]
+    fn tempo_ohne_flackernde_stelle() {
+        let plain = |r| rate_text(r).replace('\u{a0}', " ").replace(',', ".");
+        assert_eq!(plain(118_400_000.0), "118 MB/s");
+        assert_eq!(plain(17_800_000.0), "18 MB/s");
+        assert_eq!(plain(4_200_000.0), "4.2 MB/s");
+    }
 }

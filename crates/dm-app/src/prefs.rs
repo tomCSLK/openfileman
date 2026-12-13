@@ -230,6 +230,14 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
     single.connect_toggled(|b| settings::update(|s| s.single_click = b.is_active()));
     click.add_suffix(&segment);
 
+    let (progress, progress_on) = switch(
+        "Fortschrittsfenster zeigen",
+        "Geht auf, wenn Kopieren, Verschieben, Entpacken oder Komprimieren länger als eine Sekunde dauert. Der Knopf \
+         „Übertragungen“ unten im Fenster bleibt in jedem Fall.",
+        settings::get().progress,
+    );
+    progress_on.connect_active_notify(|s| settings::update(|set| set.progress = s.is_active()));
+
     // Standard-Dateimanager und Hintergrundbetrieb gehören zusammen: der Knopf stellt beides um
     let manager = row("", "");
     let button = gtk::Button::builder().valign(gtk::Align::Center).build();
@@ -304,6 +312,7 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
     page(&[
         group("Start", &[&start]),
         group("Öffnen", &[&click]),
+        group("Übertragungen", &[&progress]),
         group("Standard-Dateimanager", &[&manager, &background]),
     ])
 }

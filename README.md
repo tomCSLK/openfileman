@@ -20,7 +20,7 @@ folders side by side, works entirely from the keyboard and does not freeze when 
   with filters for type, size, date and place and a short syntax such as `*.jpg größer:1M geändert:2026`.
 - **Split view, tabs and folder comparison:** two folders side by side, differences marked and copied with one click.
 - **Quick look** with the space bar: pictures, PDF, text and source code, Markdown, Office files, archives, video, music.
-- **File operations in the background** with a transfer queue, conflict questions, undo and redo, batch renaming,
+- **File operations in the background** with a transfer queue, a progress window, conflict questions, undo and redo, batch renaming,
   templates, compressing and extracting.
 - **Trash** with restore, original location and deletion date.
 - **Network folders** via SMB, SFTP, WebDAV and FTP. Servers are probed first, so an offline one fails within seconds
@@ -43,7 +43,7 @@ which also fetches what it needs:
 
 ```sh
 sha256sum -c SHA256SUMS
-sudo apt install ./openfileman_0.4.0-1_amd64.deb
+sudo apt install ./openfileman_0.4.1-1_amd64.deb
 ```
 
 ### Build it yourself

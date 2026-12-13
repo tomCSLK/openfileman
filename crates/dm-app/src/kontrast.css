@@ -20,7 +20,8 @@ listview.dm-tree treeexpander expander, button.dm-eject, .dm-found button.dm-kee
 .dm-commandbar, .dm-statusbar, .dm-tabbar, .dm-preview, .dm-panel-head, .dm-search-header, .dm-chiprow,
 .dm-facets-scroll, columnview.dm-list > header, .dm-quick-head, .dm-quick-foot, .dm-quick-media, .dm-archive-head,
 .dm-transfers-head, .dm-transfer, .dm-quickbar, .dm-text-note, .dm-md-table, .dm-md-table label, .dm-kbd,
-.dm-compare-bar, .dm-tab-view.split .dm-panel.left {
+.dm-compare-bar, .dm-progress-head, .dm-progress-foot, .dm-progress-wait, .dm-progress .dm-conflict,
+.dm-tab-view.split .dm-panel.left {
   border-color: alpha(currentColor, 0.6);
 }
 .dm-tab-view.split .dm-panel:not(.active) { border-top-color: alpha(currentColor, 0.6); }

@@ -967,7 +967,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
    - 7.6 **Prüfrunde:** Prüfliste für den Nutzer mit allem, was hier nicht prüfbar war (Super+E, USB-Stick, Anmeldung,
      SMB/SFTP, RAR, Touchpad, Ziehen mit der Maus); Befunde beheben, dazu Tempo und Speicher im Dauerbetrieb messen.
      **Prüfliste erstellt 2026-12-13** (50 Punkte in 10 Abschnitten): `~/Dokumente/openfileman-Pruefliste-0.3.3.docx` und `.pdf`,
-     Rückmeldung des Nutzers mit den Nummern offen.
+     Rückmeldung des Nutzers fast vollständig, der Rest steht noch aus.
      **Speicher im Dauerbetrieb, behoben 2026-12-13** (`service::limit_memory`, noch in keinem Testpaket): Beim Nutzer 290 bis 440 MB
      mit offenem Fenster. Ursache: Jede Änderung in einem überwachten Ordner schreibt den Suchindex neu (rund 90 MB, höchstens
      alle 10 s), und glibc behielt die freigegebenen Blöcke. Jetzt gehen Blöcke ab 1 MB sofort ans System zurück. Gemessen in
@@ -1000,7 +1000,8 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
    Nicht enthalten, nur auf Wunsch: mehrteilige Archive, Lesezeichen in der Seitenleiste (2026-12-11 nicht gewählt).
 
    - 7.8 **Fortschrittsfenster beim Kopieren** (Wunsch des Nutzers 2026-12-13, **vor Phase 8**). **Entwurf 2026-12-13** auf der Leinwand
-     (`Fortschritt`, `FortschrittZustaende`, `Fortschrittsfenster`), **abgenommen** am selben Tag, Umsetzung erst nach „go“:
+     (`Fortschritt`, `FortschrittZustaende`, `Fortschrittsfenster`), **abgenommen** am selben Tag, **umgesetzt 2026-12-13**,
+     Test durch den Nutzer offen:
      - Eigenes kleines Fenster, nicht sperrend, ein Fenster für alle Aufträge. Es öffnet sich bei Kopieren, Verschieben, Entpacken und
        Komprimieren nach 1 s und schließt sich am Ende selbst; nur mit Fehlern bleibt es offen und nennt sie.
      - Diagramm wie bei Windows: waagerecht der Anteil der Übertragung, senkrecht die Geschwindigkeit, Linie für das aktuelle Tempo; dazu Ziel, Quelle,
@@ -1010,6 +1011,22 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      - Kein Knopf ist vorbelegt, damit Enter beim Aufgehen nichts auslöst. Wo das Fenster aufgeht, bestimmt unter Wayland GNOME (über dem
        Hauptfenster); es bleibt darüber und lässt sich verschieben.
      - Schalter in den Einstellungen („Allgemein“): „Fortschrittsfenster zeigen“, Vorgabe an.
+     - *Umsetzung:* `progress.rs` (Fenster und Diagramm, ein eigenes Widget ohne neue Abhängigkeit), `dm-core/tempo.rs` (Verlauf, höchstens
+       200 Punkte). Fenster und Karte zeichnen denselben Zustand aus `transfers.rs`. Kopiert wird jetzt in Stücken von 1 bis 32 MB je nach
+       Tempo, damit Anzeige, Pause und Abbruch auch auf langsamen Zielen folgen. Fehler nennen den Weg („Belege/Kasse.ods“).
+     - *Abweichungen vom Entwurf:* Einmal offen, bleibt es mindestens 1 s (sonst blitzt es auf). Ist gerade ein Menü offen, wartet es, bis
+       das zu ist. Ohne Platz über der Linie steht das Tempo darunter. Tempo ab 10 ohne Nachkommastelle. Zwei Zustände mehr als im Entwurf:
+       „wird gezählt …“ und Aufträge ohne Datenmenge (Balken statt Diagramm). Schalter in einer eigenen Gruppe „Übertragungen“.
+     - *Verhalten im Einzelnen:* Nach „Im Hintergrund“ bleibt es für die laufenden Aufträge zu, ein neuer Auftrag öffnet es wieder. Schließt man
+       es während einer Frage, steht sie in der Karte. Geht das Dateifenster zu, wandert es zu einem anderen. Fragt das Programm beim Beenden
+       nach, tritt es beiseite (lag sonst über der Frage). Rückgängig, Wiederherstellen und Papierkorb leeren zeigen weiter nur die Karte.
+     - *Dabei behoben:* Ein abgebrochener wartender Auftrag verschwindet sofort, auch aus Karte und Zähler; die Karte nennt während einer
+       Frage kein Tempo mehr; ein nicht lesbarer Ordner bricht das Zählen nicht mehr ab.
+     - *Geprüft* in einer getrennten GNOME-Sitzung mit echten Tasten und gebremstem Kopieren: Öffnen, Enter löst nichts aus, Pause, Esc, Fragen,
+       Fehler, mehrere Aufträge, zwei Fenster, Beenden, Schalter aus, Komprimieren, Entpacken; hell, dunkel, hoher Kontrast, Schrift 150 %,
+       Namen für Vorleseprogramme. Nicht geprüft: Maus, Netzlaufwerk, USB-Stick.
+     - *Prüfhilfe:* `DM_FORTSCHRITT=laeuft|kompakt|pause|frage|mehrere|fehler|zaehlt|umbenennen` zeigt einen Zustand mit erfundenen Angaben.
+     - *Vorschlag, nicht umgesetzt:* Knopf in der Karte, der das Fenster nach „Im Hintergrund“ wieder öffnet.
 
 8. **Mehrsprachige Oberfläche** (Wunsch des Nutzers 2026-12-13, nach 7.8 und vor 7.7c; Schritte vorgeschlagen, Umsetzung erst nach „go“).
    Anlass: Das Repo ist öffentlich, die Oberfläche gibt es nur auf Deutsch.
@@ -1058,5 +1075,6 @@ in der Programmdatei. Vorher Version erhöhen: `Cargo.toml`, `CHANGELOG.md`, `pa
 Adressen der Bilder), `README.md` (Dateiname).
 - **v0.4.0** (2026-12-13): erstes Release; neu gegenüber 0.3.3: Schritt 7.7a, 7.7b, Speicher-Korrektur, `--version`, Handbuchseite.
   Nicht geprüft: RAR entpacken, exFAT umbenennen. Test durch den Nutzer (Rest der Prüfliste) läuft.
+- **v0.4.1** (2026-12-13): Fortschrittsfenster (7.8). Nicht geprüft: Maus im neuen Fenster, Netzlaufwerk, USB-Stick. Test durch den Nutzer offen.
 
 Danach: Arbeitsbereiche (noch nicht näher beschrieben) und die Einbindung in die eigene Distro.

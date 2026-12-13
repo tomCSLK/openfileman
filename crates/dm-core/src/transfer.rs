@@ -20,8 +20,13 @@ use crate::ops::{
 
 /// Höchstens so oft eine Fortschrittsmeldung.
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
-/// Lokale Dateien in Stücken dieser Größe (dazwischen Fortschritt, Pause, Abbruch).
+/// Lokale Dateien in Stücken zwischen diesen Größen (dazwischen Fortschritt, Pause, Abbruch). Die Größe richtet sich nach dem
+/// Gerät: auf einem langsamen Stick dauerten 32 MB mehrere Sekunden, so lange stünde die Anzeige still.
 const CHUNK: u64 = 32 << 20;
+const CHUNK_MIN: u64 = 1 << 20;
+const CHUNK_START: u64 = 4 << 20;
+/// So lange soll ein Stück etwa dauern.
+const CHUNK_TIME: std::ops::Range<Duration> = Duration::from_millis(40)..Duration::from_millis(160);
 
 const ATTRS: &str = "standard::type,standard::size,time::modified";
 
@@ -72,6 +77,9 @@ struct Work<'a> {
     skipped: usize,
     /// Ohne Fortschritt (den meldet der Aufrufer)
     quiet: bool,
+    chunk: u64,
+    /// Ordner, in dem der gerade bearbeitete oberste Eintrag liegt, für Meldungen („Belege/Kasse.ods“)
+    base: Option<gio::File>,
 }
 
 impl Work<'_> {
@@ -80,6 +88,12 @@ impl Work<'_> {
             self.last = Instant::now();
             let _ = self.updates.send_blocking(Update::Progress(self.p.clone()));
         }
+    }
+
+    /// Fehler zu einem Eintrag in einem Unterordner merken, mit dem Weg dorthin.
+    fn failed(&mut self, f: &gio::File, e: &glib::Error) {
+        let name = self.base.as_ref().and_then(|b| b.relative_path(f)).map(|p| p.display().to_string());
+        self.errors.push(format!("{}: {}", name.unwrap_or_else(|| label(f)), e.message()));
     }
 
     /// Warten, solange pausiert; Abbruch beendet auch die Pause.
@@ -91,7 +105,7 @@ impl Work<'_> {
     }
 
     /// Zählen: Einträge, Bytes und Konflikte (nur dort, wo ein Ordner im Ziel schon existiert, wird tiefer
-    /// verglichen; das kostet sonst bei Netzlaufwerken unnötig).
+    /// verglichen; das kostet sonst bei Netzlaufwerken unnötig). Was sich nicht lesen lässt, meldet erst das Kopieren.
     fn scan(&mut self, src: &gio::File, dst: Option<&gio::File>) -> Result<(), glib::Error> {
         self.checkpoint()?;
         let Some(s) = stat(src) else { return Ok(()) };
@@ -102,9 +116,9 @@ impl Work<'_> {
         }
         self.p.items_total += 1;
         if s.dir {
-            let children =
-                src.enumerate_children("standard::name", gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, None::<&gio::Cancellable>)?;
-            while let Some(info) = children.next_file(None::<&gio::Cancellable>)? {
+            let flags = gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS;
+            let Ok(children) = src.enumerate_children("standard::name", flags, None::<&gio::Cancellable>) else { return Ok(()) };
+            while let Ok(Some(info)) = children.next_file(None::<&gio::Cancellable>) {
                 let child_dst = if merge { dst.map(|d| d.child(info.name())) } else { None };
                 self.scan(&src.child(info.name()), child_dst.as_ref())?;
             }
@@ -192,7 +206,7 @@ impl Work<'_> {
                     Err(e) if e.matches(gio::IOErrorEnum::Cancelled) => return Err(e),
                     Err(e) => {
                         complete = false;
-                        self.errors.push(format!("{}: {}", label(&child), e.message()));
+                        self.failed(&child, &e);
                     }
                 },
             }
@@ -281,12 +295,21 @@ impl Work<'_> {
             loop {
                 self.checkpoint()?;
                 // `io::copy` über `Take<File>` nutzt unter Linux `copy_file_range` (Kopie im Kernel)
-                let n = std::io::copy(&mut (&mut src).take(CHUNK), &mut dst).map_err(io_error)?;
+                let before = Instant::now();
+                let n = std::io::copy(&mut (&mut src).take(self.chunk), &mut dst).map_err(io_error)?;
                 if n == 0 {
                     return match &part {
                         Some(p) => std::fs::rename(p, dp).map_err(io_error),
                         None => Ok(()),
                     };
+                }
+                if n == self.chunk {
+                    let took = before.elapsed();
+                    if took < CHUNK_TIME.start {
+                        self.chunk = (self.chunk * 2).min(CHUNK);
+                    } else if took > CHUNK_TIME.end {
+                        self.chunk = (self.chunk / 2).max(CHUNK_MIN);
+                    }
                 }
                 self.p.bytes_done += n;
                 self.send(false);
@@ -325,7 +348,7 @@ impl Work<'_> {
                         Err(e) if e.matches(gio::IOErrorEnum::Cancelled) => return Err(e),
                         Err(e) => {
                             complete = false;
-                            self.errors.push(format!("{}: {}", label(&child), e.message()));
+                            self.failed(&child, &e);
                         }
                     },
                 }
@@ -448,6 +471,8 @@ fn work(
         errors: Vec::new(),
         skipped: 0,
         quiet,
+        chunk: CHUNK_START,
+        base: None,
     };
 
     // Unsinniges gleich abweisen: in sich selbst, oder Verschieben an denselben Ort
@@ -493,6 +518,7 @@ fn work(
     for item in todo {
         let mut dst = item.dst();
         let Item { src, dir, replace } = item;
+        w.base = src.parent();
         let Some(s) = stat(&src) else {
             w.errors.push(format!("{}: nicht mehr vorhanden", label(&src)));
             continue;
@@ -574,6 +600,8 @@ pub(crate) fn move_exact(
         errors: Vec::new(),
         skipped: 0,
         quiet: false,
+        chunk: CHUNK_START,
+        base: None,
     };
     w.send(true);
     let mut out = Vec::new();
@@ -802,6 +830,32 @@ mod tests {
         let (r, _, _) = run_job(job, None);
         assert_eq!(r.errors.len(), 1, "{:?}", r.errors);
         assert!(!dir.path().join("ordner/unter/ordner").exists());
+    }
+
+    #[test]
+    fn fehler_nennen_den_weg() {
+        use std::os::unix::fs::PermissionsExt;
+        let src = tempfile::tempdir().unwrap();
+        let dst = tempfile::tempdir().unwrap();
+        tree(src.path());
+        let locked = src.path().join("ordner/zu");
+        std::fs::create_dir(&locked).unwrap();
+        let file = src.path().join("ordner/unter/b.bin");
+        let mode = |p: &Path, m| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+        mode(&file, 0o000);
+        mode(&locked, 0o000);
+        if std::fs::File::open(&file).is_ok() {
+            return; // als root gibt es nichts Verbotenes
+        }
+        let (r, _, p) = run_job(Job::Copy { sources: vec![uri(&src.path().join("ordner"))], dest: uri(dst.path()) }, None);
+        mode(&locked, 0o755);
+        mode(&dst.path().join("ordner/zu"), 0o755);
+        // Jeder Fehler einmal, und das Zählen lief trotz des gesperrten Ordners durch
+        let mut names: Vec<_> = r.errors.iter().map(|e| e.split_once(": ").unwrap().0).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["ordner/unter/b.bin", "ordner/zu"], "{:?}", r.errors);
+        let last = p.last().unwrap();
+        assert_eq!(last.items_done + 1, last.items_total);
     }
 
     #[test]

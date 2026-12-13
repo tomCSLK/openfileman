@@ -58,6 +58,8 @@ assets = [
     ["../../packaging/linux/icons/hicolor/scalable/apps/io.github.tomcslk.openfileman.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["../../packaging/linux/icons/hicolor/symbolic/apps/io.github.tomcslk.openfileman-symbolic.svg", "usr/share/icons/hicolor/symbolic/apps/", "644"],
     ["../../README.md", "usr/share/doc/openfileman/", "644"],
+    ["../../CHANGELOG.md", "usr/share/doc/openfileman/", "644"],
+    ["../../THIRD-PARTY-LICENSES.txt", "usr/share/doc/openfileman/", "644"],
     ["../../LICENSE-MIT", "usr/share/doc/openfileman/", "644"],
     ["../../LICENSE-APACHE", "usr/share/doc/openfileman/", "644"],
 ]

@@ -4,7 +4,7 @@ Sprache: Deutsch. Stand: 2026-12-13 (**Entwurf**, noch nicht abgenommen; Toolkit
 
 ## Ziel
 
-Eigener Dateimanager für Linux, auf Thomas' Bedürfnisse zugeschnitten, als Baustein einer späteren eigenen
+Eigener Dateimanager für Linux, auf die Bedürfnisse des Nutzers zugeschnitten, als Baustein einer späteren eigenen
 Linux-Distribution (nur eine Überlegung). Anlass: Nautilus (Zorin) und Nemo genügen nicht. Vorbild für Tempo und Ideen ist Arke
 (Windows-Dateimanager in Rust/GPUI, siehe unten), übernommen werden nur Ideen, kein Code.
 
@@ -25,6 +25,8 @@ mit COSMIC) ist nur eine Überlegung, keine Festlegung und kein Vorhaben (Nutzer
 cargo build --release -p dm-app          # Programm: target/release/openfileman [ORDNER|URI …] (je Angabe ein Tab)
 cargo test --workspace                   # Tests (Kern)
 cargo clippy --workspace --all-targets   # ohne Warnungen halten
+cargo deny --workspace check             # Lizenzen, Herkunft, bekannte Lücken der Abhängigkeiten (deny.toml)
+python3 -I dev/third-party-licenses.py   # nach jeder Änderung an Cargo.lock: THIRD-PARTY-LICENSES.txt neu schreiben
 cargo deb -p dm-app                      # (leert vorher target/debian/, auch mit -o; ältere Pakete sichern)
                                          # Testpaket target/debian/openfileman_<version>-1_amd64.deb (Programm, dazu
                                          # aus packaging/linux/ Menüeintrag, Symbole, Beschreibung …metainfo.xml; Standard wird es erst in den Einstellungen)
@@ -93,6 +95,8 @@ Aufbau: `crates/dm-core` (Einträge, Ordner lesen im Hintergrund, Sortieren, Unt
 4. Heimnetz-Details (NAS, Server, Adressen, Benutzer) nur in einer gitignorierten `CLAUDE.local.md`, nie im Repo,
    in Tests oder Beispielen.
 5. Repo anlegen, Releases und Öffentlich-Schalten nur auf Ansage.
+   Das Repo ist darauf vorbereitet (`PLAN.md`, Ende von Abschnitt „Phasen“): sichtbare Änderungen auch in `CHANGELOG.md`
+   (englisch) eintragen, neue Bilder nur mit erfundenen Dateien.
 6. **Oberfläche nach dem abgenommenen Entwurf** (Design-Leinwand, Kopie in `docs/entwurf/ui/`, `PLAN.md` Abschnitt 5).
    Nach jedem Schritt mit der Leinwand abgleichen und Abweichungen melden. Bessere Lösungen vorschlagen, nicht
    eigenmächtig vom Entwurf abweichen (Nutzer, 2026-12-09).

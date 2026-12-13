@@ -475,8 +475,8 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Name höchstens 1 s; als Adresse dient der Name, wenn er sich zur selben IP auflöst, sonst die IP.
      Anzeige im Dialog „Mit Server verbinden …“ als Gruppe „Im Netzwerk gefunden“ (Treffer erscheinen
      sofort, Kreisel während der Suche, „Erneut suchen“, „Nichts gefunden“ mit Hinweis); Klick setzt
-     Adresse und Namen. Im Heimnetz geprüft: zwei SMB-Server gefunden (Samba mit wsdd und ein Windows-PC,
-     dieser über „Resolve“), erster Treffer nach rund 50 ms, Drucker ausgefiltert. Ein Server, der sich
+     Adresse und Namen. Im lokalen Netz geprüft: findet Samba mit wsdd und Windows
+     (dieses über „Resolve“), erster Treffer nach rund 50 ms, Drucker ausgefiltert. Ein Server, der sich
      weder per WS-Discovery noch per mDNS meldet, wird nicht gefunden (bei OpenMediaVault z. B. WSDD bzw.
      Zeroconf in den Einstellungen; Änderungen am Server nur nach OK). 3 Unit-Tests mit nachgebauten Antworten
      (WS-Discovery, Drucker, Resolve, mDNS-Paket mit Zeigern, kaputte Pakete), dazu ein Handtest
@@ -629,7 +629,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Geprüft mit einem WebDAV-Testserver mit Passwort auf 127.0.0.1 (rclone): falsches Passwort → Meldung im
      Dialog, dann richtiges → Dateiliste; falsch → Abbrechen → still; gefundenen Server (nachgebaut, zeigt auf den
      Testserver) aufklappen → Anmeldung, Einbinden, Inhalt; Merken über das Kontextmenü (Test-Lesezeichendatei);
-     nur Anzeigen bindet nichts ein; echte Suche im Heimnetz (zwei SMB-Rechner wie in 3.3), hell und dunkel.
+     nur Anzeigen bindet nichts ein; echte Suche im lokalen Netz (wie in 3.3), hell und dunkel.
      Beim Test nie gemerkt (kein Eintrag im echten Schlüsselbund). Nicht geprüft: SMB mit Domäne und „Als Gast“,
      SFTP mit Schlüssel-Rückfrage (kein Testserver; Prüfung durch den Nutzer am NAS/Server). Neue Prüfhilfen:
      `DM_ANMELDEN="benutzer|passwort[|domäne]"` (Versuche mit „;“, `gast`, `abbrechen`; `DM_ANMELDEN_MS`),
@@ -904,5 +904,14 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
    - 7.6 **Prüfrunde:** Prüfliste für den Nutzer mit allem, was hier nicht prüfbar war (Super+E, USB-Stick, Anmeldung,
      SMB/SFTP, RAR, Touchpad, Ziehen mit der Maus); Befunde beheben, dazu Tempo und Speicher im Dauerbetrieb messen.
    Nicht enthalten, nur auf Wunsch: mehrteilige Archive, Lesezeichen in der Seitenleiste (2026-12-11 nicht gewählt).
+
+**Vorbereitung auf das öffentliche Repo** (Auftrag des Nutzers 2026-12-13, umgesetzt am selben Tag; Aufbau wie bei den
+Schwesterprojekten): README auf Englisch mit Bildern (`docs/images/`), `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`,
+`THIRD-PARTY-LICENSES.txt` (`dev/third-party-licenses.py`, auch im Paket), `deny.toml`, CI (`.github/workflows/ci.yml`), Vorlagen für
+Meldungen. Inhalt und Historie auf Zugangsdaten, Adressen und Namen durchsucht: nichts gefunden. Die Bilder zeigen erfundene
+Dateien eines erfundenen Benutzers „alex“ und entstehen in einer Abriegelung, nie aus dem echten Persönlichen Ordner.
+Kein `cargo fmt` (der Code folgt nicht dem rustfmt-Standard).
+**Offen, nur auf Ansage:** umschalten; direkt danach in GitHub „Private vulnerability reporting“ einschalten (`SECURITY.md`
+verweist darauf, geht erst bei öffentlichen Repos). Entscheidung des Nutzers: ob `prototyp/` und `prototyp-cosmic/` aus dem Repo sollen.
 
 Danach: Arbeitsbereiche (noch nicht näher beschrieben), erstes Release und die Einbindung in die eigene Distro.

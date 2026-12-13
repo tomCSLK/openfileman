@@ -1,6 +1,99 @@
 # openfileman
 
-Eigener Dateimanager für Linux in Rust (GTK4 + libadwaita): schnelle Suche, geteilte Ansicht und Tabs, SMB/SFTP,
-alles per Tastatur, nie einfrieren. Stand und Plan in `PLAN.md`; Testpaket mit `cargo deb -p dm-app`.
+A fast file manager for Linux desktops, built with GTK 4 and libadwaita in Rust. It finds files instantly, shows two
+folders side by side, works entirely from the keyboard and does not freeze when a server is offline.
 
-Lizenz: MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`).
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/main-dark.png">
+    <img src="docs/images/main-light.png" alt="openfileman: sidebar with folder tree, file list and preview of a picture" width="900">
+  </picture>
+</p>
+
+> **Status: early version.** Expect rough edges, keep backups, and please report what you find.
+> **The user interface is in German only** for now.
+
+## Features
+
+- **Instant search** (`Ctrl+Shift+F`) across the whole disk while you type, by name or by content (text, PDF, Office),
+  with filters for type, size, date and place and a short syntax such as `*.jpg größer:1M geändert:2026`.
+- **Split view, tabs and folder comparison:** two folders side by side, differences marked and copied with one click.
+- **Quick look** with the space bar: pictures, PDF, text and source code, Markdown, Office files, archives, video, music.
+- **File operations in the background** with a transfer queue, conflict questions, undo and redo, batch renaming,
+  templates, compressing and extracting.
+- **Trash** with restore, original location and deletion date.
+- **Network folders** via SMB, SFTP, WebDAV and FTP. Servers are probed first, so an offline one fails within seconds
+  instead of blocking the window. Servers in the local network are found automatically.
+- **Three views** (details, list, icons) with thumbnails, a folder tree and a preview pane, light and dark.
+
+| Instant search | Folder comparison |
+|---|---|
+| ![Search results for "wander" with filters by type, place and date](docs/images/search.png) | ![Two folders side by side, each file marked as equal, newer or only on one side](docs/images/compare.png) |
+| **Quick look** | **Icon view** |
+| ![A PDF page in the quick look window](docs/images/quick-look.png) | ![Pictures as thumbnails with a preview pane](docs/images/icons.png) |
+
+## Installation
+
+openfileman is made for **Ubuntu 24.04 or newer, Debian 13 or newer** and systems based on them (developed on
+Zorin OS 18, GNOME on Wayland), 64-bit Intel/AMD. It needs GTK 4.14 and libadwaita 1.5 or newer.
+
+There is no release yet. Build the Debian package yourself:
+
+```sh
+sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev
+cargo install cargo-deb
+cargo deb -p dm-app
+sudo apt install ./target/debian/openfileman_*.deb
+```
+
+This needs a current stable [Rust toolchain](https://rustup.rs) (edition 2024). To run it without installing:
+`cargo run --release -p dm-app -- ~/Documents`. Thumbnails, PDF pages and text from PDF files then need `bubblewrap` and
+`poppler-utils`; network folders need `gvfs-backends`, video and music `libgtk-4-media-gstreamer`.
+
+openfileman becomes the default file manager only if you choose so in its settings (`Ctrl+,`), and can be switched back
+there.
+
+## Keyboard
+
+| Keys | Action |
+|---|---|
+| `Space` | Quick look |
+| `Ctrl+Shift+F` / `Ctrl+F` | Search everywhere / filter the folder |
+| `Ctrl+L` | Type a path |
+| `F3` / `Ctrl+F3` | Split view / compare folders |
+| `Shift+F5` / `Shift+F6` | Copy / move to the other side |
+| `Ctrl+1`, `Ctrl+2`, `Ctrl+3` | Details, list, icons |
+| `F2` | Rename, with several files selected all at once |
+| `Ctrl+D` / `Ctrl+M` | Duplicate / create a link |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo |
+| `Ctrl+?` | All shortcuts |
+
+## Privacy and security
+
+- openfileman has no telemetry and no update check. It connects to network folders you open or have bookmarked. At the
+  start it also looks for file servers in the local network (WS-Discovery and mDNS multicast).
+- The search index holds names, sizes and dates, not contents. It stays on your computer in `~/.cache/openfileman/` and
+  can be turned off in the settings.
+- When you sign in to a server, you choose whether the password is forgotten, kept until you log out or kept permanently
+  (the default). openfileman leaves it to the desktop's keyring and never writes it to its own files.
+- Programs that read files for thumbnails and PDF pages run in a sandbox (`bubblewrap`) without network and without
+  access to your home folder.
+
+Please report vulnerabilities as described in [`SECURITY.md`](SECURITY.md).
+
+## Development
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+`crates/dm-core` holds everything without a user interface (reading folders, file operations, search, network),
+`crates/dm-app` the GTK application. See [`CONTRIBUTING.md`](CONTRIBUTING.md) and the [changelog](CHANGELOG.md). The
+planning files `PLAN.md` and `CLAUDE.md` are in German. Large parts of openfileman are written with the help of an AI
+assistant (Claude).
+
+## License
+
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The licenses of the Rust crates built into the
+program are listed in [`THIRD-PARTY-LICENSES.txt`](THIRD-PARTY-LICENSES.txt).

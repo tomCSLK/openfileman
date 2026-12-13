@@ -10,7 +10,7 @@ use std::ffi::OsString;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use dm_core::ops::{self, Job, JobId, JobKind, Queue, Report, Undo, Update};
+use dm_core::ops::{self, CopyItem, Job, JobId, JobKind, Queue, Report, Undo, Update};
 use dm_core::templates::Template;
 use gtk::{gio, glib};
 
@@ -589,16 +589,28 @@ async fn read_clipboard(clipboard: &gtk::gdk::Clipboard) -> Option<(bool, Vec<St
     (!uris.is_empty()).then_some((false, uris))
 }
 
-/// Umschalt+F5 / Umschalt+F6: Auswahl in den anderen Bereich kopieren bzw. verschieben.
-/// Ordnervergleich (2.6): diese Namen aus `from` in den Ordner von `to` kopieren.
-pub fn copy_names(ctx: &Ctx, from: &Rc<Pane>, to: &Rc<Pane>, names: &[OsString]) {
-    let dir = from.location();
-    let sources: Vec<String> = names.iter().map(|n| dir.child(n).uri().to_string()).collect();
-    if !sources.is_empty() {
-        start_transfer(ctx, to, sources, &to.location(), false, vec![from.clone()]);
-    }
+/// Ordnervergleich: jeder Eintrag an seinen Platz, in eine oder beide Richtungen. `from` ist der aktive Bereich.
+pub fn copy_each(ctx: &Ctx, from: &Rc<Pane>, to: &Rc<Pane>, items: Vec<CopyItem>) {
+    let (Some(first), here) = (items.first(), from.location()) else { return };
+    let back = |i: &CopyItem| {
+        let d = gio::File::for_uri(&i.dest);
+        d.equal(&here) || d.has_prefix(&here)
+    };
+    let what = match items.len() {
+        1 => format!("„{}“", ops_label(&first.source)),
+        n => format!("{n} Elemente"),
+    };
+    let (target, other, arrow) = match (items.iter().any(back), items.iter().all(back)) {
+        (_, true) => (from, to, "→"),
+        (true, _) => (to, from, "⇄"),
+        _ => (to, from, "→"),
+    };
+    let dest = target.location();
+    let title = format!("{what} {arrow} {}", place(&dest));
+    run_transfer(ctx, target, Job::CopyEach(items), (title, what), &dest, false, vec![other.clone()]);
 }
 
+/// Umschalt+F5 / Umschalt+F6: Auswahl in den anderen Bereich kopieren bzw. verschieben.
 pub fn to_other(ctx: &Ctx, from: &Rc<Pane>, to: &Rc<Pane>, moving: bool) {
     let sel = pane_uris(from);
     if !sel.is_empty() {
@@ -680,14 +692,26 @@ fn start_transfer(
     moving: bool,
     refresh: Vec<Rc<Pane>>,
 ) {
-    let verb = if moving { "Verschieben" } else { "Kopieren" };
-    let title = format!("{} → {}", what_uris(&sources), place(dest));
     let what = what_uris(&sources);
+    let title = format!("{what} → {}", place(dest));
     let job = if moving {
         Job::Move { sources, dest: dest.uri().to_string() }
     } else {
         Job::Copy { sources, dest: dest.uri().to_string() }
     };
+    run_transfer(ctx, target, job, (title, what), dest, moving, refresh);
+}
+
+fn run_transfer(
+    ctx: &Ctx,
+    target: &Rc<Pane>,
+    job: Job,
+    (title, what): (String, String),
+    dest: &gio::File,
+    moving: bool,
+    refresh: Vec<Rc<Pane>>,
+) {
+    let verb = if moving { "Verschieben" } else { "Kopieren" };
     let (ctx2, pane, dest2) = (ctx.clone(), target.clone(), dest.clone());
     let id = run(job, move |r| {
         let done_verb = if moving { "verschoben" } else { "kopiert" };
@@ -1005,7 +1029,7 @@ pub fn test_env(name: &str) -> Option<String> {
 }
 
 /// `DM_ANTWORT=delete` beantwortet die nächste Rückfrage.
-fn test_answer(d: &adw::AlertDialog) {
+pub(crate) fn test_answer(d: &adw::AlertDialog) {
     if let Some(answer) = test_env("DM_ANTWORT") {
         let d = d.clone();
         glib::timeout_add_local_once(std::time::Duration::from_millis(400), move || {

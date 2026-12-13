@@ -31,6 +31,8 @@ pub enum Job {
     Link { sources: Vec<String>, dest: String },
     /// In den Ordner `dest` kopieren
     Copy { sources: Vec<String>, dest: String },
+    /// Wie `Copy`, mit eigenem Ziel je Eintrag (Ordnervergleich mit Unterordnern)
+    CopyEach(Vec<CopyItem>),
     /// In den Ordner `dest` verschieben
     Move { sources: Vec<String>, dest: String },
     /// Quellen in die neue Archivdatei `dest` (URI) packen
@@ -41,6 +43,16 @@ pub enum Job {
     Restore(Vec<String>),
     EmptyTrash,
     Undo(Undo),
+}
+
+/// Ein Eintrag für [`Job::CopyEach`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct CopyItem {
+    pub source: String,
+    /// Ordner, in den er soll
+    pub dest: String,
+    /// Eine Datei gleichen Namens dort ohne Frage ersetzen (schon gefragt)
+    pub replace: bool,
 }
 
 /// Was nötig ist, um einen Auftrag zurückzunehmen.
@@ -95,7 +107,7 @@ impl Job {
             Job::CreateFolder { .. } => JobKind::CreateFolder,
             Job::CreateFile { .. } | Job::FromTemplate { .. } => JobKind::CreateFile,
             Job::Link { .. } => JobKind::Link,
-            Job::Copy { .. } => JobKind::Copy,
+            Job::Copy { .. } | Job::CopyEach(_) => JobKind::Copy,
             Job::Move { .. } => JobKind::Move,
             Job::Compress { .. } => JobKind::Compress,
             Job::Extract { .. } => JobKind::Extract,
@@ -300,6 +312,7 @@ fn run(id: JobId, job: Job, control: &Control, updates: &async_channel::Sender<U
         Job::FromTemplate { template, parent, name } => from_template(&template, &parent, &name, &mut r),
         Job::Link { sources, dest } => link(&sources, &dest, &mut r),
         Job::Copy { sources, dest } => crate::transfer::run(id, false, &sources, &dest, control, updates, &mut r),
+        Job::CopyEach(items) => crate::transfer::run_each(id, &items, control, updates, &mut r),
         Job::Move { sources, dest } => crate::transfer::run(id, true, &sources, &dest, control, updates, &mut r),
         Job::Compress { sources, dest, format } => {
             crate::archive::run(id, &sources, &dest, format, control, updates, &mut r)

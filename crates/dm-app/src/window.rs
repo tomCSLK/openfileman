@@ -1832,8 +1832,8 @@ fn add_actions(win: &Rc<Win>) {
     window.add_action(&action);
     add("compare-copy", |w| {
         let tab = w.tab();
-        let (Some(other), names) = (w.other_pane(), tab.compare.pending()) else { return };
-        crate::fileops::copy_names(&w.ops, &w.pane(), &other, &names);
+        let Some(other) = w.other_pane() else { return };
+        tab.compare.copy(&w.ops, &w.pane(), &other);
     });
     // F3: geteilte Ansicht im aktiven Tab
     let action = gio::SimpleAction::new_stateful("split", None, &false.to_variant());

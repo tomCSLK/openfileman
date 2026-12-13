@@ -7,10 +7,14 @@ test packages.
 
 ## [Unreleased]
 
+## 0.3.2 - 2026-12-13
+
 ### Added
 
 - README with screenshots, security policy, contribution guide, list of third-party licenses and CI.
 - AppArmor profile in the package, so thumbnails, PDF pages, 7z and RAR work on Ubuntu 24.04 without changing the system.
+- Compare folders: subfolders can be included (menu "Genauer"); folders show how many differences they contain, and copying
+  puts every file in its place. For files with the same time but different contents openfileman asks which side counts.
 
 ### Changed
 
@@ -21,6 +25,7 @@ test packages.
 
 - If the system does not allow the sandbox, openfileman says so instead of "The archive is empty", and thumbnails appear as
   soon as the sandbox works again.
+- Compare folders by content: a file stayed marked as different after it had been copied over.
 
 ## 0.3.1 - 2026-12-13
 

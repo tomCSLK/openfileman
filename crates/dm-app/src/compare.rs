@@ -6,6 +6,14 @@
 //! „Nach Inhalt“ (4b.2): gleich große Dateien werden zusätzlich im Hintergrund Byte für Byte verglichen; bis
 //! dahin gilt der Vergleich nach Zeit, die Leiste zeigt den Fortschritt. Ergebnisse bleiben gemerkt, solange
 //! sich Größe und Zeit beider Dateien nicht ändern.
+//!
+//! „Unterordner“ (7.4): Ordner auf beiden Seiten werden im Hintergrund durch alle Ebenen verglichen. Sie bekommen ein
+//! Abzeichen mit der Zahl der Unterschiede darin, die Zähler zählen mit, und das Kopieren bringt genau diese Einträge
+//! an ihren Platz. Neu verglichen wird nach eigenen Dateioperationen und mit F5; Änderungen anderer Programme tief in
+//! einem Ordner bemerkt die Ansicht nicht von selbst.
+//!
+//! Dateien mit „anders“ (gleiche Zeit, andere Größe oder anderer Inhalt) kopiert der Knopf erst, wenn man gesagt hat,
+//! welche Seite gilt.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -15,29 +23,52 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
-use dm_core::compare::{Comparison, Mark, Summary, compare_with, content_candidates, same_content};
+use dm_core::compare::{
+    Comparison, ContentMemory, Diff, Found, Inside, Side, Summary, common_dirs, compare_with, content_candidates, content_key,
+    differences, folder_mark, inside, same_content,
+};
+use dm_core::ops::CopyItem;
 use gtk::{gio, glib};
 
+use crate::fileops::{self, Ctx, test_env};
 use crate::pane::{CompareMarks, Pane};
 
 /// Noch zu prüfende Paare: Schlüssel, Datei links, Datei rechts.
 type Todo = Vec<(String, gio::File, gio::File)>;
+
+/// Laufender oder fertiger Vergleich der Unterordner.
+struct Walk {
+    stop: Arc<AtomicBool>,
+    /// Wofür er gilt: Orte, Ordner mit ihren Zeiten, Einstellungen
+    key: String,
+    places: String,
+    open: usize,
+    total: usize,
+}
 
 pub struct Bar {
     pub root: gtk::Revealer,
     pills: gtk::Box,
     only_diff: gtk::CheckButton,
     by_content: gtk::CheckButton,
+    deep: gtk::CheckButton,
+    /// Öffnet die beiden, zeigt ihren Fortschritt
+    more: gtk::MenuButton,
     copy: gtk::Button,
-    /// Inhaltsvergleich je Dateipaar (Schlüssel: beide URIs, Größe, beide Zeiten); `None`: nicht lesbar
-    content: RefCell<HashMap<String, Option<bool>>>,
+    /// Inhaltsvergleich je Dateipaar
+    content: Arc<ContentMemory>,
+    /// Stand der Dateioperationen beider Bereiche beim letzten Vergleich
+    touched: Cell<(u32, u32)>,
     /// Laufende Prüfung: Abbruch und was sie prüft
     checking: RefCell<Option<(Arc<AtomicBool>, HashSet<String>)>>,
     on: Cell<bool>,
     scheduled: Cell<bool>,
     panes: RefCell<Vec<Weak<Pane>>>,
-    /// Zuletzt berechnet: was der aktive Bereich hinüberkopieren würde (Namen)
-    pending: RefCell<Vec<std::ffi::OsString>>,
+    /// Ergebnis je Ordner auf beiden Seiten
+    insides: RefCell<HashMap<OsString, Inside>>,
+    walk: RefCell<Option<Walk>>,
+    /// Zuletzt berechnet: alle Unterschiede, auch die in Unterordnern
+    found: RefCell<Vec<Found>>,
     active_right: Cell<bool>,
 }
 
@@ -72,7 +103,21 @@ impl Bar {
         by_content.set_tooltip_text(Some(
             "Gleich große Dateien Byte für Byte vergleichen: gleicher Inhalt gilt als gleich, auch wenn die Zeit abweicht",
         ));
-        row.append(&by_content);
+        let deep = gtk::CheckButton::with_label("Unterordner");
+        deep.set_tooltip_text(Some(
+            "Ordner, die auf beiden Seiten liegen, durch alle Ebenen mitvergleichen. Ändert ein anderes Programm etwas darin, vergleicht F5 neu.",
+        ));
+        // Nicht einzeln in die Leiste: dort sollen die Zähler Platz haben
+        let choices = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        choices.append(&deep);
+        choices.append(&by_content);
+        let more = gtk::MenuButton::builder()
+            .label("Genauer")
+            .tooltip_text("Unterordner oder Inhalt mitvergleichen")
+            .popover(&gtk::Popover::builder().child(&choices).build())
+            .build();
+        more.add_css_class("flat");
+        row.append(&more);
         let only_diff = gtk::CheckButton::with_label("Nur Unterschiede zeigen");
         row.append(&only_diff);
         let copy = gtk::Button::with_label("");
@@ -95,13 +140,18 @@ impl Bar {
             pills,
             only_diff: only_diff.clone(),
             by_content: by_content.clone(),
+            deep: deep.clone(),
+            more,
             copy,
-            content: RefCell::new(HashMap::new()),
+            content: Arc::default(),
+            touched: Cell::default(),
+            insides: RefCell::default(),
+            walk: RefCell::new(None),
             checking: RefCell::new(None),
             on: Cell::new(false),
             scheduled: Cell::new(false),
             panes: RefCell::new(Vec::new()),
-            pending: RefCell::new(Vec::new()),
+            found: RefCell::new(Vec::new()),
             active_right: Cell::new(false),
         });
         let w = Rc::downgrade(&this);
@@ -112,15 +162,16 @@ impl Bar {
                 }
             }
         });
-        let w = Rc::downgrade(&this);
-        by_content.connect_toggled(move |_| {
-            if let Some(s) = w.upgrade() {
-                s.update();
-            }
-        });
-        if crate::fileops::test_env("DM_NACH_INHALT").is_some() {
-            this.by_content.set_active(true);
+        for b in [&by_content, &deep] {
+            let w = Rc::downgrade(&this);
+            b.connect_toggled(move |_| {
+                if let Some(s) = w.upgrade() {
+                    s.update();
+                }
+            });
         }
+        this.by_content.set_active(test_env("DM_NACH_INHALT").is_some());
+        this.deep.set_active(test_env("DM_UNTERORDNER").is_some());
         this
     }
 
@@ -139,17 +190,24 @@ impl Bar {
         }
         self.panes.replace(panes.iter().map(Rc::downgrade).collect());
         self.active_right.set(active_right);
+        self.stop_walk();
+        self.insides.borrow_mut().clear();
         if !on {
             self.stop_checking();
         }
         if on {
-            if crate::fileops::test_env("DM_NUR_UNTERSCHIEDE").is_some() {
+            if test_env("DM_NUR_UNTERSCHIEDE").is_some() {
                 self.only_diff.set_active(true);
             }
             for p in panes {
                 p.set_only_diff(self.only_diff.is_active());
             }
             self.update();
+            // Prüfhilfe: Menü „Genauer“ aufklappen
+            if test_env("DM_UNTERORDNER").as_deref() == Some("offen") {
+                let more = self.more.clone();
+                glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || more.popup());
+            }
         }
     }
 
@@ -195,11 +253,11 @@ impl Bar {
         let names = content_candidates(le, re);
         let by_l: HashMap<&OsString, &dm_core::Entry> = le.iter().map(|e| (&e.name, e)).collect();
         let by_r: HashMap<&OsString, &dm_core::Entry> = re.iter().map(|e| (&e.name, e)).collect();
-        let cache = self.content.borrow();
+        let cache = self.content.lock().unwrap();
         for n in &names {
             let (Some(l), Some(r)) = (by_l.get(n), by_r.get(n)) else { continue };
             let (lf, rf) = (left.file_of(l), right.file_of(r));
-            let key = format!("{}\n{}\n{}\n{}\n{}", lf.uri(), rf.uri(), l.size, l.mtime, r.mtime);
+            let key = content_key(&lf, &rf, l, r);
             match cache.get(&key) {
                 Some(Some(same)) => {
                     known.insert(n.clone(), *same);
@@ -248,7 +306,7 @@ impl Bar {
                 if stop.load(Ordering::Relaxed) {
                     return;
                 }
-                s.content.borrow_mut().insert(key, res);
+                s.content.lock().unwrap().insert(key, res);
                 s.schedule();
             }
             // Fertig: Prüfung austragen (wenn es noch diese ist)
@@ -261,15 +319,90 @@ impl Bar {
         });
     }
 
+    fn stop_walk(&self) {
+        if let Some(w) = self.walk.borrow_mut().take() {
+            w.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Unterordner vergleichen, wenn sich seit dem letzten Mal etwas geändert haben kann. Bis ein neues Ergebnis da ist,
+    /// bleibt das alte stehen, kopiert wird so lange nicht.
+    fn walk(self: &Rc<Self>, left: &Pane, right: &Pane, le: &[dm_core::Entry], re: &[dm_core::Entry]) {
+        let (l, r) = (left.location(), right.location());
+        let hidden = left.shows_hidden() || right.shows_hidden();
+        let content = self.by_content.is_active();
+        let dirs = common_dirs(le, re);
+        let names: HashSet<&OsString> = dirs.iter().collect();
+        let times = |v: &[dm_core::Entry]| {
+            let mut t: Vec<_> = v.iter().filter(|e| names.contains(&e.name)).map(|e| format!("{:?}{}", e.name, e.mtime)).collect();
+            t.sort();
+            t.join("/")
+        };
+        let places = format!("{}\n{}", l.uri(), r.uri());
+        let key = format!(
+            "{places}\n{hidden} {content} {} {}\n{}\n{}",
+            left.touched(),
+            right.touched(),
+            times(le),
+            times(re)
+        );
+        if self.walk.borrow().as_ref().is_some_and(|w| w.key == key) {
+            return;
+        }
+        if self.walk.borrow().as_ref().is_some_and(|w| w.places != places) {
+            self.insides.borrow_mut().clear();
+        }
+        self.insides.borrow_mut().retain(|n, _| names.contains(n));
+        self.stop_walk();
+        let stop = Arc::new(AtomicBool::new(false));
+        let total = dirs.len();
+        self.walk.replace(Some(Walk { stop: stop.clone(), key, places, open: total, total }));
+        let (l, r) = (l.uri().to_string(), r.uri().to_string());
+        let (memory, stop2) = (self.content.clone(), stop.clone());
+        let (tx, rx) = async_channel::unbounded::<(OsString, Inside)>();
+        std::thread::spawn(move || {
+            let (l, r) = (gio::File::for_uri(&l), gio::File::for_uri(&r));
+            for name in dirs {
+                let found = inside(&l.child(&name), &r.child(&name), hidden, content.then_some(&*memory), &stop2);
+                let Some(found) = found else { return };
+                if tx.send_blocking((name, found)).is_err() {
+                    return;
+                }
+            }
+        });
+        let w = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            while let Ok((name, found)) = rx.recv().await {
+                let Some(s) = w.upgrade() else { return };
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                s.insides.borrow_mut().insert(name, found);
+                if let Some(w) = s.walk.borrow_mut().as_mut() {
+                    w.open -= 1;
+                }
+                s.schedule();
+            }
+        });
+    }
+
     fn update(self: &Rc<Self>) {
         let panes: Vec<Rc<Pane>> = self.panes.borrow().iter().filter_map(Weak::upgrade).collect();
         let [left, right] = panes.as_slice() else { return };
         let (le, re) = (left.compare_entries(), right.compare_entries());
+        let loading = left.is_loading() || right.is_loading();
         let mut progress = None;
+        // Eine Kopie behält Größe und Zeit: Was verschieden war, kann nach eigenen Dateioperationen gleich sein, ohne dass
+        // sich der Schlüssel ändert. Ebenso nach F5.
+        let touched = (left.touched(), right.touched());
+        if self.touched.replace(touched) != touched || loading {
+            self.stop_checking();
+            self.content.lock().unwrap().retain(|_, same| *same == Some(true));
+        }
         let known = if self.by_content.is_active() {
             let (known, todo, total, failed) = self.content_state(left, right, &le, &re);
             // Erst prüfen, wenn beide Ordner fertig geladen sind
-            if !left.is_loading() && !right.is_loading() {
+            if !loading {
                 let open = todo.len();
                 self.check(todo);
                 progress = Some((total - open - failed, total, failed));
@@ -279,16 +412,29 @@ impl Bar {
             self.stop_checking();
             HashMap::new()
         };
-        let Comparison { left: lm, right: rm, summary } = compare_with(&le, &re, &known);
-        let active_right = self.active_right.get();
-        let from = if active_right { &rm } else { &lm };
-        let mut names: Vec<_> =
-            from.iter().filter(|(_, m)| matches!(m, Mark::Only | Mark::Newer)).map(|(n, _)| n.clone()).collect();
-        names.sort();
-        self.pending.replace(names);
+        match (self.deep.is_active(), loading) {
+            (true, false) => self.walk(left, right, &le, &re),
+            // Nach dem Laden neu, so wirkt auch F5
+            (true, true) => self.stop_walk(),
+            (false, _) => {
+                self.stop_walk();
+                self.insides.borrow_mut().clear();
+            }
+        }
+        let mut c = compare_with(&le, &re, &known);
+        let mut found = differences(&le, &re, &c, std::path::Path::new(""));
+        for (name, i) in self.insides.borrow().iter() {
+            c.summary.add(&i.summary);
+            c.left.insert(name.clone(), folder_mark(i));
+            c.right.insert(name.clone(), folder_mark(i));
+            found.extend(i.found.iter().map(|f| Found { path: std::path::Path::new(name).join(&f.path), ..f.clone() }));
+        }
+        found.sort_by(|a, b| a.path.cmp(&b.path));
+        self.found.replace(found);
+        let Comparison { left: lm, right: rm, summary } = c;
         left.set_compare(Some(CompareMarks { marks: Rc::new(lm), right: false }));
         right.set_compare(Some(CompareMarks { marks: Rc::new(rm), right: true }));
-        self.show_summary(&summary, left.is_loading() || right.is_loading(), progress);
+        self.show_summary(&summary, loading, progress);
     }
 
     /// `content`: (geprüft, Kandidaten, nicht lesbar), wenn nach Inhalt verglichen wird.
@@ -296,14 +442,7 @@ impl Bar {
         while let Some(c) = self.pills.first_child() {
             self.pills.remove(&c);
         }
-        for (n, text, class) in [
-            (s.same, "gleich", "same"),
-            (s.only_left, "nur links", "only-l"),
-            (s.newer_left, "neuer links", "newer"),
-            (s.only_right, "nur rechts", "only-r"),
-            (s.newer_right, "neuer rechts", "newer"),
-            (s.differs, "anders", "differs"),
-        ] {
+        for (n, text, class) in kinds(s) {
             if n == 0 && class != "same" {
                 continue;
             }
@@ -312,32 +451,247 @@ impl Bar {
             pill.add_css_class(class);
             self.pills.append(&pill);
         }
-        // Fortschritt im Schalter selbst (spart Platz in der Leiste)
+        // Fortschritt im Schalter und am Knopf davor
         self.by_content.set_label(Some(&match content {
             Some((done, total, _)) if done < total => format!("Nach Inhalt · {done}/{total}"),
             Some((_, _, failed)) if failed > 0 => format!("Nach Inhalt · {failed} nicht lesbar"),
             _ => "Nach Inhalt".to_string(),
         }));
+        let (open, total) = self.walk.borrow().as_ref().map_or((0, 0), |w| (w.open, w.total));
+        let unreadable: usize = self.insides.borrow().values().map(|i| i.unreadable).sum();
+        self.deep.set_label(Some(&match (open, unreadable) {
+            (0, 0) => "Unterordner".to_string(),
+            (0, n) => format!("Unterordner · {n} nicht lesbar"),
+            _ => format!("Unterordner · {}/{total}", total - open),
+        }));
+        let checking = content.filter(|(done, total, _)| done < total).map(|(done, total, _)| format!("{done}/{total}"));
+        let walking = (open > 0).then(|| format!("{}/{total}", total - open));
+        let missing = unreadable + content.map_or(0, |(_, _, failed)| failed);
+        let state = walking.or(checking).or((missing > 0).then(|| format!("{missing} nicht lesbar")));
+        self.more.set_label(&state.map_or("Genauer".to_string(), |s| format!("Genauer · {s}")));
+        match self.deep.is_active() || self.by_content.is_active() {
+            true => self.more.add_css_class("dm-on"),
+            false => self.more.remove_css_class("dm-on"),
+        }
         if loading {
             let l = gtk::Label::new(Some("lädt …"));
             l.add_css_class("dim-label");
             self.pills.append(&l);
         }
-        let n = self.pending.borrow().len();
-        let side = if self.active_right.get() { "links" } else { "rechts" };
-        self.copy.set_label(&match n {
-            0 => format!("Nichts nach {side} zu kopieren"),
-            1 => format!("1 Unterschied nach {side} kopieren"),
-            n => format!("{n} Unterschiede nach {side} kopieren"),
+        let right = self.active_right.get();
+        let side = if right { "links" } else { "rechts" };
+        let (n, ask) = {
+            let found = self.found.borrow();
+            (found.iter().filter(|f| goes_over(f, right)).count(), found.iter().filter(|f| f.askable()).count())
+        };
+        self.copy.set_label(&match (n, ask) {
+            (0, 0) => format!("Nichts nach {side} zu kopieren"),
+            (0, 1) => "1 Datei klären …".to_string(),
+            (0, a) => format!("{a} Dateien klären …"),
+            (n, a) => {
+                let what = if n == 1 { "Unterschied" } else { "Unterschiede" };
+                format!("{n} {what} nach {side} kopieren{}", if a > 0 { " …" } else { "" })
+            }
         });
-        self.copy.set_sensitive(n > 0);
-        self.copy.set_tooltip_text(Some(&format!(
+        self.copy.set_sensitive(n + ask > 0 && open == 0 && !loading);
+        let mut tip = format!(
             "Was nur im aktiven Bereich liegt oder dort neuer ist, nach {side} kopieren; ältere Dateien drüben werden erst nach Rückfrage ersetzt"
-        )));
+        );
+        if ask > 0 {
+            tip.push_str(". Bei „anders“ wird vorher gefragt, welche Seite gilt");
+        }
+        self.copy.set_tooltip_text(Some(&tip));
     }
 
-    /// Namen (im aktiven Bereich), die „Unterschiede kopieren“ hinüberbringt.
-    pub fn pending(&self) -> Vec<std::ffi::OsString> {
-        self.pending.borrow().clone()
+    /// „Unterschiede kopieren“ vom aktiven Bereich `from` nach `to`; bei „anders“ erst fragen, welche Seite gilt.
+    pub fn copy(&self, ctx: &Ctx, from: &Rc<Pane>, to: &Rc<Pane>) {
+        if !self.copy.is_sensitive() {
+            return;
+        }
+        let right = self.active_right.get();
+        let found = self.found.borrow();
+        let item = |from: &gio::File, to: &gio::File, f: &Found, replace| {
+            let dest = f.path.parent().filter(|p| !p.as_os_str().is_empty()).map_or(to.clone(), |p| to.resolve_relative_path(p));
+            CopyItem { source: from.resolve_relative_path(&f.path).uri().into(), dest: dest.uri().into(), replace }
+        };
+        let (here, there) = (from.location(), to.location());
+        let items: Vec<CopyItem> = found.iter().filter(|f| goes_over(f, right)).map(|f| item(&here, &there, f, false)).collect();
+        let ask: Vec<Found> = found.iter().filter(|f| f.askable()).cloned().collect();
+        drop(found);
+        if ask.is_empty() {
+            return fileops::copy_each(ctx, from, to, items);
+        }
+        let (ctx2, from, to) = (ctx.clone(), from.clone(), to.clone());
+        decide(ctx, ask, items.len(), if right { "links" } else { "rechts" }, move |chosen| {
+            let mut items = items.clone();
+            for (f, choice) in chosen {
+                match (choice, right) {
+                    (Choice::Skip, _) => {}
+                    (Choice::Left, false) | (Choice::Right, true) => items.push(item(&here, &there, &f, true)),
+                    _ => items.push(item(&there, &here, &f, true)),
+                }
+            }
+            fileops::copy_each(&ctx2, &from, &to, items);
+        });
     }
+}
+
+/// Bringt der Knopf diesen Unterschied ohne Frage auf die andere Seite?
+fn goes_over(f: &Found, from_right: bool) -> bool {
+    match f.diff {
+        Diff::OnlyLeft | Diff::NewerLeft => !from_right,
+        Diff::OnlyRight | Diff::NewerRight => from_right,
+        Diff::Differs => false,
+    }
+}
+
+/// Zahl, Text und Farbe je Art
+fn kinds(s: &Summary) -> [(usize, &'static str, &'static str); 6] {
+    [
+        (s.same, "gleich", "same"),
+        (s.only_left, "nur links", "only-l"),
+        (s.newer_left, "neuer links", "newer"),
+        (s.only_right, "nur rechts", "only-r"),
+        (s.newer_right, "neuer rechts", "newer"),
+        (s.differs, "anders", "differs"),
+    ]
+}
+
+/// „2 nur links, 1 neuer rechts“
+pub fn counts(s: &Summary) -> String {
+    kinds(s).iter().skip(1).filter(|(n, ..)| *n > 0).map(|(n, text, _)| format!("{n} {text}")).collect::<Vec<_>>().join(", ")
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Choice {
+    Skip,
+    Left,
+    Right,
+}
+
+const CHOICES: [(Choice, &str); 3] = [(Choice::Skip, "Auslassen"), (Choice::Left, "Links gilt"), (Choice::Right, "Rechts gilt")];
+/// Mehr Dateien bekommen keine eigene Zeile, für sie gilt „Für alle“.
+const MAX_ROWS: usize = 200;
+
+/// Welche Seite gilt? `others` so viele Unterschiede gehen ohnehin nach `side`.
+fn decide(ctx: &Ctx, files: Vec<Found>, others: usize, side: &str, done: impl Fn(Vec<(Found, Choice)>) + 'static) {
+    let what = match files.len() {
+        1 => "Diese Datei trägt auf beiden Seiten dieselbe Zeit, ist aber verschieden.",
+        _ => "Diese Dateien tragen auf beiden Seiten dieselbe Zeit, sind aber verschieden.",
+    };
+    let mut body = format!("{what} Die Fassung der anderen Seite wird ersetzt und lässt sich nicht zurückholen.");
+    match others {
+        0 => {}
+        1 => body.push_str(&format!(" Dazu geht 1 Unterschied nach {side}.")),
+        n => body.push_str(&format!(" Dazu gehen {n} Unterschiede nach {side}.")),
+    }
+    let d = adw::AlertDialog::new(Some("Welche Seite gilt?"), Some(&body));
+    d.add_response("cancel", "Abbrechen");
+    d.add_response("copy", "Kopieren");
+    d.set_response_appearance("copy", adw::ResponseAppearance::Suggested);
+    d.set_default_response(Some("copy"));
+    d.set_close_response("cancel");
+
+    let labels = CHOICES.map(|(_, t)| t);
+    let pick = |row: &adw::ActionRow, name: &str| {
+        let p = gtk::DropDown::from_strings(&labels);
+        p.set_valign(gtk::Align::Center);
+        p.update_property(&[gtk::accessible::Property::Label(name)]);
+        row.add_suffix(&p);
+        p
+    };
+    let list = || {
+        let l = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
+        l.add_css_class("boxed-list");
+        l
+    };
+    let all_row = adw::ActionRow::builder().title("Für alle").build();
+    let all = pick(&all_row, "Für alle");
+    let rows = list();
+    // Platz für den Schatten, den der Rollbereich sonst abschneidet
+    rows.set_margin_bottom(3);
+    let picks: Vec<gtk::DropDown> = files
+        .iter()
+        .take(MAX_ROWS)
+        .map(|f| {
+            let path = f.path.to_string_lossy();
+            // Erst ohne Markup, dann der Name: er darf „&“ enthalten
+            let row = adw::ActionRow::builder().use_markup(false).title_lines(1).build();
+            row.set_title(&path);
+            row.set_subtitle(&sides(f));
+            row.set_tooltip_text(Some(&path));
+            let p = pick(&row, &path);
+            rows.append(&row);
+            p
+        })
+        .collect();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    content.set_size_request(520, -1);
+    if files.len() > 1 {
+        let l = list();
+        l.append(&all_row);
+        content.append(&l);
+    }
+    let scroll = gtk::ScrolledWindow::builder()
+        .child(&rows)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .max_content_height(320)
+        .build();
+    content.append(&scroll);
+    if files.len() > MAX_ROWS {
+        let more = gtk::Label::new(Some(&format!("… und {} weitere, dafür gilt „Für alle“", files.len() - MAX_ROWS)));
+        more.add_css_class("dim-label");
+        content.append(&more);
+    }
+    d.set_extra_child(Some(&content));
+
+    let state = Rc::new((files, picks, all));
+    let ready = {
+        let (d, state) = (d.downgrade(), Rc::downgrade(&state));
+        move || {
+            let (Some(d), Some(s)) = (d.upgrade(), state.upgrade()) else { return };
+            let chosen = s.1.iter().any(|p| p.selected() != 0) || s.0.len() > MAX_ROWS && s.2.selected() != 0;
+            d.set_response_enabled("copy", others > 0 || chosen);
+        }
+    };
+    let w = Rc::downgrade(&state);
+    let ready2 = ready.clone();
+    state.2.connect_selected_notify(move |all| {
+        let Some(s) = w.upgrade() else { return };
+        s.1.iter().for_each(|p| p.set_selected(all.selected()));
+        ready2();
+    });
+    for p in &state.1 {
+        let ready = ready.clone();
+        p.connect_selected_notify(move |_| ready());
+    }
+    ready();
+    // Prüfhilfe: DM_SEITE=links|rechts für alle
+    match test_env("DM_SEITE").as_deref() {
+        Some("links") => state.2.set_selected(1),
+        Some("rechts") => state.2.set_selected(2),
+        _ => {}
+    }
+    d.connect_response(None, move |_, response| {
+        if response != "copy" {
+            return;
+        }
+        let (files, picks, all) = &*state;
+        let choice = |i: usize| CHOICES[picks.get(i).unwrap_or(all).selected() as usize % CHOICES.len()].0;
+        done(files.iter().enumerate().map(|(i, f)| (f.clone(), choice(i))).collect());
+    });
+    d.present(Some(&ctx.window));
+    fileops::test_answer(&d);
+}
+
+/// „links 4,1 MB, rechts 4,0 MB · 14.09.2026 18:02“
+fn sides(f: &Found) -> String {
+    let (Some(l), Some(r)) = (f.left, f.right) else { return String::new() };
+    let size = |s: Side| glib::format_size(s.size);
+    let what = match l.size == r.size {
+        true => format!("beide {}, anderer Inhalt", size(l)),
+        false => format!("links {}, rechts {}", size(l), size(r)),
+    };
+    format!("{what} · {}", crate::format::modified(l.mtime))
 }

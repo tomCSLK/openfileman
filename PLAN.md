@@ -922,6 +922,26 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      **Alles bestanden (2026-12-13).** Neuere Ubuntu-Versionen und Debian bleiben ungeprüft; unter AppArmor 3 (Debian 12, nicht
      unterstützt) ließe sich das Profil nicht laden.
    - 7.4 **Ordnervergleich:** Unterordner mitvergleichen, bei „anders“ fragen, welche Seite gilt.
+     **Umgesetzt 2026-12-13, Test durch den Nutzer offen** (Kern `compare.rs` `inside`, Auftrag `Job::CopyEach` in `transfer.rs`,
+     Oberfläche `compare.rs`).
+     *Unterordner:* Schalter im neuen Menü „Genauer“ der Vergleichsleiste, anfangs aus. Ordner auf beiden Seiten werden im
+     Hintergrund durch alle Ebenen verglichen (Verknüpfungen auf Ordner nicht, sie könnten im Kreis führen) und bekommen ein
+     Abzeichen: „gleich“, „4 darin“ (Tooltip: wie viele wovon) oder „unklar“ (nicht alles lesbar). Die Zähler zählen mit; ein nur
+     einseitig vorhandener Ordner zählt als ein Unterschied. „N Unterschiede kopieren“ bringt genau diese Einträge an ihren Platz,
+     der Ordner wird nicht als Ganzes kopiert. Solange verglichen wird, ist der Knopf gesperrt. Neu verglichen wird nach eigenen
+     Dateioperationen und mit F5; Änderungen anderer Programme tief in einem Ordner merkt die Ansicht nicht von selbst.
+     *„anders“:* Gibt es Dateien mit gleicher Zeit, aber anderer Größe oder anderem Inhalt, fragt der Knopf („…“ bzw. „2 Dateien
+     klären …“) mit dem Dialog „Welche Seite gilt?“: je Datei und für alle „Auslassen“ (Vorgabe), „Links gilt“, „Rechts gilt“; das
+     geht in beide Richtungen zugleich. Datei gegen Ordner wird weiter nie angefasst. Ersetztes lässt sich nicht zurückholen,
+     das steht im Dialog.
+     *Behoben:* Mit „Nach Inhalt“ blieb eine Datei nach dem Kopieren „anders“, weil Kopien Größe und Zeit behalten und das alte
+     Ergebnis gemerkt war.
+     Geprüft: neue Tests im Kern (`unterordner`, `jeder_eintrag_mit_eigenem_ziel`), Abläufe in beide Richtungen mit künstlichen
+     Ordnern, hell und dunkel, alle drei Ansichten; 2000 Ordner mit 50 000 Dateien je Seite in 0,4 s, nach Inhalt 2,1 s.
+     Nicht geprüft: Netzlaufwerke, schmale Fenster mit allen Zählern.
+     **Nicht im Entwurf:** das Menü „Genauer“ (dort steckt jetzt auch „Nach Inhalt“, das bisher die Zähler verdrängte), die
+     Abzeichen „darin“ und „unklar“, der Dialog.
+     Prüfhilfen: `DM_UNTERORDNER=1` (`offen` klappt das Menü auf), `DM_SEITE=links|rechts`.
    - 7.5 **Bedienbarkeit:** Namen für Vorleseprogramme an allen Knöpfen ohne Text, hoher Kontrast, große Schrift,
      reduzierte Animationen. Dazu die Mindestbreite: Das Fenster lässt sich nicht schmaler als rund 1140 px ziehen (aufgefallen
      bei 7.2, schon vorher so), auf einem Bildschirm mit 1920 px passt es also nicht auf die halbe Breite.
@@ -936,9 +956,8 @@ Meldungen. Inhalt und Historie auf Zugangsdaten, Adressen und Namen durchsucht: 
 Dateien eines erfundenen Benutzers „alex“ und entstehen in einer Abriegelung, nie aus dem echten Persönlichen Ordner.
 Kein `cargo fmt` (der Code folgt nicht dem rustfmt-Standard).
 **Befunde der CI** (Ubuntu 24.04): Dort sperrt AppArmor ab Werk die Sandbox (`kernel.apparmor_restrict_unprivileged_userns=1`; Zorin
-schaltet das ab; Ubuntu selbst gibt „Dateien“ mit dem Profil `/etc/apparmor.d/nautilus` frei), also keine Vorschaubilder, PDF-Seiten, 7z/RAR; beim Entpacken erscheint dann fälschlich „Das Archiv ist
-leer“. Steht in der README, behoben ist es nicht (Vorschlag: gleiches Profil `/etc/apparmor.d/openfileman` im Paket und richtige Meldung; freigegeben, Schritt 7.3a).
-Ebenso offen: `pdftotext` der Inhaltssuche läuft ohne Sandbox.
+schaltet das ab; Ubuntu selbst gibt „Dateien“ mit dem Profil `/etc/apparmor.d/nautilus` frei). Seit 7.3a bringt das Paket ein eigenes Profil mit und meldet eine
+gesperrte Sandbox richtig; `pdftotext` der Inhaltssuche läuft seitdem ebenfalls in der Sandbox.
 **Offen, nur auf Ansage:** umschalten; direkt danach in GitHub „Private vulnerability reporting“ einschalten (`SECURITY.md`
 verweist darauf, geht erst bei öffentlichen Repos). Das macht der Nutzer später (2026-12-13).
 

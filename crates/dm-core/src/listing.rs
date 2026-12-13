@@ -57,6 +57,21 @@ pub fn spawn(source: Source, tx: async_channel::Sender<Event>, cancel: Cancel) {
     }
 }
 
+/// Einen Ordner ganz lesen und erst dann zurückkehren (nur in Hintergrund-Threads).
+pub fn read(source: Source, cancel: &Cancel) -> Result<Vec<Entry>, String> {
+    let (tx, rx) = async_channel::unbounded();
+    run(source, &tx, cancel);
+    let mut all = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        match event {
+            Event::Batch(b) => all.extend(b),
+            Event::Done { .. } => return Ok(all),
+            Event::Failed(e) => return Err(e),
+        }
+    }
+    Err("abgebrochen".into())
+}
+
 fn run(source: Source, tx: &async_channel::Sender<Event>, cancel: &Cancel) {
     let t0 = Instant::now();
     let mut batcher = Batcher::new(tx, cancel);

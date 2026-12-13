@@ -520,6 +520,7 @@ row.dm-prop > box.header > box.title > label.subtitle { font-size: 1em; opacity:
   border-bottom: 1px solid alpha(@accent_bg_color, 0.25);
 }
 .dm-compare-bar button { min-height: 28px; }
+.dm-compare-bar menubutton.dm-on > button { color: @accent_color; background-color: alpha(@accent_bg_color, 0.12); }
 .dm-cmp, .dm-cmp-pill {
   border-radius: 10px;
   font-weight: 600;

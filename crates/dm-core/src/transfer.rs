@@ -14,7 +14,7 @@ use gio::glib;
 use gio::prelude::*;
 
 use crate::ops::{
-    Conflict, ConflictAction, Control, JobId, Progress, Report, Resolution, Stat, Undo, Update, delete_tree, file,
+    Conflict, ConflictAction, Control, CopyItem, JobId, Progress, Report, Resolution, Stat, Undo, Update, delete_tree, file,
     label, unique_name,
 };
 
@@ -383,7 +383,7 @@ pub(crate) fn run(
     updates: &async_channel::Sender<Update>,
     r: &mut Report,
 ) {
-    work(id, moving, false, sources, dest, control, updates, r);
+    work(id, moving, false, items(sources, dest), control, updates, r);
 }
 
 /// Verschieben ohne Fortschrittsmeldungen, als letzter Teil eines anderen Auftrags (Entpacken).
@@ -395,21 +395,48 @@ pub(crate) fn move_quiet(
     updates: &async_channel::Sender<Update>,
     r: &mut Report,
 ) {
-    work(id, true, true, sources, dest, control, updates, r);
+    work(id, true, true, items(sources, dest), control, updates, r);
 }
 
-#[allow(clippy::too_many_arguments)]
-fn work(
+/// Kopieren mit eigenem Ziel je Eintrag.
+pub(crate) fn run_each(
     id: JobId,
-    moving: bool,
-    quiet: bool,
-    sources: &[String],
-    dest: &str,
+    list: &[CopyItem],
     control: &Control,
     updates: &async_channel::Sender<Update>,
     r: &mut Report,
 ) {
-    let dest_dir = file(dest);
+    let items = list.iter().map(|i| Item { src: file(&i.source), dir: file(&i.dest), replace: i.replace }).collect();
+    work(id, false, false, items, control, updates, r);
+}
+
+struct Item {
+    src: gio::File,
+    /// Ordner, in den er soll
+    dir: gio::File,
+    /// Vorhandene Datei ohne Frage ersetzen
+    replace: bool,
+}
+
+impl Item {
+    fn dst(&self) -> gio::File {
+        self.dir.child(self.src.basename().unwrap_or_default())
+    }
+}
+
+fn items(sources: &[String], dest: &str) -> Vec<Item> {
+    sources.iter().map(|u| Item { src: file(u), dir: file(dest), replace: false }).collect()
+}
+
+fn work(
+    id: JobId,
+    moving: bool,
+    quiet: bool,
+    items: Vec<Item>,
+    control: &Control,
+    updates: &async_channel::Sender<Update>,
+    r: &mut Report,
+) {
     let mut w = Work {
         id,
         control,
@@ -422,33 +449,33 @@ fn work(
         skipped: 0,
         quiet,
     };
-    let srcs: Vec<gio::File> = sources.iter().map(|u| file(u)).collect();
 
     // Unsinniges gleich abweisen: in sich selbst, oder Verschieben an denselben Ort
     let mut todo = Vec::new();
-    for src in &srcs {
-        if dest_dir.equal(src) || dest_dir.has_prefix(src) {
+    for item in items {
+        let (src, dir) = (&item.src, &item.dir);
+        if dir.equal(src) || dir.has_prefix(src) {
             let verb = if moving { "verschoben" } else { "kopiert" };
             w.errors.push(format!("„{}“ kann nicht in sich selbst {verb} werden.", label(src)));
-        } else if moving && src.parent().is_some_and(|p| p.equal(&dest_dir)) {
+        } else if moving && src.parent().is_some_and(|p| p.equal(dir)) {
             // liegt schon dort: nichts zu tun
         } else {
-            todo.push(src.clone());
+            todo.push(item);
         }
     }
 
     // Zählen. Verschieben auf demselben Laufwerk braucht keinen Rundgang (nur Umbenennen).
-    let deep = !moving || todo.first().is_some_and(|s| !same_filesystem(s, &dest_dir));
+    let deep = !moving || todo.first().is_some_and(|i| !same_filesystem(&i.src, &i.dir));
     let scanned = if deep {
-        todo.iter().try_for_each(|src| {
-            let dst = dest_dir.child(src.basename().unwrap_or_default());
-            w.scan(src, Some(&dst))
+        todo.iter().try_for_each(|i| {
+            let dst = i.dst();
+            w.scan(&i.src, (!i.replace).then_some(&dst))
         })
     } else {
         w.p.items_total = todo.len() as u64;
         w.conflicts = todo
             .iter()
-            .filter(|s| dest_dir.child(s.basename().unwrap_or_default()).query_exists(None::<&gio::Cancellable>))
+            .filter(|i| i.dst().query_exists(None::<&gio::Cancellable>))
             .count();
         Ok(())
     };
@@ -463,17 +490,21 @@ fn work(
 
     let mut created = Vec::new();
     let mut pairs = Vec::new();
-    for src in todo {
+    for item in todo {
+        let mut dst = item.dst();
+        let Item { src, dir, replace } = item;
         let Some(s) = stat(&src) else {
             w.errors.push(format!("{}: nicht mehr vorhanden", label(&src)));
             continue;
         };
         // Kopie in denselben Ordner: ohne Frage als „Name (2)“
-        let mut dst = dest_dir.child(src.basename().unwrap_or_default());
         if !moving && src.equal(&dst) {
-            dst = dest_dir.child(unique_name(&dest_dir, &label(&src)));
+            dst = dir.child(unique_name(&dir, &label(&src)));
         }
-        let outcome = w.target(s, dst).and_then(|t| match t {
+        // Nur Datei gegen Datei: ein Ordner, der inzwischen dort liegt, verschwindet nicht ohne Frage
+        let sure = replace && !s.dir && stat(&dst).is_some_and(|d| !d.dir);
+        let target = if sure { Ok(Some(Target { dst, overwrite: true, merge: false })) } else { w.target(s, dst) };
+        let outcome = target.and_then(|t| match t {
             None => Ok(None),
             Some(t) => {
                 let ok = if moving { w.move_tree(&src, s, &t)? } else { w.copy_tree(&src, s, &t)? };
@@ -697,6 +728,41 @@ mod tests {
         assert!(dst.path().join("ordner/unter/b.bin").exists());
         // Zusammengeführt: kein Rückgängig für den Ordner (es gab ihn schon)
         assert!(r.undo.is_none());
+    }
+
+    #[test]
+    fn jeder_eintrag_mit_eigenem_ziel() {
+        let dir = tempfile::tempdir().unwrap();
+        let (l, r) = (dir.path().join("l"), dir.path().join("r"));
+        for side in [&l, &r] {
+            std::fs::create_dir_all(side.join("tief/er")).unwrap();
+            std::fs::write(side.join("tief/er/geklaert.txt"), side.file_name().unwrap().as_encoded_bytes()).unwrap();
+            std::fs::write(side.join("tief/fragen.txt"), side.file_name().unwrap().as_encoded_bytes()).unwrap();
+        }
+        std::fs::write(l.join("neu.txt"), "neu").unwrap();
+        std::fs::write(l.join("art"), "Datei").unwrap();
+        std::fs::create_dir_all(r.join("art/inhalt")).unwrap();
+        let item = |from: &Path, to: &Path, at: &str, name: &str, replace| CopyItem {
+            source: uri(&from.join(at).join(name)),
+            dest: uri(&to.join(at)),
+            replace,
+        };
+        let job = Job::CopyEach(vec![
+            item(&l, &r, "", "neu.txt", false),
+            item(&r, &l, "tief/er", "geklaert.txt", true),
+            item(&l, &r, "tief", "fragen.txt", false),
+            // Im Ziel liegt ein Ordner: trotz `replace` nicht ohne Frage
+            item(&l, &r, "", "art", true),
+        ]);
+        let (rep, conflicts, _) = run_job(job, Some(Resolution { action: ConflictAction::Skip, all: false }));
+        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
+        assert_eq!(conflicts.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["fragen.txt", "art"]);
+        assert_eq!(std::fs::read_to_string(r.join("neu.txt")).unwrap(), "neu");
+        assert_eq!(std::fs::read_to_string(l.join("tief/er/geklaert.txt")).unwrap(), "r", "rechts gilt");
+        assert_eq!(std::fs::read_to_string(r.join("tief/fragen.txt")).unwrap(), "r");
+        assert!(r.join("art/inhalt").is_dir());
+        assert_eq!(rep.skipped, 2);
+        assert!(matches!(rep.undo, Some(Undo::Copy { ref uris }) if uris.len() == 1 && uris[0].ends_with("/neu.txt")));
     }
 
     #[test]

@@ -51,8 +51,16 @@ fn paint_badge(badge: &gtk::Label, cmp: Option<&CompareMarks>, name: &std::ffi::
         Some(Mark::Newer) => ("neuer", "newer"),
         Some(Mark::Older) => ("älter", "older"),
         Some(Mark::Differs) => ("anders", "differs"),
+        Some(Mark::Inside(s)) => (&*format!("{} darin", s.differences()), "newer"),
+        Some(Mark::Unclear) => ("unklar", "older"),
         _ => ("", ""),
     };
+    badge.set_tooltip_text(match mark {
+        Some(Mark::Inside(s)) => Some(format!("Unterschiede in diesem Ordner: {}", crate::compare::counts(&s))),
+        Some(Mark::Unclear) => Some("In diesem Ordner ließ sich nicht alles lesen, sonst ist er auf beiden Seiten gleich".into()),
+        _ => None,
+    }
+    .as_deref());
     for c in ["same", "only-r", "only-l", "newer", "older", "differs"] {
         badge.remove_css_class(c);
     }
@@ -170,6 +178,8 @@ pub struct Pane {
     compare: RefCell<Option<CompareMarks>>,
     compare_col: RefCell<Option<gtk::ColumnViewColumn>>,
     only_diff: Cell<bool>,
+    /// Zählt Dateioperationen, die hier oder in Unterordnern etwas geändert haben können
+    touched: Cell<u32>,
     /// Papierkorb (7.1): eigene Spalten und Sortierung. Nach Löschdatum sortiert stehen Ordner nicht vorn (`mixed`)
     trash_mode: Cell<bool>,
     mixed: Rc<Cell<bool>>,
@@ -373,6 +383,7 @@ impl Pane {
             compare: RefCell::new(None),
             compare_col: RefCell::new(None),
             only_diff: Cell::new(false),
+            touched: Cell::new(0),
             trash_mode: Cell::new(false),
             mixed,
             dirs_sorter,
@@ -647,7 +658,7 @@ impl Pane {
             if !pane.kind.get().matches(&e) {
                 return false;
             }
-            // Nur Unterschiede: „gleich“ und Ordner auf beiden Seiten weg
+            // Nur Unterschiede: „gleich“ weg, ebenso Ordner auf beiden Seiten ohne Zeichen (nicht hineinverglichen)
             if pane.only_diff.get()
                 && let Some(c) = pane.compare.borrow().as_ref()
                 && !matches!(c.marks.get(&e.name), Some(m) if *m != Mark::Same)
@@ -1637,6 +1648,10 @@ impl Pane {
 
     /// Nach einer Operation: Orte ohne Überwachung (Netz) neu laden, sonst kommt es über die Live-Aktualisierung.
     pub fn after_change(self: &Rc<Self>) {
+        self.touched.set(self.touched.get().wrapping_add(1));
+        if self.compare.borrow().is_some() {
+            self.emit_changed();
+        }
         let loc = self.location();
         let watched = ["file", "trash", "recent"].iter().any(|s| loc.has_uri_scheme(s));
         if !watched {
@@ -1849,6 +1864,14 @@ impl Pane {
             .map(|o| entry_of(&o).clone())
             .filter(|e| hidden || !e.hidden)
             .collect()
+    }
+
+    pub fn touched(&self) -> u32 {
+        self.touched.get()
+    }
+
+    pub fn shows_hidden(&self) -> bool {
+        self.show_hidden.get()
     }
 
     pub fn is_loading(&self) -> bool {

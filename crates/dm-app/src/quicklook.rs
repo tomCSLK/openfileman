@@ -67,6 +67,8 @@ pub struct QuickLook {
     pub root: gtk::Overlay,
     scrim: gtk::Box,
     card: gtk::Box,
+    /// Tastenhinweise im Fuß
+    hints: gtk::Box,
     head_icon: gtk::Image,
     title: gtk::Label,
     sub: gtk::Label,
@@ -361,6 +363,7 @@ impl QuickLook {
             root,
             scrim: scrim.clone(),
             card,
+            hints,
             head_icon,
             title,
             sub,
@@ -447,7 +450,7 @@ impl QuickLook {
             with(&w, |s| {
                 let target = s.current.borrow().clone().map(|(f, e)| (f, e.content_type));
                 let toasts = s.toasts.clone();
-                let notify: Rc<dyn Fn(&str)> = Rc::new(move |t: &str| toasts.add_toast(adw::Toast::new(t)));
+                let notify: Rc<dyn Fn(&str)> = Rc::new(move |t: &str| crate::access::toast(&toasts, adw::Toast::new(t)));
                 mb.set_popover(Some(&preview::apps_popover(target, &s.root, &notify)));
             });
         });
@@ -499,6 +502,7 @@ impl QuickLook {
             // In einem kleinen Fenster nicht auch noch 40 px Rand ringsum
             let small = self.root.root().is_some_and(|w| w.width() < 900 || w.height() < 620);
             set_class(&self.card, "tight", small);
+            self.hints.set_visible(!small);
             self.root.set_visible(true);
             self.root.grab_focus();
         }
@@ -643,7 +647,7 @@ impl QuickLook {
         // Typ steht schon unter dem Namen; „Erstellt“ zeigt der Entwurf hier nicht
         let rows = facts.rows().into_iter().filter(|(k, _)| !matches!(*k, "Typ" | "Erstellt"));
         for (i, (k, v)) in rows.enumerate() {
-            let key = gtk::Label::builder().label(k).xalign(0.0).yalign(0.0).width_request(110).build();
+            let key = gtk::Label::builder().label(k).xalign(0.0).yalign(0.0).width_request(crate::access::scaled(110)).build();
             key.add_css_class("dm-pv-dim");
             let value = gtk::Label::builder().label(v).xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).hexpand(true).build();
             self.grid.attach(&key, 0, i as i32, 1, 1);
@@ -881,7 +885,7 @@ impl QuickLook {
                         s.stop_media();
                         s.page("about", None);
                         s.play.set_visible(true);
-                        s.toasts.add_toast(adw::Toast::new("Lässt sich hier nicht abspielen, vielleicht mit „Öffnen“"));
+                        crate::access::toast(&s.toasts, adw::Toast::new("Lässt sich hier nicht abspielen, vielleicht mit „Öffnen“"));
                     }
                 });
             });
@@ -1131,7 +1135,7 @@ fn contents(c: preview::Children) -> String {
 
 fn tool(path: &str, size: i32, width: f32, tip: &str) -> gtk::Button {
     let b = gtk::Button::builder().child(&icons::widget(path, size, width)).tooltip_text(tip).focus_on_click(false).build();
-    b.update_property(&[gtk::accessible::Property::Label(tip)]);
+    crate::access::name(&b, tip);
     b
 }
 

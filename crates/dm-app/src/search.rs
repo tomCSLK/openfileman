@@ -833,6 +833,13 @@ pub struct SearchView {
     store: gio::ListStore,
     selection: gtk::SingleSelection,
     list: gtk::ColumnView,
+    header: gtk::Box,
+    mode_box: gtk::Box,
+    scope_box: gtk::Box,
+    scope_row: gtk::Box,
+    size_col: RefCell<Option<gtk::ColumnViewColumn>>,
+    /// Tastenhinweise in der Fußzeile
+    keys: gtk::Box,
     footer: gtk::Label,
     area: Cell<Area>,
     /// gewählter Ort aus der Spalte „Eingrenzen“ (Ordner und Anzeige)
@@ -944,7 +951,14 @@ impl SearchView {
         let chip_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         chip_row.add_css_class("dm-chiprow");
         let chips = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        chip_row.append(&chips);
+        // Viele Filter bei wenig Platz: lieber schieben als das Fenster verbreitern
+        let chips_clip = gtk::ScrolledWindow::builder()
+            .child(&chips)
+            .hscrollbar_policy(gtk::PolicyType::External)
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_width(true)
+            .build();
+        chip_row.append(&chips_clip);
         let add_label = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         add_label.append(&gtk::Image::from_icon_name("list-add-symbolic"));
         add_label.append(&gtk::Label::new(Some("Filter")));
@@ -975,6 +989,7 @@ impl SearchView {
         let selection = gtk::SingleSelection::builder().model(&store).autoselect(true).build();
         let list = gtk::ColumnView::new(Some(selection.clone()));
         list.add_css_class("dm-results");
+        crate::access::name_columns(&list, "Treffer");
         list.set_reorderable(false);
         let results_scroll = gtk::ScrolledWindow::builder().child(&list).hexpand(true).vexpand(true).build();
         let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -987,10 +1002,13 @@ impl SearchView {
         footer_box.add_css_class("dm-statusbar");
         let footer = gtk::Label::new(None);
         footer.add_css_class("dm-status-main");
+        footer.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         footer_box.append(&footer);
         let sp = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         sp.set_hexpand(true);
         footer_box.append(&sp);
+        let keys = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+        footer_box.append(&keys);
         for (key, t) in [("↑ ↓", "auswählen"), ("Strg+I", "Name/Inhalt"), ("Leertaste", "Schnellansicht"), ("Enter", "öffnen"), ("Strg+Enter", "Ordner öffnen"), ("Esc", "Suche schließen")] {
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 5);
             let k = gtk::Label::new(Some(key));
@@ -998,18 +1016,29 @@ impl SearchView {
             k.set_valign(gtk::Align::Center);
             b.append(&k);
             b.append(&gtk::Label::new(Some(t)));
-            footer_box.append(&b);
+            keys.append(&b);
         }
 
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
         root.add_css_class("dm-searchview");
         root.append(&header);
+        // Schmal: der Bereich in einer eigenen Zeile
+        let scope_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        scope_row.add_css_class("dm-chiprow");
+        scope_row.set_visible(false);
+        root.append(&scope_row);
         root.append(&chip_row);
         root.append(&body);
         root.append(&footer_box);
 
         let this = Rc::new(Self {
             root,
+            header,
+            mode_box,
+            scope_box,
+            scope_row,
+            size_col: RefCell::new(None),
+            keys,
             text,
             scopes,
             modes,
@@ -1111,6 +1140,25 @@ impl SearchView {
         subscribe(&listener);
         this._listener.replace(Some(listener));
         this
+    }
+
+    /// Schmales Fenster: ohne Tastenhinweise, der Suchbereich rutscht unter das Suchfeld; `small`: auch ohne „Größe“.
+    pub fn set_narrow(&self, half: bool, small: bool) {
+        self.keys.set_visible(!half);
+        if let Some(c) = self.size_col.borrow().as_ref() {
+            c.set_visible(!small);
+        }
+        if self.scope_row.is_visible() == half {
+            return;
+        }
+        self.scope_row.set_visible(half);
+        if half {
+            self.header.remove(&self.scope_box);
+            self.scope_row.append(&self.scope_box);
+        } else {
+            self.scope_row.remove(&self.scope_box);
+            self.header.insert_child_after(&self.scope_box, Some(&self.mode_box));
+        }
     }
 
     pub fn connect_close(&self, f: impl Fn() + 'static) {
@@ -1974,12 +2022,14 @@ impl SearchView {
                 l.set_text(&value(&row_of(&item)));
             });
             let c = gtk::ColumnViewColumn::new(Some(title), Some(f));
-            c.set_fixed_width(width);
+            crate::access::on_text_scale(&c, move |c| c.set_fixed_width(crate::access::scaled(width)));
             c
         };
-        self.list.append_column(&text_col("Größe", 96, true, |r| {
+        let size = text_col("Größe", 96, true, |r| {
             if r.is_dir { String::new() } else { glib::format_size(r.size).to_string() }
-        }));
+        });
+        self.list.append_column(&size);
+        self.size_col.replace(Some(size));
         self.list.append_column(&text_col("Geändert", 150, false, |r| crate::format::modified(r.mtime)));
     }
 

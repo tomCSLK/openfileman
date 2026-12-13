@@ -50,6 +50,11 @@ struct Win {
     preview: Rc<Preview>,
     /// Vorschau eingeschaltet (Alt+P); sichtbar nur, wenn der Tab nicht geteilt ist
     preview_on: Cell<bool>,
+    /// Fensterbreite, siehe [`Room`]
+    room: Cell<Room>,
+    keys_room: gtk::Box,
+    sort_label: gtk::Label,
+    texts: Vec<gtk::Label>,
     preview_toggle: gtk::ToggleButton,
     sidebar_toggle: gtk::ToggleButton,
     pathbar: Rc<PathBar>,
@@ -182,7 +187,7 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
     stack.set_hexpand(true);
     // Liste links, Vorschau rechts daneben (Entwurf: 300 px, unter der Befehlsleiste)
     let t = toasts.clone();
-    let preview = Preview::new(move |msg| t.add_toast(adw::Toast::new(msg)));
+    let preview = Preview::new(move |msg| crate::access::toast(&t, adw::Toast::new(msg)));
     let main = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     main.append(&stack);
     main.append(&preview.root);
@@ -246,7 +251,7 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
         inner.add_css_class("image-button");
     }
     menu_btn.update_property(&[gtk::accessible::Property::Label("Hauptmenü")]);
-    let search = gtk::SearchEntry::builder().width_chars(26).build();
+    let search = gtk::SearchEntry::builder().width_chars(12).max_width_chars(26).build();
     search.add_css_class("dm-search");
     search.set_valign(gtk::Align::Center);
     // Tippen in der Liste (gleich welcher Tab) landet im Suchfeld
@@ -257,7 +262,7 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
     let header = gtk::WindowHandle::builder().child(&bar).build();
 
     // ─── Befehlsleiste ───
-    let CommandBar { bar: cmdbar, filter_label, preview: preview_toggle, new_btn, extract, cmds, trash_cmds, sort_btn } = command_bar();
+    let CommandBar { bar: cmdbar, filter_label, preview: preview_toggle, new_btn, extract, cmds, trash_cmds, sort_btn, sort_label, texts } = command_bar();
 
     // ─── Statuszeile ───
     let status = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
@@ -291,7 +296,9 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
         b.append(&gtk::Label::new(Some(text)));
         keys.append(&b);
     }
-    statusbar.append(&keys);
+    let keys_room = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    keys_room.append(&keys);
+    statusbar.append(&keys_room);
 
     let tabbar = TabBar::new();
 
@@ -377,6 +384,10 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
         sidebar: sidebar.clone(),
         preview: preview.clone(),
         preview_on: Cell::new(crate::settings::get().preview),
+        room: Cell::new(Room::Wide),
+        keys_room,
+        sort_label,
+        texts,
         preview_toggle,
         sidebar_toggle: sidebar_toggle.clone(),
         pathbar: pathbar.clone(),
@@ -645,6 +656,7 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
 
     add_actions(&win);
     win.refresh();
+    watch_width(&win);
     WINDOWS.with(|w| w.borrow_mut().push(win.clone()));
     if !id.is_empty() {
         window.set_startup_id(id);
@@ -689,7 +701,72 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
     win
 }
 
+/// Platz im Fenster. Die Schwellen gelten für die übliche Schrift und wachsen mit ihr (Einheit „sp“).
+#[derive(Clone, Copy, PartialEq)]
+enum Room {
+    Wide,
+    /// Ohne Vorschau und Tastenhinweise, z. B. halber Bildschirm
+    Half,
+    /// Dazu Befehle nur als Symbole
+    Small,
+}
+
+const HALF: u32 = 1040;
+const SMALL: u32 = 920;
+/// Schmaler geht das Fenster nicht.
+const MIN_WIDTH: i32 = 680;
+const MIN_HEIGHT: i32 = 420;
+
+/// Fensterbreite beobachten und die Leisten anpassen. Mit den Haltepunkten gilt die feste Mindestgröße, nicht mehr die Summe
+/// aller Teile: was hier nicht schrumpfen kann, würde abgeschnitten (Prüfhilfe `DM_MASSE`).
+fn watch_width(win: &Rc<Win>) {
+    crate::access::on_text_scale(&win.window, |w| w.set_size_request(crate::access::scaled(MIN_WIDTH), MIN_HEIGHT));
+    // Es gilt immer nur einer, der zuletzt angefügte passende
+    for (width, room) in [(HALF, Room::Half), (SMALL, Room::Small)] {
+        let condition = adw::BreakpointCondition::new_length(adw::BreakpointConditionLengthType::MaxWidth, f64::from(width), adw::LengthUnit::Sp);
+        let point = adw::Breakpoint::new(condition);
+        let w = Rc::downgrade(win);
+        point.connect_apply(move |_| {
+            if let Some(w) = w.upgrade() {
+                w.set_room(room);
+            }
+        });
+        let w = Rc::downgrade(win);
+        point.connect_unapply(move |_| {
+            if let Some(w) = w.upgrade() {
+                w.set_room(Room::Wide);
+            }
+        });
+        win.window.add_breakpoint(point);
+    }
+}
+
 impl Win {
+    fn set_room(&self, room: Room) {
+        if self.room.replace(room) == room {
+            return;
+        }
+        self.keys_room.set_visible(room == Room::Wide);
+        for t in &self.texts {
+            t.set_visible(room != Room::Small);
+        }
+        self.show_sort_texts();
+        self.pathbar.set_narrow(room != Room::Wide);
+        self.search_view.set_narrow(room != Room::Wide, room == Room::Small);
+        self.refresh();
+    }
+
+    /// „Sortieren“ und „Filter“ ausgeschrieben? Die Befehle im Papierkorb sind länger, dort weichen sie früher.
+    fn show_sort_texts(&self) {
+        let on = match self.room.get() {
+            Room::Wide => true,
+            Room::Half => !self.pane().is_trash(),
+            Room::Small => false,
+        };
+        self.sort_label.set_visible(on);
+        self.filter_label.set_visible(on);
+    }
+
     fn tab(&self) -> Rc<Tab> {
         self.tabs.borrow()[self.active.get()].clone()
     }
@@ -908,7 +985,7 @@ impl Win {
     /// Neuer Bereich mit allen Verbindungen zum Fenster.
     fn new_panel(self: &Rc<Self>, location: gio::File) -> Rc<Panel> {
         let t = self.toasts.clone();
-        let pane = Pane::new(location, move |msg| t.add_toast(adw::Toast::new(msg)));
+        let pane = Pane::new(location, move |msg| crate::access::toast(&t, adw::Toast::new(msg)));
         let w = Rc::downgrade(self);
         let p = Rc::downgrade(&pane);
         pane.connect_changed(move || {
@@ -935,7 +1012,7 @@ impl Win {
                     p.reload();
                 }
             });
-            t.add_toast(toast);
+            crate::access::toast(&t, toast);
         });
         let w = Rc::downgrade(self);
         pane.connect_open_tab(move |f| {
@@ -1223,11 +1300,15 @@ impl Win {
             let hint = if pane.is_trash_root() { "Im Papierkorb suchen (Strg+F)".into() } else { format!("In „{name}“ suchen (Strg+F)") };
             self.search.set_placeholder_text(Some(&hint));
         }
+        if let Some(t) = self.search.placeholder_text() {
+            crate::access::name(&self.search, &t);
+        }
         // Befehlsleiste: im Papierkorb nur, was dort geht
         let trash = pane.is_trash();
         if self.trash_cmds.is_visible() != trash {
             self.cmds.set_visible(!trash);
             self.trash_cmds.set_visible(trash);
+            self.show_sort_texts();
         }
         let columns = if pane.is_trash_root() { "trash" } else { "" };
         if self.sort_btn.widget_name() != columns {
@@ -1273,13 +1354,16 @@ impl Win {
         self.filter_label.set_text(if kind == KindFilter::All { "Filter" } else { kind.label() });
 
         // Vorschau: geteilt nicht (der Entwurf zeigt dort keine; die Bereiche brauchen die Breite)
-        let want = self.preview_on.get() && !split;
+        let room = self.room.get() == Room::Wide;
+        let want = self.preview_on.get() && !split && room;
         if self.preview.is_active() != want {
             self.preview.set_active(want);
         }
-        self.preview_toggle.set_sensitive(!split);
+        self.preview_toggle.set_sensitive(!split && room);
         self.preview_toggle.set_tooltip_text(Some(if split {
             "Vorschau (Alt+P) – in der geteilten Ansicht aus"
+        } else if !room {
+            "Vorschau (Alt+P) – braucht ein breiteres Fenster; Leertaste zeigt die Schnellansicht"
         } else {
             "Vorschau (Alt+P)"
         }));
@@ -1451,7 +1535,7 @@ fn line_button(b: &impl IsA<gtk::Button>, path: &str, size: i32, width: f32, nam
     // Abstände wie bei Knöpfen mit Systemsymbol
     b.add_css_class("image-button");
     b.set_tooltip_text(Some(name));
-    b.update_property(&[gtk::accessible::Property::Label(name)]);
+    crate::access::name(b, name);
 }
 
 /// Befehlsleiste wie im Entwurf, mit dessen Strichsymbolen.
@@ -1464,6 +1548,9 @@ struct CommandBar {
     cmds: gtk::Box,
     trash_cmds: gtk::Box,
     sort_btn: gtk::MenuButton,
+    sort_label: gtk::Label,
+    /// Beschriftungen, die im schmalen Fenster entfallen
+    texts: Vec<gtk::Label>,
 }
 
 /// Menü „Sortieren“; im Papierkorb mit dessen Spalten.
@@ -1488,13 +1575,16 @@ fn sort_menu(trash: bool) -> gio::Menu {
 }
 
 /// Befehle im Papierkorb (7.1): statt „Neu“, Ausschneiden usw., die dort nicht gehen.
-fn trash_commands() -> gtk::Box {
+fn trash_commands(texts: &mut Vec<gtk::Label>) -> gtk::Box {
     let group = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    let button = |icon: &str, text: &str, action: &str, tip: &str, class: Option<&str>| {
+    let mut button = |icon: &str, text: &str, action: &str, tip: &str, class: Option<&str>| {
         let child = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         child.append(&icons::widget(icon, 16, 1.8));
-        child.append(&gtk::Label::new(Some(text)));
+        let label = gtk::Label::new(Some(text));
+        child.append(&label);
+        texts.push(label);
         let b = gtk::Button::builder().child(&child).action_name(action).tooltip_text(tip).focus_on_click(false).build();
+        crate::access::name(&b, text);
         b.add_css_class("dm-trashcmd");
         if let Some(c) = class {
             b.add_css_class(c);
@@ -1550,7 +1640,9 @@ fn command_bar() -> CommandBar {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     bar.add_css_class("dm-commandbar");
 
-    let (child, _) = labeled(icons::widget(draw::PLUS, 15, 2.0), "Neu");
+    let mut texts = Vec::new();
+    let (child, text) = labeled(icons::widget(draw::PLUS, 15, 2.0), "Neu");
+    texts.push(text);
     let new_menu = gio::Menu::new();
     fill_new_menu(&new_menu, &crate::fileops::templates());
     let new_btn = gtk::MenuButton::builder()
@@ -1559,6 +1651,7 @@ fn command_bar() -> CommandBar {
         .tooltip_text("Neu (Ordner: Strg+Umschalt+N)")
         .build();
     new_btn.add_css_class("dm-new");
+    crate::access::name(&new_btn, "Neu");
     // Vorlagen: einmal gleich, dann bei jedem Öffnen neu lesen (das Menü zieht nach, falls sich etwas geändert hat)
     let reload = move || {
         let menu = new_menu.clone();
@@ -1600,11 +1693,13 @@ fn command_bar() -> CommandBar {
     }
     cmds.append(&separator());
     bar.append(&cmds);
-    let trash_cmds = trash_commands();
+    let trash_cmds = trash_commands(&mut texts);
     bar.append(&trash_cmds);
 
-    let (child, _) = labeled(icons::widget(draw::SORT, 16, 1.8), "Sortieren");
-    let sort_btn = gtk::MenuButton::builder().child(&child).menu_model(&sort_menu(false)).build();
+    let (child, text) = labeled(icons::widget(draw::SORT, 16, 1.8), "Sortieren");
+    let sort_label = text;
+    let sort_btn = gtk::MenuButton::builder().child(&child).menu_model(&sort_menu(false)).tooltip_text("Sortieren").build();
+    crate::access::name(&sort_btn, "Sortieren");
     sort_btn.add_css_class("flat");
     bar.append(&sort_btn);
 
@@ -1631,13 +1726,16 @@ fn command_bar() -> CommandBar {
     extract.append(&separator());
     let child = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     child.append(&icons::widget(draw::EXTRACT, 16, 1.8));
-    child.append(&gtk::Label::new(Some("Entpacken")));
+    let text = gtk::Label::new(Some("Entpacken"));
+    child.append(&text);
+    texts.push(text);
     let b = gtk::Button::builder()
         .child(&child)
         .action_name("win.extract")
         .tooltip_text("Hier entpacken (anderer Ordner: Rechtsklick, „Entpacken nach …“)")
         .focus_on_click(false)
         .build();
+    crate::access::name(&b, "Entpacken");
     b.add_css_class("flat");
     extract.append(&b);
     extract.set_visible(false);
@@ -1672,7 +1770,7 @@ fn command_bar() -> CommandBar {
     split.add_css_class("flat");
     split.add_css_class("dm-toggle");
     bar.append(&split);
-    CommandBar { bar, filter_label, preview, new_btn, extract, cmds, trash_cmds, sort_btn }
+    CommandBar { bar, filter_label, preview, new_btn, extract, cmds, trash_cmds, sort_btn, sort_label, texts }
 }
 
 fn separator() -> gtk::Separator {
@@ -1737,7 +1835,7 @@ fn add_actions(win: &Rc<Win>) {
     add("sidebar", |w| w.sidebar_toggle.set_active(!w.sidebar_toggle.is_active()));
     add("settings", |w| {
         let toasts = w.toasts.clone();
-        crate::prefs::show(&w.window, Rc::new(move |t| toasts.add_toast(adw::Toast::new(t))));
+        crate::prefs::show(&w.window, Rc::new(move |t| crate::access::toast(&toasts, adw::Toast::new(t))));
     });
     add("shortcuts", |w| crate::shortcuts::show(&w.window));
     add("about", |w| {
@@ -1835,6 +1933,27 @@ fn add_actions(win: &Rc<Win>) {
         let Some(other) = w.other_pane() else { return };
         tab.compare.copy(&w.ops, &w.pane(), &other);
     });
+    // F3 und Strg+F3 selbst unterscheiden: unter Wayland gilt Strg bei den F-Tasten als verbraucht, für GTK
+    // passen dann beide Kürzel, und Strg+F3 würde nur teilen. Die Kürzel in main.rs bleiben für die Menüs.
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let weak = window.downgrade();
+    keys.connect_key_pressed(move |_, key, _, mods| {
+        use gtk::gdk::{Key, ModifierType as M};
+        if key != Key::F3 {
+            return glib::Propagation::Proceed;
+        }
+        let name = match mods & (M::SHIFT_MASK | M::CONTROL_MASK | M::ALT_MASK | M::SUPER_MASK) {
+            M::CONTROL_MASK => "compare",
+            m if m.is_empty() => "split",
+            _ => return glib::Propagation::Proceed,
+        };
+        if let Some(w) = weak.upgrade() {
+            gio::prelude::ActionGroupExt::activate_action(&w, name, None);
+        }
+        glib::Propagation::Stop
+    });
+    window.add_controller(keys);
     // F3: geteilte Ansicht im aktiven Tab
     let action = gio::SimpleAction::new_stateful("split", None, &false.to_variant());
     let weak = Rc::downgrade(win);
@@ -2014,6 +2133,20 @@ fn find_popover(w: &gtk::Widget) -> Option<gtk::Popover> {
     None
 }
 
+/// Prüfhilfe `DM_MASSE`: sichtbare Teile ab 200 px Mindestbreite.
+fn print_min_widths(w: &gtk::Widget, depth: usize) {
+    let (min, ..) = w.measure(gtk::Orientation::Horizontal, -1);
+    if !w.is_visible() || min < 200 {
+        return;
+    }
+    println!("{}{} {:?} min {min}, ist {}", "  ".repeat(depth), w.type_(), w.css_classes().join("."), w.width());
+    let mut c = w.first_child();
+    while let Some(w) = c {
+        print_min_widths(&w, depth + 1);
+        c = w.next_sibling();
+    }
+}
+
 /// Nur zum Prüfen gegen den Entwurf: Fenster als PNG speichern und beenden (`DM_SCHNAPPSCHUSS=datei.png`).
 fn snapshot_and_quit(window: &adw::ApplicationWindow, path: std::path::PathBuf) {
     let w = window.clone();
@@ -2030,6 +2163,17 @@ fn snapshot_and_quit(window: &adw::ApplicationWindow, path: std::path::PathBuf) 
         } else {
             w.clone().upcast()
         };
+        // DM_MASSE=1: Fenstergröße und was die Mindestbreite bestimmt
+        if std::env::var_os("DM_MASSE").is_some() {
+            println!("Fenster {}×{}", target.width(), target.height());
+            if let Some(c) = w.content() {
+                let (min, ..) = c.measure(gtk::Orientation::Horizontal, -1);
+                if min > target.width() {
+                    println!("ZU BREIT: braucht {min}");
+                }
+                print_min_widths(&c, 0);
+            }
+        }
         // Zeichnet das Fenster gerade neu, kommt nichts zurück: kurz warten und wiederholen
         let main = glib::MainContext::default();
         let node = (0..40).find_map(|_| {

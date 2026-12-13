@@ -379,9 +379,9 @@ impl TextPage {
         self.clamp.set_maximum_size((COLUMN * z) as i32 + 2 * MARGIN);
         self.clamp.set_tightening_threshold((COLUMN * z) as i32 + 2 * MARGIN);
         self.css.load_from_string(&format!(
-            ".dm-text-sheet textview {{ font-size: {:.1}px; }} .dm-text-sheet textview.dm-md, .dm-text-sheet .dm-md-table label {{ font-size: {:.1}px; }}",
-            CODE_PX * z,
-            TEXT_PX * z
+            ".dm-text-sheet textview {{ font-size: {:.2}pt; }} .dm-text-sheet textview.dm-md, .dm-text-sheet .dm-md-table label {{ font-size: {:.2}pt; }}",
+            CODE_PX * z * 0.75,
+            TEXT_PX * z * 0.75
         ));
         self.fit_tables();
     }

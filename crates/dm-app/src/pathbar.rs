@@ -61,7 +61,7 @@ impl PathBar {
         let root = gtk::Stack::new();
         root.set_hexpand(true);
         root.set_valign(gtk::Align::Center);
-        root.set_width_request(320);
+        root.set_width_request(180);
         root.set_hhomogeneous(true);
         root.set_vhomogeneous(true);
         root.add_named(&bar, Some("krumen"));
@@ -153,6 +153,11 @@ impl PathBar {
         self.hint.set_visible(false);
         self.root.set_width_request(120);
         self.root.add_css_class("dm-compact");
+    }
+
+    /// Schmales Fenster: ohne Hinweistext.
+    pub fn set_narrow(&self, on: bool) {
+        self.hint.set_visible(!on && !self.root.has_css_class("dm-compact"));
     }
 
     /// Textmodus (Strg+L): ganzer Pfad markiert.

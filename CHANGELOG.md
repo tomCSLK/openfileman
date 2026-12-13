@@ -7,6 +7,23 @@ test packages.
 
 ## [Unreleased]
 
+## 0.3.3 - 2026-12-13
+
+### Added
+
+- Screen readers: names for the rows of the sidebar, the file list and the search field, and notices are announced.
+- High contrast: full text color, clear lines and selections when the system asks for it.
+
+### Changed
+
+- The window can be made as narrow as 680 px, so it fits on half a screen. Preview, key hints and some columns give way, the
+  commands become icons, and the compare bar uses two rows.
+- All text follows the text size of the system, and columns grow with it.
+
+### Fixed
+
+- Ctrl+F3 only split the window under Wayland instead of comparing the folders.
+
 ## 0.3.2 - 2026-12-13
 
 ### Added

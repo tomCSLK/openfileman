@@ -1,4 +1,5 @@
-/* Aussehen nach dem Entwurf (PLAN.md Abschnitt 5). Farben aus libadwaita, damit hell/dunkel stimmt. */
+/* Aussehen nach dem Entwurf (PLAN.md Abschnitt 5). Farben aus libadwaita, damit hell/dunkel stimmt.
+   Schriftgrößen in pt (11 px im Entwurf = 8.25pt): nur so wachsen sie mit der eingestellten Textgröße mit. */
 
 /* Pfadleiste: Brotkrumen in einem abgerundeten Feld */
 .dm-pathbar {
@@ -18,7 +19,7 @@
   color: @window_fg_color;
 }
 .dm-pathbar .dm-hint {
-  font-size: 11px;
+  font-size: 8.25pt;
 }
 entry.dm-pathentry {
   min-height: 34px;
@@ -73,7 +74,7 @@ columnview.dm-list > header > button:active {
 }
 columnview.dm-list > header > button {
   padding: 7px 8px;
-  font-size: 12px;
+  font-size: 9pt;
   font-weight: 600;
   color: alpha(currentColor, 0.7);
 }
@@ -104,7 +105,7 @@ columnview.dm-list > listview > row:selected .dm-dim {
 .dm-statusbar {
   min-height: 30px;
   padding: 0 14px;
-  font-size: 12px;
+  font-size: 9pt;
   color: alpha(@window_fg_color, 0.68);
   background-color: @headerbar_bg_color;
   border-top: 1px solid alpha(currentColor, 0.12);
@@ -189,7 +190,7 @@ listview.dm-tree treeexpander expander {
   margin-bottom: 10px;
 }
 .dm-caption {
-  font-size: 11px;
+  font-size: 8.25pt;
   font-weight: 600;
   color: alpha(currentColor, 0.6);
   padding: 0 6px;
@@ -201,7 +202,7 @@ listview.dm-tree treeexpander expander {
 .dm-sidebar button.dm-tile {
   padding: 8px 2px;
   border-radius: 8px;
-  font-size: 11px;
+  font-size: 8.25pt;
   font-weight: normal;
 }
 .dm-sidebar button.dm-row {
@@ -221,7 +222,7 @@ listview.dm-tree treeexpander expander {
   color: @accent_color;
 }
 .dm-count, .dm-empty {
-  font-size: 11px;
+  font-size: 8.25pt;
   color: alpha(currentColor, 0.6);
 }
 .dm-empty {
@@ -269,7 +270,7 @@ progressbar.dm-usage.voll > trough > progress {
   color: @accent_color;
 }
 .dm-login-name {
-  font-size: 15px;
+  font-size: 11.25pt;
   font-weight: 600;
 }
 .dm-login-error {
@@ -346,14 +347,14 @@ image.dm-chev.open {
   background-color: alpha(currentColor, 0.05);
 }
 .dm-pv-name {
-  font-size: 15px;
+  font-size: 11.25pt;
   font-weight: 600;
 }
 .dm-pv-dim {
   color: alpha(currentColor, 0.7);
 }
 .dm-pv-caption {
-  font-size: 11px;
+  font-size: 8.25pt;
   font-weight: 600;
   color: alpha(currentColor, 0.7);
   margin-top: 4px;
@@ -401,7 +402,7 @@ button.dm-pv-btn,
   padding: 0;
 }
 .dm-active-badge {
-  font-size: 11px;
+  font-size: 8.25pt;
   font-weight: 700;
   color: @accent_color;
   padding: 0 6px;
@@ -410,7 +411,7 @@ button.dm-pv-btn,
   font-weight: 700;
 }
 .dm-kbd {
-  font-size: 11px;
+  font-size: 8.25pt;
   padding: 0 6px;
   min-height: 18px;
   border-radius: 4px;
@@ -440,7 +441,7 @@ gridview.dm-icons > child {
   padding: 8px 6px;
 }
 gridview.dm-icons .dm-icon-name {
-  font-size: 12px;
+  font-size: 9pt;
 }
 gridview.dm-grid > child:selected {
   background-color: alpha(@accent_bg_color, 0.16);
@@ -493,19 +494,19 @@ columnview.dm-list > listview > row.dm-drop, gridview.dm-grid > child.dm-drop {
 picture.dm-tab-ghost { opacity: 0.9; }
 .dm-drag-count {
   min-width: 20px; min-height: 20px; padding: 0 5px; border-radius: 10px;
-  background-color: @accent_bg_color; color: @accent_fg_color; font-weight: 700; font-size: 11px;
+  background-color: @accent_bg_color; color: @accent_fg_color; font-weight: 700; font-size: 8.25pt;
 }
 
 /* Kontextmenü (2.4), Entwurf „Kontextmenü“: 310 px, Schnellleiste, Zeilen 34 px */
 popover.dm-context > contents { padding: 6px; border-radius: 12px; }
 .dm-quickbar { padding-bottom: 6px; border-bottom: 1px solid alpha(currentColor, 0.12); }
 button.dm-quick { padding: 8px 2px; border-radius: 8px; min-height: 0; }
-.dm-quick-label { font-size: 11px; font-weight: normal; }
+.dm-quick-label { font-size: 8.25pt; font-weight: normal; }
 button.dm-menu-item { min-height: 34px; padding: 0 10px; border-radius: 6px; font-weight: normal; }
 /* Ein Eintrag ist hervorgehoben, der mit dem Fokus (anfangs der erste, dann folgt er Maus und Pfeiltasten) */
 button.dm-menu-item, button.dm-quick { margin: 0; outline: none; box-shadow: none; background: none; }
 button.dm-menu-item:focus, button.dm-quick:focus { background-color: alpha(currentColor, 0.08); }
-.dm-menu-key { font-size: 11px; color: alpha(currentColor, 0.62); }
+.dm-menu-key { font-size: 8.25pt; color: alpha(currentColor, 0.62); }
 .dm-menu-sep { margin: 4px 0; }
 checkbutton.dm-menu-check { min-height: 34px; padding: 0 6px; }
 
@@ -568,10 +569,10 @@ button.dm-eject:hover { opacity: 1; }
   box-shadow: 0 0 0 2px @accent_bg_color;
 }
 .dm-bigsearch text {
-  font-size: 14px;
+  font-size: 10.5pt;
 }
 .dm-bigsearch-hint {
-  font-size: 11px;
+  font-size: 8.25pt;
   color: alpha(@view_fg_color, 0.62);
 }
 .dm-scopes {
@@ -604,7 +605,7 @@ button.dm-eject:hover { opacity: 1; }
   background-color: alpha(@accent_bg_color, 0.16);
   color: @accent_color;
   font-weight: 600;
-  font-size: 12px;
+  font-size: 9pt;
 }
 .dm-chip button {
   min-width: 22px;
@@ -621,11 +622,11 @@ button.dm-chip-add {
   border: 1px dashed alpha(@window_fg_color, 0.32);
   border-radius: 14px;
   background: none;
-  font-size: 12px;
+  font-size: 9pt;
   font-weight: normal;
 }
 .dm-search-status {
-  font-size: 12px;
+  font-size: 9pt;
   color: alpha(@window_fg_color, 0.68);
 }
 .dm-search-status b {
@@ -639,7 +640,7 @@ button.dm-chip-add {
   padding: 14px 10px;
 }
 .dm-facet-title {
-  font-size: 11px;
+  font-size: 8.25pt;
   font-weight: 600;
   color: alpha(@window_fg_color, 0.68);
   padding: 0 8px 4px;
@@ -656,7 +657,7 @@ button.dm-facet.on {
   font-weight: 600;
 }
 .dm-facet-count {
-  font-size: 11px;
+  font-size: 8.25pt;
   font-feature-settings: "tnum";
   color: alpha(@window_fg_color, 0.62);
 }
@@ -669,18 +670,18 @@ columnview.dm-results > listview > row {
   padding: 0 10px;
 }
 .dm-app-section {
-  font-size: 11px;
+  font-size: 8.25pt;
   font-weight: 600;
   color: alpha(@window_fg_color, 0.68);
   padding: 12px 12px 4px;
 }
 /* Inhaltssuche (4b.4): zweite Zeile mit der Fundstelle */
 .dm-snippet {
-  font-size: 12px;
+  font-size: 9pt;
   color: alpha(@view_fg_color, 0.68);
 }
 .dm-tag {
-  font-size: 10px;
+  font-size: 7.5pt;
   font-weight: 700;
   color: #8a4300;
 }
@@ -706,8 +707,8 @@ columnview.dm-results > listview > row {
   background-color: @window_bg_color;
   border-bottom: 1px solid alpha(currentColor, 0.14);
 }
-.dm-quick-title { font-size: 15px; font-weight: 600; }
-.dm-quick-sub { font-size: 12px; }
+.dm-quick-title { font-size: 11.25pt; font-weight: 600; }
+.dm-quick-sub { font-size: 9pt; }
 .dm-quick-head button.dm-quick-btn, .dm-quick-btn > button { min-height: 34px; padding: 0 14px; border-radius: 6px; }
 .dm-quick-head button.dm-quick-tool { min-width: 34px; min-height: 34px; padding: 0; border-radius: 6px; }
 .dm-quick-head button.dm-quick-close { min-width: 28px; min-height: 28px; padding: 0; border-radius: 14px; }
@@ -720,26 +721,26 @@ button.dm-quick-nav, button.dm-quick-nav:hover {
 }
 button.dm-quick-nav:hover { background-image: image(alpha(currentColor, 0.2)); }
 button.dm-quick-nav { min-width: 44px; min-height: 44px; padding: 0; margin: 0 18px; border-radius: 22px; }
-.dm-quick-big { font-size: 24px; font-weight: 600; }
-.dm-quick-facts { font-size: 14px; }
+.dm-quick-big { font-size: 18pt; font-weight: 600; }
+.dm-quick-facts { font-size: 10.5pt; }
 .dm-quick-foot {
   min-height: 49px;
   padding: 0 18px;
-  font-size: 12px;
+  font-size: 9pt;
   background-color: @window_bg_color;
   border-top: 1px solid alpha(currentColor, 0.14);
 }
 .dm-quick-pos { font-weight: 700; }
-.dm-quick-foot button { min-height: 30px; min-width: 34px; padding: 0; border-radius: 6px; font-size: 13px; font-weight: normal; }
+.dm-quick-foot button { min-height: 30px; min-width: 34px; padding: 0; border-radius: 6px; font-size: 9.75pt; font-weight: normal; }
 .dm-quick-foot button.dm-quick-text { padding: 0 12px; }
 .dm-quick-foot button.on { background-color: alpha(@accent_bg_color, 0.16); color: @accent_color; font-weight: 600; }
-.dm-quick-percent { font-size: 13px; }
+.dm-quick-percent { font-size: 9.75pt; }
 .dm-quick-foot separator { margin: 6px; }
 /* Text, Code und Markdown (5.3): ein Blatt, wo sonst das Bild sitzt */
 .dm-text-sheet { background-color: @view_bg_color; border-radius: 8px; box-shadow: 0 0 0 1px alpha(currentColor, 0.12), 0 2px 10px alpha(black, 0.1); }
 .dm-text-note {
   padding: 8px 16px;
-  font-size: 12px;
+  font-size: 9pt;
   background-color: alpha(@warning_bg_color, 0.16);
   border-top: 1px solid alpha(currentColor, 0.25);
 }
@@ -752,8 +753,8 @@ button.dm-quick-nav { min-width: 44px; min-height: 44px; padding: 0; margin: 0 1
 .dm-md-table label.bottom { border-bottom: none; }
 /* PDF, Archive, Video und Musik (5.4, 5.5) */
 .dm-pdf-page { background-color: white; box-shadow: 0 0 0 1px alpha(black, 0.12), 0 2px 10px alpha(black, 0.16); }
-.dm-archive-head { padding: 9px 20px 9px 16px; font-size: 12px; font-weight: 600; border-bottom: 1px solid alpha(currentColor, 0.14); }
-.dm-archive-list { background-color: transparent; color: @view_fg_color; font-size: 13px; }
+.dm-archive-head { padding: 9px 20px 9px 16px; font-size: 9pt; font-weight: 600; border-bottom: 1px solid alpha(currentColor, 0.14); }
+.dm-archive-list { background-color: transparent; color: @view_fg_color; font-size: 9.75pt; }
 .dm-archive-list > row { padding: 4px 20px 4px 12px; }
 button.dm-quick-play {
   min-width: 72px;
@@ -769,17 +770,17 @@ button.dm-quick-play:hover { background-color: rgba(0, 0, 0, 0.75); }
 
 /* Einstellungen (6.3), Entwurf „Einstellungen“ */
 .dm-prefs-header { min-height: 60px; padding: 0 14px 0 20px; }
-.dm-prefs-title { font-size: 15px; font-weight: 600; }
-.dm-prefs-tab { min-height: 36px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+.dm-prefs-title { font-size: 11.25pt; font-weight: 600; }
+.dm-prefs-tab { min-height: 36px; padding: 0 14px; border-radius: 8px; font-size: 9.75pt; font-weight: 600; }
 .dm-prefs-tab:checked { background-color: alpha(@accent_bg_color, 0.15); color: @accent_color; }
 .dm-prefs-close { min-width: 28px; min-height: 28px; padding: 0; }
 .dm-prefs-page { padding: 14px 40px 32px; }
-.dm-prefs-heading { font-size: 14px; font-weight: 700; }
+.dm-prefs-heading { font-size: 10.5pt; font-weight: 700; }
 .dm-prefs row > box.header { min-height: 58px; padding: 0 16px; margin: 0; border-spacing: 16px; }
 .dm-prefs row > box.header > box.title { margin-top: 10px; margin-bottom: 10px; border-spacing: 2px; }
-.dm-prefs row label.title { font-size: 14px; }
-.dm-prefs row label.subtitle { font-size: 12px; opacity: 1; color: alpha(@window_fg_color, 0.72); }
-.dm-prefs row button { font-size: 13px; }
+.dm-prefs row label.title { font-size: 10.5pt; }
+.dm-prefs row label.subtitle { font-size: 9pt; opacity: 1; color: alpha(@window_fg_color, 0.72); }
+.dm-prefs row button { font-size: 9.75pt; }
 .dm-prefs row box.suffixes > button.text-button { font-weight: 600; }
 .dm-prefs row button.text-button, .dm-prefs-select > button { min-height: 34px; padding: 0 14px; border-radius: 6px; }
 .dm-prefs-select > button { padding: 0 12px; font-weight: normal; }

@@ -433,7 +433,7 @@ fn rights_group(toasts: &adw::ToastOverlay, infos: &[(gio::File, gio::FileInfo)]
                     } else {
                         format!("Rechte bei {} von {} Elementen nicht geändert: {}", errors.len(), files.len(), errors[0])
                     };
-                    toasts.add_toast(adw::Toast::new(&text));
+                    crate::access::toast(&toasts, adw::Toast::new(&text));
                     show();
                 }
             });

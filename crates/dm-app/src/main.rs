@@ -3,6 +3,7 @@
 //!
 //! Aufruf: `openfileman [ORDNER|URI …]` – je Angabe ein Tab, ohne Angabe der eingestellte Startordner.
 
+mod access;
 mod archivepage;
 mod compare;
 mod connect;
@@ -37,7 +38,7 @@ mod transfers;
 mod window;
 
 use adw::prelude::*;
-use gtk::{gdk, gio, glib};
+use gtk::{gio, glib};
 
 const APP_ID: &str = "io.github.tomcslk.openfileman";
 
@@ -49,7 +50,7 @@ fn main() -> glib::ExitCode {
     }
     let app = adw::Application::builder().application_id(APP_ID).flags(flags).build();
     app.connect_startup(|app| {
-        load_css();
+        access::load_css();
         // Suchindex (4.2) aus dem Zwischenspeicher laden, veraltet im Hintergrund neu einlesen; „Im Ordner anzeigen“
         service::start(app);
         window::watch(app);
@@ -141,13 +142,5 @@ fn quit_app(app: &adw::Application) {
     fileops::shutdown();
     for w in app.windows() {
         w.destroy();
-    }
-}
-
-fn load_css() {
-    let provider = gtk::CssProvider::new();
-    provider.load_from_string(include_str!("style.css"));
-    if let Some(display) = gdk::Display::default() {
-        gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     }
 }

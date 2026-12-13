@@ -413,7 +413,7 @@ impl Preview {
         let rows = facts.rows();
         self.caption.set_visible(!rows.is_empty());
         for (i, (k, v)) in rows.into_iter().enumerate() {
-            let key = gtk::Label::builder().label(k).xalign(0.0).yalign(0.0).width_request(92).build();
+            let key = gtk::Label::builder().label(k).xalign(0.0).yalign(0.0).width_request(crate::access::scaled(92)).build();
             key.add_css_class("dm-pv-dim");
             let value = gtk::Label::builder()
                 .label(v)

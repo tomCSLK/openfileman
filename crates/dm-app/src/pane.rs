@@ -153,7 +153,8 @@ pub struct Pane {
     show_hidden: Cell<bool>,
     /// Spalte „Typ“ ausblenden: in der geteilten Ansicht immer, sonst wenn der Bereich zu schmal ist
     compact_split: Cell<bool>,
-    compact_narrow: Cell<bool>,
+    /// Wie viele Stufen von Spalten aus Platzmangel fehlen, siehe `update_narrow`
+    compact_narrow: Cell<u8>,
     /// Nach Anlegen/Umbenennen: diese Namen markieren, sobald sie in der Liste stehen
     select_pending: RefCell<Vec<OsString>>,
     /// Nach Papierkorb/Löschen: den Eintrag an dieser Stelle markieren, sobald die Auswahl weg ist
@@ -229,6 +230,8 @@ const LIST_MAX_ROWS: u32 = 32;
 const NAME_MIN: i32 = 220;
 /// Ebenso im Papierkorb, bevor „Ursprungsort“ weicht (der steht dann im Hinweis beim Überfahren)
 const NAME_MIN_TRASH: i32 = 160;
+/// Ebenso, bevor „Größe“ und danach das Datum weicht
+const NAME_TIGHT: i32 = 130;
 const ICONS_MAX_COLUMNS: u32 = 16;
 /// Mehr gesammelte Änderungen auf einmal: Ordner neu laden statt einzeln einpflegen.
 const LIVE_MAX: usize = 5000;
@@ -335,6 +338,9 @@ impl Pane {
         icon_grid.add_css_class("dm-grid");
         icon_grid.add_css_class("dm-icons");
 
+        crate::access::name_columns(&view, "Dateien");
+        crate::access::name(&list_grid, "Dateien");
+        crate::access::name(&icon_grid, "Dateien");
         let root = gtk::ScrolledWindow::builder().child(&view).vexpand(true).hexpand(true).build();
 
         let pane = Rc::new(Self {
@@ -367,7 +373,7 @@ impl Pane {
             // Versteckte Dateien wie zuletzt gewählt (1.10)
             show_hidden: Cell::new(crate::settings::get().hidden),
             compact_split: Cell::new(false),
-            compact_narrow: Cell::new(false),
+            compact_narrow: Cell::new(0),
             select_pending: RefCell::new(Vec::new()),
             removal_pos: Cell::new(None),
             kind: Cell::new(KindFilter::All),
@@ -493,7 +499,7 @@ impl Pane {
             }
         });
         let col = gtk::ColumnViewColumn::new(Some("Vergleich"), Some(factory));
-        col.set_fixed_width(100);
+        crate::access::on_text_scale(&col, |c| c.set_fixed_width(crate::access::scaled(100)));
         col.set_visible(false);
         self.view.append_column(&col);
         self.compare_col.replace(Some(col));
@@ -520,7 +526,7 @@ impl Pane {
                     (cell, image.upcast::<gtk::Widget>(), label)
                 } else {
                     let cell = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                    cell.set_width_request(240);
+                    cell.set_width_request(crate::access::scaled(240));
                     let image = gtk::Image::new();
                     image.set_pixel_size(18);
                     let label = gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build();
@@ -628,7 +634,7 @@ impl Pane {
             li.child().and_downcast::<gtk::Label>().expect("Label").set_text(&text(&item.entry()));
         });
         let col = gtk::ColumnViewColumn::new(Some(title), Some(factory));
-        col.set_fixed_width(width);
+        crate::access::on_text_scale(&col, move |c| c.set_fixed_width(crate::access::scaled(width)));
         col.set_resizable(true);
         col.set_sorter(Some(&column_sorter(column)));
         self.view.append_column(&col);
@@ -1885,6 +1891,7 @@ impl Pane {
         if let Some(col) = self.compare_col.borrow().as_ref() {
             col.set_visible(on);
         }
+        self.update_narrow(self.root.hadjustment().page_size());
         // Sichtbare Zellen neu bemalen (ein Neubinden würde die Auswahl verlieren)
         let cmp = self.compare.borrow();
         for (w, li) in self.cells.borrow().values() {
@@ -1937,34 +1944,46 @@ impl Pane {
         self.apply_compact();
     }
 
-    /// Zu schmal, wenn neben den festen Spalten weniger als `NAME_MIN` für den Namen bliebe.
+    /// Wird es für den Namen eng, weichen Spalten: 1 „Typ“ bzw. „Ursprungsort“, 2 „Größe“, 3 das Datum.
     fn update_narrow(&self, width: f64) {
         if width <= 0.0 {
             return;
         }
-        let fixed: i32 = self
-            .columns
-            .borrow()
-            .iter()
-            .filter(|(_, k)| *k != SortColumn::Name && self.column_fits(*k))
-            .map(|(c, _)| c.fixed_width().max(0))
-            .sum();
+        let marks = self.compare_col.borrow().as_ref().filter(|c| c.is_visible()).map_or(0, |c| c.fixed_width().max(0));
+        let fixed = |level: u8| -> i32 {
+            let columns = self.columns.borrow();
+            let shown = columns.iter().filter(|(_, k)| *k != SortColumn::Name && self.column_fits(*k) && !self.dropped(*k, level));
+            shown.map(|(c, _)| c.fixed_width().max(0)).sum::<i32>() + marks
+        };
         let min = if self.trash_mode.get() { NAME_MIN_TRASH } else { NAME_MIN };
-        let narrow = width < f64::from(fixed + min);
-        if self.compact_narrow.replace(narrow) != narrow {
+        let fits = |level: u8, name: i32| width >= f64::from(fixed(level) + crate::access::scaled(name));
+        let level = if fits(0, min) {
+            0
+        } else if fits(1, NAME_TIGHT) {
+            1
+        } else if fits(2, NAME_TIGHT) {
+            2
+        } else {
+            3
+        };
+        if self.compact_narrow.replace(level) != level {
             self.apply_compact();
         }
     }
 
+    fn dropped(&self, kind: SortColumn, level: u8) -> bool {
+        match kind {
+            SortColumn::Type => self.compact_split.get() || level >= 1,
+            SortColumn::Origin => level >= 1,
+            SortColumn::Size => level >= 2,
+            SortColumn::Modified | SortColumn::Deleted => level >= 3,
+            SortColumn::Name => false,
+        }
+    }
+
     fn apply_compact(&self) {
-        let on = self.compact_split.get() || self.compact_narrow.get();
         for (col, kind) in self.columns.borrow().iter() {
-            let drop = match kind {
-                SortColumn::Type => on,
-                SortColumn::Origin => self.compact_narrow.get(),
-                _ => false,
-            };
-            col.set_visible(self.column_fits(*kind) && !drop);
+            col.set_visible(self.column_fits(*kind) && !self.dropped(*kind, self.compact_narrow.get()));
         }
     }
 

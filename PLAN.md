@@ -942,9 +942,29 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      **Nicht im Entwurf:** das Menü „Genauer“ (dort steckt jetzt auch „Nach Inhalt“, das bisher die Zähler verdrängte), die
      Abzeichen „darin“ und „unklar“, der Dialog.
      Prüfhilfen: `DM_UNTERORDNER=1` (`offen` klappt das Menü auf), `DM_SEITE=links|rechts`.
+     **Nachtrag 2026-12-13 (Rückmeldung des Nutzers):** Vergleich mit dem NAS getestet, Tempo in Ordnung. Strg+F3 wirkte
+     unter Wayland nur wie F3 (bei den F-Tasten gilt Strg dort als verbraucht, für GTK passten beide Kürzel); das Fenster
+     unterscheidet die beiden jetzt selbst. Umschalt+F5 war nicht betroffen. Unter Broadway tritt der Fehler nicht
+     auf: Kürzel deshalb in einer getrennten GNOME-Sitzung ohne Bildschirm prüfen (`CLAUDE.md`).
    - 7.5 **Bedienbarkeit:** Namen für Vorleseprogramme an allen Knöpfen ohne Text, hoher Kontrast, große Schrift,
      reduzierte Animationen. Dazu die Mindestbreite: Das Fenster lässt sich nicht schmaler als rund 1140 px ziehen (aufgefallen
      bei 7.2, schon vorher so), auf einem Bildschirm mit 1920 px passt es also nicht auf die halbe Breite.
+     **Umgesetzt 2026-12-13, Test durch den Nutzer offen** (`access.rs`, `kontrast.css`).
+     *Vorleseprogramme:* Die Knöpfe hatten schon Namen (jetzt ohne das Kürzel darin). Ergänzt: Zeilen der Seitenleiste (mit freiem
+     Platz bzw. „erreichbar“/„nicht erreichbar“, den Punkt sieht man sonst nur an der Farbe), Dateiliste, Treffer, Suchfeld,
+     Belegung, Seiten der Einstellungen. Hinweise am unteren Rand werden angesagt (libadwaita 1.5 tut das nicht selbst), vom Fenster
+     aus: von einem noch nicht gelesenen Teil schickt GTK nichts.
+     Nur wenn AT-SPI läuft: sonst stürzt GTK 4.14 beim Ansagen ab (mit `dev/sandbox-pruefen.sh` aufgefallen, behoben).
+     *Hoher Kontrast:* eigene Regeln nur bei eingeschaltetem Systemschalter: gedämpfte Texte voll, Linien, Auswahl und Schalter mit Rahmen.
+     *Große Schrift:* alle Schriftgrößen in pt statt px (bei normaler Schrift gleich groß), Spalten und Dialog wachsen mit.
+     *Animationen:* nichts zu tun, alle laufen über GTK und folgen dem Systemschalter.
+     *Schmale Fenster:* Mindestbreite 680 statt rund 1140 px (Schwellen wachsen mit der Schrift). Bis 1040 px ohne Vorschau, Tastenhinweise
+     und Hinweis in der Pfadleiste, Suchbereich der Sofortsuche in eigener Zeile; bis 920 px Befehle nur als Symbole. Wird es für den Namen
+     eng, weichen Typ, Größe, Datum in dieser Reihenfolge. Die Vergleichsleiste wird zweizeilig, sobald nicht alles in eine Zeile passt.
+     **Nicht im Entwurf** (der zeigt nur breite Fenster): alles unter „Schmale Fenster“ und der hohe Kontrast.
+     Geprüft in einer getrennten GNOME-Sitzung: 680, 960, 1400 px, Schrift 1,5-fach, Kontrast hell und dunkel, Super+Links und zurück,
+     Namen und Ansagen über AT-SPI. Nicht geprüft: Orca selbst (startet in der Sitzung ohne Bildschirm nicht), Braille.
+     Prüfhilfe: `DM_MASSE=1` schreibt, was die Mindestbreite bestimmt, und „ZU BREIT“, wenn etwas nicht passt.
    - 7.6 **Prüfrunde:** Prüfliste für den Nutzer mit allem, was hier nicht prüfbar war (Super+E, USB-Stick, Anmeldung,
      SMB/SFTP, RAR, Touchpad, Ziehen mit der Maus); Befunde beheben, dazu Tempo und Speicher im Dauerbetrieb messen.
    Nicht enthalten, nur auf Wunsch: mehrteilige Archive, Lesezeichen in der Seitenleiste (2026-12-11 nicht gewählt).

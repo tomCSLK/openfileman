@@ -304,6 +304,26 @@ const NET_PROBE_EVERY: u32 = 60;
 /// (Kacheln, Persönlicher Ordner, Zuletzt verwendet, Papierkorb, „Laufwerke“).
 const DYNAMIC_START: u32 = 5;
 
+/// Zeile für Vorleseprogramme, z. B. „Daten, 12 GB frei“ oder „Fotos, offline“.
+fn spoken(d: &Data) -> String {
+    let mut t = match d.kind {
+        Kind::Tiles => "Schnellzugriff".to_string(),
+        _ => d.label.clone(),
+    };
+    if !d.extra.is_empty() {
+        t.push_str(", ");
+        t.push_str(&d.extra);
+    }
+    // Den Punkt sieht nur, wer die Farbe sieht
+    if d.kind == Kind::Net && !d.extra.contains("offline") {
+        t.push_str(if d.reachable.unwrap_or(d.connected) { ", erreichbar" } else { ", nicht erreichbar" });
+    }
+    if d.kind == Kind::Scan && d.connected {
+        t.push_str(", läuft");
+    }
+    t
+}
+
 impl Sidebar {
     pub fn new() -> Rc<Self> {
         let home_dir = glib::home_dir();
@@ -345,6 +365,7 @@ impl Sidebar {
             selection.set_selected(gtk::INVALID_LIST_POSITION);
             let view = gtk::ListView::new(Some(selection.clone()), None::<gtk::ListItemFactory>);
             view.add_css_class("dm-tree");
+            crate::access::name(&view, "Orte");
 
             let tiles = gtk::Grid::builder().column_spacing(4).row_spacing(4).column_homogeneous(true).build();
 
@@ -1139,6 +1160,19 @@ impl Sidebar {
                 s.middle_click(&child, file);
             }
             expander.set_child(Some(&child));
+            // Für Vorleseprogramme: die Zeile hat den Fokus, ihr Text steckt sonst nur in den Teilen darin
+            let inner = node.imp().updater.take();
+            let l = li.downgrade();
+            let update = move |d: &Data| {
+                if let Some(u) = &inner {
+                    u(d);
+                }
+                if let Some(l) = l.upgrade() {
+                    l.set_accessible_label(&spoken(d));
+                }
+            };
+            update(&node.data());
+            node.imp().updater.replace(Some(Box::new(update)));
         });
         factory.connect_unbind(|_, obj| {
             let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
@@ -1251,6 +1285,7 @@ impl Sidebar {
                 col.append(&top);
                 let bar = gtk::ProgressBar::new();
                 bar.add_css_class("dm-usage");
+                crate::access::name(&bar, "Belegung");
                 col.append(&bar);
                 outer.append(&col);
                 if let Some(b) = d.mount.as_ref().and_then(|m| eject_button(self, m, &d.label)) {

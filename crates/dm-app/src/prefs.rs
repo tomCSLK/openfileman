@@ -23,7 +23,7 @@ pub fn show(window: &adw::ApplicationWindow, notify: Notify) {
     if window.visible_dialog().is_some() {
         return;
     }
-    let dialog = adw::Dialog::builder().title("Einstellungen").content_width(640).content_height(560).build();
+    let dialog = adw::Dialog::builder().title("Einstellungen").content_width(crate::access::scaled(640)).content_height(560).build();
     dialog.add_css_class("dm-prefs");
 
     let pages = gtk::Stack::new();
@@ -43,6 +43,7 @@ pub fn show(window: &adw::ApplicationWindow, notify: Notify) {
         content.append(&icons::widget(icon, 16, 1.8));
         content.append(&gtk::Label::new(Some(name)));
         let tab = gtk::ToggleButton::builder().child(&content).build();
+        crate::access::name(&tab, name);
         tab.add_css_class("flat");
         tab.add_css_class("dm-prefs-tab");
         tab.set_group(first.as_ref());
@@ -101,6 +102,7 @@ fn group(title: &str, rows: &[&adw::ActionRow]) -> gtk::Box {
     head.add_css_class("dm-prefs-heading");
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
     list.add_css_class("boxed-list");
+    crate::access::name(&list, title);
     for r in rows {
         list.append(*r);
     }

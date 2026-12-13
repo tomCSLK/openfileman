@@ -83,7 +83,7 @@ impl Ctx {
             }
             STEP_TOAST.with(|c| c.borrow().set(Some(&toast)));
         }
-        self.toasts.add_toast(toast);
+        crate::access::toast(&self.toasts, toast);
     }
 }
 

@@ -1,0 +1,52 @@
+/* Hoher Kontrast (GNOME: Barrierefreiheit). Ergänzt die Regeln von libadwaita für unsere eigenen Teile:
+   gedämpfte Texte in voller Schriftfarbe, Linien und Markierungen deutlich. */
+.dm-pathbar button.dm-crumb,
+columnview.dm-list > header > button,
+.dm-dim, .dm-statusbar, .dm-caption, .dm-count, .dm-empty, .dm-offline label,
+.dm-pv-dim, .dm-pv-caption, .dm-menu-key, .dm-net-state, .dm-net-check,
+.dm-bigsearch-hint, .dm-scopes > button, .dm-search-status, .dm-facet-title, .dm-facet-count,
+.dm-app-section, .dm-snippet, .dm-hint, .dm-prefs row label.subtitle {
+  color: currentColor;
+  opacity: 1;
+}
+.dm-statusbar, .dm-search-status, .dm-facet-title, .dm-facet-count, .dm-app-section,
+.dm-scopes > button, .dm-prefs row label.subtitle { color: @window_fg_color; }
+.dm-bigsearch-hint, .dm-snippet { color: @view_fg_color; }
+row.dm-prop > box.header > box.title > label.title { opacity: 1; }
+listview.dm-tree treeexpander expander, button.dm-eject, .dm-found button.dm-keep { opacity: 1; }
+.dm-tag { color: @window_fg_color; }
+
+/* Linien */
+.dm-commandbar, .dm-statusbar, .dm-tabbar, .dm-preview, .dm-panel-head, .dm-search-header, .dm-chiprow,
+.dm-facets-scroll, columnview.dm-list > header, .dm-quick-head, .dm-quick-foot, .dm-quick-media, .dm-archive-head,
+.dm-transfers-head, .dm-transfer, .dm-quickbar, .dm-text-note, .dm-md-table, .dm-md-table label, .dm-kbd,
+.dm-compare-bar, .dm-tab-view.split .dm-panel.left {
+  border-color: alpha(currentColor, 0.6);
+}
+.dm-tab-view.split .dm-panel:not(.active) { border-top-color: alpha(currentColor, 0.6); }
+paned.dm-split > separator, .dm-grip { background-color: alpha(currentColor, 0.6); }
+.dm-pathbar, .dm-scopes, .dm-viewswitch, .dm-tab.active, .dm-preview-art.icon {
+  box-shadow: inset 0 0 0 1px alpha(currentColor, 0.6);
+}
+
+/* Markiert und eingeschaltet: nicht nur an einer Tönung zu erkennen */
+columnview.dm-list > listview > row:selected, gridview.dm-grid > child:selected {
+  background-color: alpha(@accent_bg_color, 0.28);
+  box-shadow: inset 0 0 0 2px @accent_color;
+}
+listview.dm-tree > row:selected, .dm-sidebar button.dm-current, .dm-viewswitch button:checked,
+.dm-commandbar button.dm-toggle:checked, .dm-scopes > button:checked, button.dm-facet.on, .dm-prefs-tab:checked,
+.dm-quick-foot button.on, button.dm-menu-item:focus, button.dm-quick:focus {
+  box-shadow: inset 0 0 0 2px @accent_color;
+}
+.dm-panel.active .dm-panel-head .dm-pathbar { box-shadow: inset 0 0 0 2px @accent_color; }
+
+/* Abzeichen, Chips, Statuspunkte */
+.dm-cmp, .dm-cmp-pill, .dm-cmp.same, .dm-cmp.older, .dm-cmp-pill.same, .dm-cmp.only-l, .dm-cmp-pill.only-l,
+.dm-cmp.only-r, .dm-cmp-pill.only-r, .dm-cmp.newer, .dm-cmp-pill.newer, .dm-cmp.differs, .dm-cmp-pill.differs {
+  color: @view_fg_color;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.dm-chip, button.dm-chip-add { box-shadow: inset 0 0 0 1px currentColor; }
+.dm-dot { background-color: transparent; box-shadow: inset 0 0 0 2px currentColor; }
+.dm-dot.ok { background-color: currentColor; }

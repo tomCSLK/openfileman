@@ -57,6 +57,10 @@ pub struct Bar {
     copy: gtk::Button,
     /// Inhaltsvergleich je Dateipaar
     content: Arc<ContentMemory>,
+    bar: gtk::Box,
+    row: gtk::Box,
+    tools: gtk::Box,
+    close: gtk::Button,
     /// Stand der Dateioperationen beider Bereiche beim letzten Vergleich
     touched: Cell<(u32, u32)>,
     /// Laufende Prüfung: Abbruch und was sie prüft
@@ -74,8 +78,14 @@ pub struct Bar {
 
 impl Bar {
     pub fn new() -> Rc<Self> {
+        // Zwei Hälften: nebeneinander wie im Entwurf, bei wenig Platz übereinander (`fit`)
+        let bar = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        bar.add_css_class("dm-compare-bar");
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        row.add_css_class("dm-compare-bar");
+        row.set_hexpand(true);
+        let tools = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        bar.append(&row);
+        bar.append(&tools);
         let dark = adw::StyleManager::default().is_dark();
         let icon = gtk::Image::new();
         icon.set_pixel_size(16);
@@ -117,26 +127,34 @@ impl Bar {
             .popover(&gtk::Popover::builder().child(&choices).build())
             .build();
         more.add_css_class("flat");
-        row.append(&more);
+        tools.append(&more);
         let only_diff = gtk::CheckButton::with_label("Nur Unterschiede zeigen");
-        row.append(&only_diff);
+        tools.append(&only_diff);
         let copy = gtk::Button::with_label("");
         copy.add_css_class("suggested-action");
+        // Schmal: Beschriftung kürzen (steht ausführlich im Hinweis)
+        copy.set_can_shrink(true);
         copy.set_action_name(Some("win.compare-copy"));
-        row.append(&copy);
+        copy.set_hexpand(true);
+        copy.set_halign(gtk::Align::End);
+        tools.append(&copy);
         let close = gtk::Button::from_icon_name("window-close-symbolic");
         close.add_css_class("flat");
         close.set_tooltip_text(Some("Vergleich beenden (Strg+F3)"));
         close.set_action_name(Some("win.compare"));
-        row.append(&close);
+        bar.append(&close);
 
         let root = gtk::Revealer::builder()
-            .child(&row)
+            .child(&bar)
             .transition_type(gtk::RevealerTransitionType::SlideDown)
             .reveal_child(false)
             .build();
         let this = Rc::new(Self {
             root,
+            bar,
+            row,
+            tools,
+            close,
             pills,
             only_diff: only_diff.clone(),
             by_content: by_content.clone(),
@@ -170,6 +188,23 @@ impl Bar {
                 }
             });
         }
+        // Breite hat sich geändert (der sichtbare Teil der Zähler ändert sich mit)
+        let w = Rc::downgrade(&this);
+        pills_clip.hadjustment().connect_changed(move |_| {
+            let w = w.clone();
+            glib::idle_add_local_once(move || {
+                if let Some(s) = w.upgrade() {
+                    s.fit();
+                }
+            });
+        });
+        // Zugeklappt ganz weg, sonst zählte sie bei der Mindestbreite mit
+        this.root.set_visible(false);
+        this.root.connect_child_revealed_notify(|r| {
+            if !r.is_child_revealed() && !r.reveals_child() {
+                r.set_visible(false);
+            }
+        });
         this.by_content.set_active(test_env("DM_NACH_INHALT").is_some());
         this.deep.set_active(test_env("DM_UNTERORDNER").is_some());
         this
@@ -183,6 +218,10 @@ impl Bar {
     pub fn set(self: &Rc<Self>, panes: &[Rc<Pane>], active_right: bool) {
         let on = panes.len() == 2;
         self.on.set(on);
+        if on {
+            self.root.set_visible(true);
+            self.fit();
+        }
         self.root.set_reveal_child(on);
         for p in self.panes.borrow().iter().filter_map(Weak::upgrade) {
             p.set_only_diff(false);
@@ -208,6 +247,33 @@ impl Bar {
                 let more = self.more.clone();
                 glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || more.popup());
             }
+        }
+    }
+
+    /// Reicht die Breite nicht für alles in einer Zeile, kommen die Befehle in eine zweite.
+    fn fit(&self) {
+        let room = self.root.parent().map_or(0, |p| p.width());
+        if room == 0 {
+            return;
+        }
+        let want = |w: &gtk::Widget| w.measure(gtk::Orientation::Horizontal, -1).1;
+        // 28 Innenabstand, 2 × 10 zwischen den Teilen
+        let needed = want(self.row.upcast_ref()) + want(self.tools.upcast_ref()) + want(self.close.upcast_ref()) + 48;
+        let two_rows = needed > room;
+        if two_rows == (self.bar.orientation() == gtk::Orientation::Vertical) {
+            return;
+        }
+        // „Beenden“ bleibt in der ersten Zeile ganz rechts
+        if two_rows {
+            self.bar.remove(&self.close);
+            self.row.append(&self.close);
+            self.bar.set_orientation(gtk::Orientation::Vertical);
+            self.bar.set_spacing(4);
+        } else {
+            self.row.remove(&self.close);
+            self.bar.append(&self.close);
+            self.bar.set_orientation(gtk::Orientation::Horizontal);
+            self.bar.set_spacing(10);
         }
     }
 
@@ -501,6 +567,7 @@ impl Bar {
             tip.push_str(". Bei „anders“ wird vorher gefragt, welche Seite gilt");
         }
         self.copy.set_tooltip_text(Some(&tip));
+        self.fit();
     }
 
     /// „Unterschiede kopieren“ vom aktiven Bereich `from` nach `to`; bei „anders“ erst fragen, welche Seite gilt.

@@ -140,7 +140,7 @@ fn arguments(exec: &str, input: &str, output: &str, size: u32) -> Option<Vec<Str
 pub enum MakeError {
     /// Aus dieser Datei wird kein Bild (merken und nicht wieder versuchen)
     Unusable,
-    /// Liegt nicht an der Datei: Sandbox oder Programm fehlt, kein Platz …
+    /// Liegt nicht an der Datei: Sandbox gesperrt, Sandbox oder Programm fehlt, kein Platz …
     Setup(String),
 }
 
@@ -175,7 +175,12 @@ pub fn make(exec: &str, file: &Path, size: u32) -> Result<Made, MakeError> {
     let made = Made { dir };
     // Kein Verweis: die Sandbox könnte sonst auf eine fremde Datei zeigen lassen
     let there = std::fs::symlink_metadata(made.png()).is_ok_and(|m| m.is_file() && m.len() > 0);
-    if ok && there { Ok(made) } else { Err(MakeError::Unusable) }
+    match ok && there {
+        true => Ok(made),
+        // Sonst fehlte das Bild auch dann noch, wenn die Sandbox wieder geht
+        false if sandbox::blocked() => Err(setup(&sandbox::BLOCKED)),
+        false => Err(MakeError::Unusable),
+    }
 }
 
 #[cfg(test)]

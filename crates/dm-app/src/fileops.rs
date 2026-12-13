@@ -209,6 +209,9 @@ fn done_entries(sel: &[(gio::File, dm_core::Entry)], done: &[String]) -> Vec<dm_
 }
 
 pub(crate) fn show_errors(ctx: &Ctx, heading: &str, errors: &[String]) {
+    if test_env("DM_ZEIT").is_some() {
+        errors.iter().for_each(|e| eprintln!("{heading}: {e}"));
+    }
     match errors {
         [] => {}
         [one] => ctx.toast(one),

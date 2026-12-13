@@ -1,0 +1,12 @@
+# Erlaubt openfileman, Programme in einer Sandbox (bubblewrap) zu starten. Ubuntu lässt das ab Werk nur
+# Programmen mit eigenem Profil. Schränkt sonst nichts ein, wie /etc/apparmor.d/nautilus von Ubuntu.
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile openfileman /usr/bin/openfileman flags=(unconfined) {
+  userns,
+
+  # Eigene Ergänzungen, siehe /etc/apparmor.d/local/README
+  include if exists <local/openfileman>
+}

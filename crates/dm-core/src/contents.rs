@@ -48,6 +48,8 @@ pub enum Problem {
     Locked,
     /// Dafür braucht es `7z`
     Need7z,
+    /// Siehe [`sandbox::blocked`]
+    Blocked,
 }
 
 pub fn list(path: &Path, cancel: &AtomicBool) -> Result<Contents, Problem> {
@@ -269,13 +271,18 @@ fn with_7z(path: &Path, cancel: &AtomicBool) -> Result<Contents, Problem> {
     // Leeres Kennwort, damit 7z nicht danach fragt
     cmd.args(["l", "-slt", "-ba", "-p", "-sccUTF-8", "--", INPUT]);
     let out = sandbox::output(cmd, Duration::from_secs(20), 16 << 20, cancel).ok_or(Problem::Unreadable)?;
-    let c = parse_7z(&String::from_utf8_lossy(&out.stdout));
+    let mut c = parse_7z(&String::from_utf8_lossy(&out.stdout));
+    c.cut |= out.cut;
     if !c.items.is_empty() {
         return Ok(c);
     }
     let text = String::from_utf8_lossy(&out.stderr) + String::from_utf8_lossy(&out.stdout);
     let locked = text.contains("assword") || text.contains("encrypted");
-    Err(if locked { Problem::Locked } else { Problem::Unreadable })
+    Err(match () {
+        _ if locked => Problem::Locked,
+        _ if !out.success && sandbox::blocked() => Problem::Blocked,
+        _ => Problem::Unreadable,
+    })
 }
 
 /// Je Eintrag ein Absatz mit Zeilen `Path = …`, `Size = …`, `Modified = 2026-12-12 10:00:00`, `Attributes = D…`.

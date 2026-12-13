@@ -10,6 +10,17 @@ test packages.
 ### Added
 
 - README with screenshots, security policy, contribution guide, list of third-party licenses and CI.
+- AppArmor profile in the package, so thumbnails, PDF pages, 7z and RAR work on Ubuntu 24.04 without changing the system.
+
+### Changed
+
+- New application icon: a folder with an "o".
+- The search by content reads PDF files in the sandbox as well.
+
+### Fixed
+
+- If the system does not allow the sandbox, openfileman says so instead of "The archive is empty", and thumbnails appear as
+  soon as the sandbox works again.
 
 ## 0.3.1 - 2026-12-13
 

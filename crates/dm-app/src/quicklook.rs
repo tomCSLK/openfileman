@@ -49,6 +49,9 @@ pub enum Event {
     Close,
 }
 
+/// Statt Seiten oder Inhalt, siehe `dm_core::sandbox::blocked`
+const NO_SANDBOX: &str = "keine Vorschau, das System lässt die Sandbox nicht zu";
+
 /// Was gezeigt wird.
 pub struct Subject {
     pub file: gio::File,
@@ -802,8 +805,10 @@ impl QuickLook {
             }
             (problem, _) => {
                 s.about(&file, &entry, generation);
-                if matches!(problem, Err(pdf::Problem::Locked)) {
-                    s.add_sub(&entry, "mit Kennwort geschützt");
+                match problem {
+                    Err(pdf::Problem::Locked) => s.add_sub(&entry, "mit Kennwort geschützt"),
+                    Err(pdf::Problem::Blocked) => s.blocked(&entry),
+                    _ => {}
                 }
             }
         });
@@ -829,6 +834,7 @@ impl QuickLook {
                 match problem {
                     contents::Problem::Locked => s.add_sub(&entry, "mit Kennwort geschützt"),
                     contents::Problem::Need7z => s.add_sub(&entry, "Inhalt nur mit dem Programm 7z lesbar"),
+                    contents::Problem::Blocked => s.blocked(&entry),
                     contents::Problem::Unreadable => {}
                 }
             }
@@ -838,6 +844,11 @@ impl QuickLook {
     /// „PDF-Dokument · 1,2 MB · 12 Seiten“
     fn add_sub(&self, entry: &Entry, text: &str) {
         self.set_sub(&format!("{} · {} · {text}", format::kind(entry), glib::format_size(entry.size)));
+    }
+
+    fn blocked(&self, entry: &Entry) {
+        self.add_sub(entry, NO_SANDBOX);
+        timing(entry, NO_SANDBOX);
     }
 
     // ─── Video und Musik ───

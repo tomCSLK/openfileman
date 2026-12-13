@@ -61,6 +61,62 @@ jobs:
       - name: THIRD-PARTY-LICENSES.txt is up to date
         run: python3 -I dev/third-party-licenses.py --check
 
+  package:
+    name: package, sandbox on stock Ubuntu
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_DEB_VERSION: 3.8.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-deb
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/release/
+          key: package-${{ runner.os }}-3.8.0-${{ hashFiles('Cargo.lock') }}
+          restore-keys: package-${{ runner.os }}-3.8.0-
+      - name: Install the system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev \
+            libgtk-4-bin libgdk-pixbuf2.0-bin 7zip
+      - name: Install the stable toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Install cargo-deb
+        run: |
+          if ! cargo deb --version 2>/dev/null | grep -qF "$CARGO_DEB_VERSION"; then
+            cargo install cargo-deb --locked --version "$CARGO_DEB_VERSION"
+          fi
+      - name: Build and install the package
+        run: |
+          cargo deb --locked -p dm-app
+          sudo apt-get install -y --no-install-recommends ./target/debian/openfileman_*_amd64.deb
+      # Nothing is switched off here: this is how the package meets a freshly installed Ubuntu.
+      - name: Ubuntu blocks the sandbox by default
+        run: |
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          ! bwrap --unshare-all --ro-bind / / true
+          sudo aa-status | grep -x '   openfileman'
+      - name: The installed program may use the sandbox
+        run: dev/sandbox-pruefen.sh /usr/bin/openfileman frei
+      - name: Without the AppArmor profile it says what is wrong
+        run: |
+          cp /usr/bin/openfileman "$RUNNER_TEMP/openfileman"
+          dev/sandbox-pruefen.sh "$RUNNER_TEMP/openfileman" gesperrt
+      - name: Removing the package unloads the profile
+        run: |
+          sudo apt-get purge -y openfileman
+          ! sudo aa-status | grep -x '   openfileman'
+          test ! -e /etc/apparmor.d/openfileman
+
   deny:
     name: cargo deny (advisories, licenses, sources, bans)
     runs-on: ubuntu-24.04

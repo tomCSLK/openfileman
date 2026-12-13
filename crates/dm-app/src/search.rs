@@ -1566,7 +1566,7 @@ impl SearchView {
                 ),
             },
         };
-        let pdf = if dm_core::extract::has_pdftotext() { "" } else { " · ohne PDF (Paket poppler-utils fehlt)" };
+        let pdf = dm_core::extract::pdf_missing().map(|why| format!(" · ohne PDF ({why})")).unwrap_or_default();
         let tip = format!(
             "Durchsucht werden Text, Code, PDF, Word, Excel, PowerPoint, LibreOffice und EPUB, nicht aber gescannte PDF \
              ohne Text, altes Office-Format (.doc, .xls, .ppt) und Bauordner wie target und node_modules.\n\

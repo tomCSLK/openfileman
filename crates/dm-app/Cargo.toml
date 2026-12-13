@@ -51,7 +51,11 @@ recommends = "gvfs-backends, gvfs-fuse, libgdk-pixbuf2.0-bin, libgtk-4-media-gst
 # Früherer Name der Testpakete: wird beim Einspielen ersetzt
 conflicts = "dateimanager"
 replaces = "dateimanager"
+# AppArmor: gibt die Sandbox unter Ubuntu frei; die Skripte laden das Profil beim Einspielen
+conf-files = ["/etc/apparmor.d/openfileman"]
+maintainer-scripts = "../../packaging/linux/debian/"
 assets = [
+    ["../../packaging/linux/apparmor/openfileman", "etc/apparmor.d/", "644"],
     ["target/release/openfileman", "usr/bin/", "755"],
     ["../../packaging/linux/io.github.tomcslk.openfileman.desktop", "usr/share/applications/", "644"],
     ["../../packaging/linux/io.github.tomcslk.openfileman.metainfo.xml", "usr/share/metainfo/", "644"],

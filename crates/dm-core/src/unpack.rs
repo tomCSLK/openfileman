@@ -443,6 +443,10 @@ fn with_7z(path: &Path, out: &Path, work: &Path, password: Option<&str>, meter: 
     if meter.control.cancelled() {
         return Err(Problem::Cancelled);
     }
+    // Eine gesperrte Sandbox endet ebenfalls mit 1, dann ist nichts da
+    if code != Some(0) && fs::read_dir(out)?.next().is_none() && sandbox::blocked() {
+        return Err(Problem::Text(sandbox::BLOCKED.into()));
+    }
     // 1: entpackt, mit Hinweisen
     if matches!(code, Some(0 | 1)) {
         tidy(out);

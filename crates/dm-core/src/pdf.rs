@@ -26,6 +26,8 @@ pub enum Problem {
     /// Nur mit Kennwort lesbar
     Locked,
     Unreadable,
+    /// Siehe [`sandbox::blocked`]
+    Blocked,
 }
 
 pub fn info(file: &Path, cancel: &AtomicBool) -> Result<Info, Problem> {
@@ -33,6 +35,9 @@ pub fn info(file: &Path, cancel: &AtomicBool) -> Result<Info, Problem> {
     cmd.args(["-enc", "UTF-8", "-f", "1", "-l", &MAX_PAGES.to_string(), INPUT]);
     let out = sandbox::output(cmd, LIMIT, 4 << 20, cancel).ok_or(Problem::Unreadable)?;
     if !out.success {
+        if out.stdout.is_empty() && sandbox::blocked() {
+            return Err(Problem::Blocked);
+        }
         let locked = String::from_utf8_lossy(&out.stderr).contains("password");
         return Err(if locked { Problem::Locked } else { Problem::Unreadable });
     }

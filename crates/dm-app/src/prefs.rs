@@ -351,6 +351,14 @@ fn view(window: &adw::ApplicationWindow) -> gtk::Box {
             crate::window::repaint_all();
         },
     );
+    // Nur wenn es zutrifft, steht hier der Grund für fehlende Bilder
+    let w = thumbs.downgrade();
+    glib::spawn_future_local(async move {
+        let blocked = gio::spawn_blocking(dm_core::sandbox::blocked).await.unwrap_or(false);
+        if let Some(r) = w.upgrade().filter(|_| blocked) {
+            r.set_subtitle(&format!("{} Neue Bilder entstehen deshalb nicht.", dm_core::sandbox::BLOCKED));
+        }
+    });
     page(&[group("Neue Fenster und Tabs", &[&mode, &hidden]), group("Vorschaubilder", &[&thumbs])])
 }
 

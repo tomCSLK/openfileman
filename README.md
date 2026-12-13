@@ -50,9 +50,10 @@ This needs a current stable [Rust toolchain](https://rustup.rs) (edition 2024). 
 `cargo run --release -p dm-app -- ~/Documents`. Thumbnails, PDF pages and text from PDF files then need `bubblewrap` and
 `poppler-utils`; network folders need `gvfs-backends`, video and music `libgtk-4-media-gstreamer`.
 
-**On Ubuntu 24.04** the system does not allow `bubblewrap` to create its sandbox by default. openfileman then shows no
-thumbnails, no PDF pages and cannot read 7z and RAR archives. Zorin OS 18 is not affected; newer Ubuntu versions and Debian
-have not been tested yet.
+Ubuntu 24.04 lets only programs with an AppArmor profile create such a sandbox. The package brings that profile
+(`/etc/apparmor.d/openfileman`), so thumbnails, PDF pages, 7z and RAR work there as well; the CI checks this on a stock
+Ubuntu 24.04. A copy started from the build folder is not covered by the profile and says that the system does not allow the
+sandbox. Newer Ubuntu versions and Debian have not been tested yet.
 
 openfileman becomes the default file manager only if you choose so in its settings (`Ctrl+,`), and can be switched back
 there.
@@ -80,7 +81,7 @@ there.
   can be turned off in the settings.
 - When you sign in to a server, you choose whether the password is forgotten, kept until you log out or kept permanently
   (the default). openfileman leaves it to the desktop's keyring and never writes it to its own files.
-- Programs that read files for thumbnails and PDF pages run in a sandbox (`bubblewrap`) without network and without
+- Programs that read files for thumbnails, PDF pages and text from PDF files run in a sandbox (`bubblewrap`) without network and without
   access to your home folder.
 
 Please report vulnerabilities as described in [`SECURITY.md`](SECURITY.md).

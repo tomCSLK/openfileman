@@ -4,6 +4,7 @@
 use std::io::{self, Read};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -46,6 +47,35 @@ pub fn command(program: &str, file: &Path, input: &str, dir: Option<&Path>) -> O
     Some(cmd)
 }
 
+/// Hinweis für die Oberfläche, wenn [`blocked`] zutrifft.
+pub const BLOCKED: &str = "Das System lässt die Sandbox (bubblewrap) nicht zu.";
+
+/// Letzte Probe: wann, und ob die Sandbox gesperrt war
+static PROBE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+
+/// Verbietet das System die Sandbox? Ubuntu lässt sie ab Werk nur Programmen mit eigenem AppArmor-Profil (unseres
+/// liegt im Paket). `bwrap` endet dann mit 1, wie viele Programme bei einer kaputten Datei; deshalb nach einem
+/// Fehlschlag hier fragen. Probiert es mit `true` aus (wenige Millisekunden); was geht, bleibt gemerkt, eine Sperre
+/// nur kurz, falls sie inzwischen behoben ist. Fehlt `bwrap`, ist das keine Sperre.
+pub fn blocked() -> bool {
+    let mut probe = PROBE.lock().unwrap();
+    if let Some((at, blocked)) = *probe
+        && (!blocked || at.elapsed() < Duration::from_secs(30))
+    {
+        return blocked;
+    }
+    let Some(mut cmd) = command("true", Path::new("/usr/bin/true"), "/tmp/datei", None) else { return false };
+    let Ok(mut child) = cmd.spawn() else { return false };
+    let blocked = matches!(wait(&mut child, Duration::from_secs(5), &AtomicBool::new(false)), Ok(Some(false)));
+    *probe = Some((Instant::now(), blocked));
+    blocked
+}
+
+/// Wie [`blocked`], aber ohne selbst zu probieren: war sie bei der letzten Probe gesperrt?
+pub fn known_blocked() -> bool {
+    PROBE.lock().unwrap().is_some_and(|(_, blocked)| blocked)
+}
+
 /// Auf das Ende warten; nach der Zeit oder bei Abbruch wird das Programm beendet (`None`), sonst: erfolgreich?
 pub fn wait(child: &mut Child, limit: Duration, cancel: &AtomicBool) -> io::Result<Option<bool>> {
     let start = Instant::now();
@@ -64,11 +94,14 @@ pub fn wait(child: &mut Child, limit: Duration, cancel: &AtomicBool) -> io::Resu
 
 pub struct Output {
     pub success: bool,
+    /// Zeitgrenze oder Abbruch: die Ausgabe hört mittendrin auf
+    pub cut: bool,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
 }
 
-/// Ausführen und die Ausgabe einsammeln, höchstens `max` Bytes (was darüber geht, fehlt am Ende).
+/// Ausführen und die Ausgabe einsammeln, höchstens `max` Bytes (was darüber geht, fehlt am Ende). Nach der
+/// Zeitgrenze gibt es, was bis dahin kam, ohne `success`.
 pub fn output(mut cmd: Command, limit: Duration, max: u64, cancel: &AtomicBool) -> Option<Output> {
     let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
     let (out, err) = (child.stdout.take()?, child.stderr.take()?);
@@ -84,5 +117,6 @@ pub fn output(mut cmd: Command, limit: Duration, max: u64, cancel: &AtomicBool) 
     let (out, err) = (drain(out, max), drain(err, 64 << 10));
     let ended = wait(&mut child, limit, cancel);
     let (stdout, stderr) = (out.join().ok()?, err.join().ok()?);
-    Some(Output { success: ended.ok()??, stdout, stderr })
+    let ended = ended.ok()?;
+    Some(Output { success: ended == Some(true), cut: ended.is_none(), stdout, stderr })
 }

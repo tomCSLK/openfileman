@@ -1,6 +1,6 @@
 //! Text aus Dateien für die Inhaltssuche (Schritt 4b.4): Text und Code direkt (UTF-8, UTF-16 mit Kennung, sonst
 //! Windows-1252), Word/Excel/PowerPoint, LibreOffice und EPUB aus dem ZIP-Inhalt, PDF über `pdftotext`
-//! (Paket poppler-utils, eigener Prozess mit Zeitgrenze).
+//! (Paket poppler-utils, eigener Prozess in der Sandbox, mit Zeitgrenze).
 //!
 //! Der ausgelesene Text von PDF- und Office-Dateien wird gemerkt ([`TextCache`]), weil das Auslesen dauert;
 //! Text- und Code-Dateien werden bei jeder Suche frisch gelesen und nirgends abgelegt.
@@ -9,12 +9,12 @@ use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::query::TypeGroup;
+use crate::sandbox;
 
 /// Text- und Code-Dateien bis zu dieser Größe (darüber sind es Protokolle und Datenabzüge).
 pub const MAX_TEXT: u64 = 10 << 20;
@@ -117,43 +117,31 @@ fn cp1252(b: u8) -> char {
 
 // ─── PDF ───────────────────────────────────────────────────────────────────────────────────────────
 
-/// Ist `pdftotext` (poppler-utils) da? Ohne das werden PDF-Dateien ausgelassen.
-pub fn has_pdftotext() -> bool {
-    static FOUND: OnceLock<bool> = OnceLock::new();
-    *FOUND.get_or_init(|| {
-        std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("pdftotext").is_file()))
+/// Fehlt ein Programm für den Text aus PDF-Dateien? Dann werden sie ausgelassen.
+fn pdf_program_missing() -> Option<&'static str> {
+    static MISSING: OnceLock<Option<&'static str>> = OnceLock::new();
+    let there = |p: &str| gio::glib::find_program_in_path(p).is_some();
+    *MISSING.get_or_init(|| match () {
+        _ if !there("pdftotext") => Some("Paket poppler-utils fehlt"),
+        _ if !there("bwrap") => Some("Paket bubblewrap fehlt"),
+        _ => None,
     })
 }
 
-/// Text einer PDF-Datei (leer, wenn keiner darin oder die Datei kaputt bzw. verschlüsselt ist); `None`, wenn
-/// das Programm nicht startet.
+/// Warum PDF-Dateien ausgelassen werden, für die Oberfläche (wartet auf nichts).
+pub fn pdf_missing() -> Option<&'static str> {
+    pdf_program_missing().or_else(|| sandbox::known_blocked().then_some("das System lässt die Sandbox nicht zu"))
+}
+
+/// Text einer PDF-Datei, gelesen in der [`sandbox`] (leer, wenn keiner darin oder die Datei kaputt bzw. verschlüsselt
+/// ist); `None`, wenn das Programm fehlt.
 fn pdf_text(path: &Path) -> Option<String> {
-    let mut child = Command::new("pdftotext")
-        .args(["-q", "-enc", "UTF-8", "-nopgbrk"])
-        .arg(path)
-        .arg("-")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let out = child.stdout.take()?;
-    // Lesen im eigenen Faden, damit die Zeitgrenze auch greift, wenn nichts kommt
-    let reader = std::thread::spawn(move || {
-        let mut data = Vec::new();
-        let _ = out.take(MAX_OUT).read_to_end(&mut data);
-        data
-    });
-    let start = Instant::now();
-    let mut pause = Duration::from_millis(1);
-    while !reader.is_finished() && start.elapsed() < PDF_LIMIT {
-        std::thread::sleep(pause);
-        pause = (pause * 2).min(Duration::from_millis(20));
-    }
-    // beendet auch ein Programm, das noch schreibt, obwohl die Höchstmenge gelesen ist
-    let _ = child.kill();
-    let _ = child.wait();
-    Some(String::from_utf8_lossy(&reader.join().unwrap_or_default()).into_owned())
+    const INPUT: &str = "/tmp/datei.pdf";
+    let mut cmd = sandbox::command("pdftotext", path, INPUT, None)?;
+    cmd.args(["-q", "-enc", "UTF-8", "-nopgbrk", INPUT, "-"]);
+    // Abbrechen gibt es hier mit Absicht nicht, siehe [`TextCache::get`]
+    let out = sandbox::output(cmd, PDF_LIMIT, MAX_OUT, &AtomicBool::new(false));
+    Some(out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default())
 }
 
 // ─── Office ────────────────────────────────────────────────────────────────────────────────────────
@@ -397,7 +385,7 @@ impl TextCache {
         };
         let text = match source {
             Source::Text => return None,
-            Source::Pdf if !has_pdftotext() => return None,
+            Source::Pdf if pdf_program_missing().is_some() || sandbox::blocked() => return None,
             Source::Pdf => pdf_text(path)?,
             _ => office_text(path, source).unwrap_or_default(),
         };

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = remove ] && [ -f /etc/apparmor.d/openfileman ] && aa-enabled --quiet 2>/dev/null; then
+    apparmor_parser -R /etc/apparmor.d/openfileman 2>/dev/null || true
+fi

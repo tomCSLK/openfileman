@@ -853,7 +853,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      **B „Ordner mit Lupe“** gewählt. Eingebaut als `packaging/linux/icons/hicolor/` (farbig und einfarbig), im
      Menüeintrag, im Autostart (vorhandene Einträge bekommen das neue Symbol beim nächsten Start) und im Dialog „Info“.
      **Neue Vorschläge 2026-12-13** (Nutzer: wirkt klein, Ordner mit „o“ gewünscht): Tafel `ProgrammsymbolO`, SVG `e-` bis `i-`,
-     noch nicht entschieden. Das heutige füllt in der Leiste 26 × 25 von 32 Pixeln, die neuen etwa 29 × 27.
+     entschieden (Nutzer, 2026-12-13): **E „Ordner mit o“**, Einbau siehe 7.3a. Das heutige füllt in der Leiste 26 × 25 von 32 Pixeln, die neuen etwa 29 × 27.
      Beschreibung für die Softwareverwaltung: `packaging/linux/…metainfo.xml` (AppStream, englisch und deutsch); bei
      neuer Version oben einen Eintrag unter `releases` anlegen, ein Test achtet darauf.
      Geprüft im Ubuntu-24.04-Container (Basis von Zorin 18): Installieren, Aktualisieren, erneut Einspielen, Entfernen.
@@ -902,6 +902,24 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Abriegelung und neuen Tests. **Nicht geprüft:** Ziehen mit der Maus und Alt unter GNOME (Broadway kann kein Ziehen), das Menü
      selbst über `DM_ABLEGEN="…,fragen"`.
      Nicht im Entwurf: die zwei Zeilen im Kontextmenü, „Neu aus Vorlage …“, der Abschnitt „Aus Vorlage“ in „Neu“, das Frage-Menü.
+   - 7.3a **Symbol und Sandbox unter Ubuntu** (freigegeben vom Nutzer 2026-12-13, „go“ liegt vor; **noch nicht umgesetzt**, als
+     Erstes in der nächsten Sitzung, vor 7.4):
+     1. **Symbol E einbauen:** `docs/entwurf/symbol/e-ordner-o.svg` und `e-ordner-o-symbolic.svg` nach
+        `packaging/linux/icons/hicolor/{scalable,symbolic}/apps/`, ersetzt den Ordner mit Lupe. Prüfen: Leiste (32 px), App-Menü,
+        Dialog „Info“, hell und dunkel; Texte mit „Ordner mit Lupe“ nachziehen.
+     2. **AppArmor-Profil im Paket:** `/etc/apparmor.d/openfileman` nach dem Muster von Ubuntus `/etc/apparmor.d/nautilus`
+        (`abi <abi/4.0>`, `profile openfileman /usr/bin/openfileman flags=(unconfined) { userns, include if exists <local/openfileman> }`),
+        als Konfigurationsdatei, beim Einspielen laden und beim Entfernen entladen; ohne AppArmor darf nichts scheitern.
+        Annahme, noch zu prüfen: `bwrap` als Kindprozess behält das Profil und damit die Erlaubnis.
+     3. **Richtige Meldung:** gesperrte Sandbox erkennen (`bwrap` endet mit Fehler, bevor das Programm läuft) und beim Entpacken,
+        in der Schnellansicht (PDF, Archive) und bei Vorschaubildern als solche melden, nicht „Das Archiv ist leer“. Fehlversuche
+        deswegen nicht unter `thumbnails/fail` merken, sonst fehlen die Bilder auch nach dem Beheben.
+     4. **`pdftotext` der Inhaltssuche in die Sandbox** (`extract.rs`, über `sandbox::command`); Tempo vorher und nachher messen,
+        weil je PDF ein `bwrap` dazukommt.
+     5. **Prüfen bei GitHub** (Ubuntu 24.04, Sperre wie ab Werk): Paket bauen und einspielen, Vorschaubild, PDF-Seite und 7z mit dem
+        eingespielten Programm ohne das Abschalten der Sperre; dazu die Meldung ohne Profil. Die Unit-Tests laufen nicht als
+        `/usr/bin/openfileman`, sie brauchen das Abschalten in `ci.yml` weiter.
+     6. Danach README („On Ubuntu 24.04 …“), `SECURITY.md` (`pdftotext`) und `CHANGELOG.md` anpassen.
    - 7.4 **Ordnervergleich:** Unterordner mitvergleichen, bei „anders“ fragen, welche Seite gilt.
    - 7.5 **Bedienbarkeit:** Namen für Vorleseprogramme an allen Knöpfen ohne Text, hoher Kontrast, große Schrift,
      reduzierte Animationen. Dazu die Mindestbreite: Das Fenster lässt sich nicht schmaler als rund 1140 px ziehen (aufgefallen
@@ -918,7 +936,7 @@ Dateien eines erfundenen Benutzers „alex“ und entstehen in einer Abriegelung
 Kein `cargo fmt` (der Code folgt nicht dem rustfmt-Standard).
 **Befunde der CI** (Ubuntu 24.04): Dort sperrt AppArmor ab Werk die Sandbox (`kernel.apparmor_restrict_unprivileged_userns=1`; Zorin
 schaltet das ab; Ubuntu selbst gibt „Dateien“ mit dem Profil `/etc/apparmor.d/nautilus` frei), also keine Vorschaubilder, PDF-Seiten, 7z/RAR; beim Entpacken erscheint dann fälschlich „Das Archiv ist
-leer“. Steht in der README, behoben ist es nicht (Vorschlag: gleiches Profil `/etc/apparmor.d/openfileman` im Paket und richtige Meldung, nach „go“).
+leer“. Steht in der README, behoben ist es nicht (Vorschlag: gleiches Profil `/etc/apparmor.d/openfileman` im Paket und richtige Meldung; freigegeben, Schritt 7.3a).
 Ebenso offen: `pdftotext` der Inhaltssuche läuft ohne Sandbox.
 **Offen, nur auf Ansage:** umschalten; direkt danach in GitHub „Private vulnerability reporting“ einschalten (`SECURITY.md`
 verweist darauf, geht erst bei öffentlichen Repos). Das macht der Nutzer später (2026-12-13).

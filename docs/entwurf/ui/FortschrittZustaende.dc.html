@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>openfileman – Fortschrittsfenster, Zustände</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; min-height: 1040px; box-sizing: border-box; padding: 28px 24px; background: #cfd3da; font-family: Inter, system-ui, sans-serif; color: #1f1f23; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px 20px">
+<div style="flex: none; width: 440px; max-width: 100%; min-height: 430px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 14px; font-weight: 600">Kompakt: „Weniger Details“, wird gemerkt</h2>
+<dc-import name="Fortschrittsfenster" zustand="kompakt" dark="{{ false }}" hint-size="440px,370px"></dc-import>
+</div>
+<div style="flex: none; width: 440px; max-width: 100%; min-height: 430px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 14px; font-weight: 600">Angehalten</h2>
+<dc-import name="Fortschrittsfenster" zustand="pause" dark="{{ false }}" hint-size="440px,370px"></dc-import>
+</div>
+<div style="flex: none; width: 440px; max-width: 100%; min-height: 430px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 14px; font-weight: 600">Dunkel</h2>
+<dc-import name="Fortschrittsfenster" zustand="laeuft" dark="{{ true }}" hint-size="440px,370px"></dc-import>
+</div>
+<div style="flex: none; width: 440px; max-width: 100%; min-height: 430px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 14px; font-weight: 600">Rückfrage bei gleichen Namen</h2>
+<dc-import name="Fortschrittsfenster" zustand="frage" dark="{{ false }}" hint-size="440px,370px"></dc-import>
+</div>
+<div style="flex: none; width: 440px; max-width: 100%; min-height: 430px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 14px; font-weight: 600">Mehrere Aufträge, ein Fenster</h2>
+<dc-import name="Fortschrittsfenster" zustand="mehrere" dark="{{ false }}" hint-size="440px,370px"></dc-import>
+</div>
+<div style="flex: none; width: 440px; max-width: 100%; min-height: 430px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 14px; font-weight: 600">Nur bei Problemen bleibt es am Ende offen</h2>
+<dc-import name="Fortschrittsfenster" zustand="fehler" dark="{{ false }}" hint-size="440px,370px"></dc-import>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1040}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

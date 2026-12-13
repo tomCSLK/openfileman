@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>openfileman – Fortschrittsfenster beim Kopieren</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px; box-sizing: border-box; position: relative; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; font-size: 13px; color: #1f1f23; background: #ffffff; overflow: hidden">
+<header style="display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px; background: #f3f3f5; border-bottom: 1px solid #dadade">
+<span style="color: #5c5c62">NAS ›</span><span style="font-weight: 600">Fotos</span>
+</header>
+<main style="flex: 1; min-height: 0; padding: 8px 6px; display: flex; flex-direction: column">
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="12">
+<div style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 14px; border-radius: 6px; background: {{r.bg}}; box-shadow: {{r.ring}}; color: {{r.fg}}">
+<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="{{r.shape}}" fill="{{r.fill}}"></path></svg>
+<span style="flex: 1">{{r.name}}</span><span style="width: 150px; color: #5c5c62">{{r.date}}</span>
+</div>
+</sc-for>
+</main>
+<footer style="display: flex; align-items: center; gap: 16px; height: 30px; padding: 0 14px; background: #f3f3f5; border-top: 1px solid #dadade; font-size: 12px; color: #5c5c62">
+<span>12 Elemente · 1 ausgewählt</span>
+<div style="flex: 1"></div>
+<button style="display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 10px; border: 0; border-radius: 12px; background: #dde9fa; color: #174f9e; font: inherit; font-weight: 600; box-shadow: inset 0 0 0 1px #3584e4">Übertragungen: 1 aktiv · 42 %</button>
+</footer>
+<div style="position: absolute; top: 230px; left: 50%; margin-left: -220px; width: 440px">
+<dc-import name="Fortschrittsfenster" zustand="laeuft" hint-size="440px,370px"></dc-import>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dirShape = 'M2.5 6.5A1.5 1.5 0 0 1 4 5h5l2 2h9A1.5 1.5 0 0 1 21.5 8.5v10A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5z';
+    const fileShape = 'M6 2.5h8l4.5 4.5v14.5H6z';
+    const names = [
+      ['Ausflug 2024', '14.07.2024 18:22', 1], ['Ausflug 2025', '02.08.2025 16:53', 1], ['Jubiläum', '11.05.2025 14:32', 1],
+      ['Sommerfest 2025', '24.08.2025 17:40', 1], ['Sommerfest 2026', 'Heute 14:02', 1, 1], ['Weihnachtsfeier', '15.12.2025 09:12', 1],
+      ['Wanderung', '03.10.2026 12:58', 1], ['Gruppenbild.jpg', '21.09.2026 07:29'], ['Plakat alt.png', '12.09.2026 12:11'],
+      ['Titelbild.jpg', '30.08.2026 09:50'], ['Übersicht.ods', '29.08.2026 09:03'], ['Zugriff.txt', '01.02.2026 11:24'],
+    ];
+    const rows = names.map(([name, date, dir, sel]) => ({
+      name, date,
+      shape: dir ? dirShape : fileShape,
+      fill: dir ? '#5294e2' : '#c8c8cc',
+      fg: '#1f1f23',
+      bg: sel ? '#dde9fa' : 'transparent',
+      ring: sel ? 'inset 0 0 0 1px #3584e4' : 'none',
+    }));
+    return { rows };
+  }
+}
+</script>
+</body>
+</html>

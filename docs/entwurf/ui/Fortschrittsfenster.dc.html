@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>openfileman – Fortschrittsfenster</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<section role="dialog" aria-label="{{titel}}" style="width: 100%; box-sizing: border-box; border-radius: 12px; background: {{c.win}}; color: {{c.fg}}; color-scheme: {{c.scheme}}; box-shadow: 0 0 0 1px {{c.border}}, 0 14px 40px rgba(0,0,0,0.28); font-family: Inter, system-ui, sans-serif; font-size: 13px; overflow: hidden">
+<header style="display: grid; grid-template-columns: 24px minmax(0, 1fr) 24px; align-items: center; gap: 8px; height: 40px; padding: 0 10px; background: {{c.head}}; border-bottom: 1px solid {{c.border}}">
+<span></span>
+<span style="text-align: center; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{titel}}</span>
+<button aria-label="Fenster schließen, Übertragung läuft weiter" title="Schließen, läuft im Hintergrund weiter" style="width: 24px; height: 24px; border: 0; border-radius: 12px; background: {{c.btn}}; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</header>
+
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 14px 16px">
+<div style="display: flex; align-items: center; gap: 8px">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{was}} <span style="color: {{c.dim}}">nach</span> <span style="color: {{c.link}}; font-weight: 600">{{nach}}</span></span>
+<span style="font-size: 20px; font-weight: 600; color: {{standFarbe}}">{{stand}}</span>
+</div>
+<sc-if value="{{aktiv}}" hint-placeholder-val="{{ true }}">
+<button aria-label="{{pauseName}}" title="{{pauseName}}" style="width: 34px; height: 34px; border: 0; border-radius: 8px; background: {{c.btn}}; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{pauseD}}"></path></svg></button>
+</sc-if>
+</div>
+
+<sc-if value="{{balken}}" hint-placeholder-val="{{ false }}">
+<span role="progressbar" aria-label="Fortschritt" aria-valuenow="{{proz}}" style="display: block; height: 8px; border-radius: 4px; background: {{c.track}}"><span style="display: block; width: {{breite}}; height: 8px; border-radius: 4px; background: {{farbe}}"></span></span>
+<span style="color: {{c.dim}}; font-variant-numeric: tabular-nums">{{kurz}}</span>
+</sc-if>
+
+<sc-if value="{{diagramm}}" hint-placeholder-val="{{ true }}">
+<svg role="img" aria-label="Verlauf der Geschwindigkeit, {{stand}}, {{tempo}}" viewBox="0 0 408 112" style="width: 100%; height: auto; display: block; border-radius: 8px; background: {{c.view}}; box-shadow: inset 0 0 0 1px {{c.border}}">
+<path d="M0 28H408M0 56H408M0 84H408M40.8 0V112M81.6 0V112M122.4 0V112M163.2 0V112M204 0V112M244.8 0V112M285.6 0V112M326.4 0V112M367.2 0V112" fill="none" stroke="{{c.grid}}" stroke-width="1"></path>
+<path d="M0 0H{{x}}V112H0z" fill="{{farbe}}" fill-opacity="{{deckHell}}"></path>
+<path d="{{flaeche}}" fill="{{farbe}}" fill-opacity="{{deck}}"></path>
+<path d="{{linie}}" fill="none" stroke="{{farbe}}" stroke-width="2" stroke-linejoin="round"></path>
+<path d="M0 {{y}}H408" fill="none" stroke="{{c.fg}}" stroke-width="1"></path>
+<text x="400" y="{{yText}}" text-anchor="end" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="{{c.fg}}">{{tempoText}}</text>
+</svg>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<sc-for list="{{zeilen}}" as="z" hint-placeholder-count="4">
+<div style="display: flex; gap: 8px"><span style="width: 84px; flex: none; color: {{c.dim}}">{{z.k}}</span><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums">{{z.v}}</span></div>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{frage}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 10px; margin: 0 -16px -14px; padding: 12px 16px 14px; background: {{c.warnBg}}; border-top: 1px solid {{c.border}}">
+<div style="display: flex; align-items: center; gap: 8px; font-weight: 600; color: {{c.warnFg}}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 3l10 18H2zM12 10v5M12 18h.01"></path></svg>„IMG_4812.jpg“ gibt es im Ziel schon</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; font-size: 12px">
+<span><span style="color: {{c.dim}}">Neu:</span> 4,2 MB · Heute 14:02</span>
+<span><span style="color: {{c.dim}}">Im Ziel:</span> 4,1 MB · 12.09.2026</span>
+</div>
+<div style="display: flex; gap: 6px; flex-wrap: wrap">
+<button style="height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: #1c62c4; color: #ffffff; font: inherit; font-weight: 600">Ersetzen</button>
+<button style="height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: {{c.btn}}; color: {{c.fg}}; font: inherit; white-space: nowrap">Beide behalten</button>
+<button style="height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: {{c.btn}}; color: {{c.fg}}; font: inherit; white-space: nowrap">Überspringen</button>
+</div>
+<label style="display: flex; align-items: center; gap: 6px; font-size: 12px"><input type="checkbox" style="margin: 0"> Für alle 4 Konflikte dieser Übertragung</label>
+</div>
+</sc-if>
+
+<sc-if value="{{fehler}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 8px; background: {{c.warnBg}}">
+<sc-for list="{{fehlerListe}}" as="f" hint-placeholder-count="2">
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">{{f.name}}</span><span style="color: {{c.dim}}">{{f.grund}}</span></div>
+</sc-for>
+</div>
+</sc-if>
+</div>
+
+<sc-if value="{{warten}}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{wartende}}" as="w" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid {{c.border}}">
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><strong>{{w.was}}</strong> · {{w.ziel}}</span><span style="font-size: 12px; color: {{c.dim}}">{{w.stand}}</span></span>
+<button aria-label="Abbrechen" title="Abbrechen" style="width: 30px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+</sc-for>
+</sc-if>
+
+<footer style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: {{c.head}}; border-top: 1px solid {{c.border}}">
+<sc-if value="{{aktiv}}" hint-placeholder-val="{{ true }}">
+<button onClick="{{umschalten}}" aria-expanded="{{offen}}" style="display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: {{c.fg}}; font: inherit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{pfeil}}"></path></svg>{{detailName}}</button>
+</sc-if>
+<span style="flex: 1"></span>
+<button style="height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: {{c.btn}}; color: {{c.fg}}; font: inherit; white-space: nowrap">{{schluss}}</button>
+<sc-if value="{{aktiv}}" hint-placeholder-val="{{ true }}">
+<button style="height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: {{c.btn}}; color: {{c.fg}}; font: inherit; white-space: nowrap">Abbrechen</button>
+</sc-if>
+</footer>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"zustand":{"editor":"enum","default":"laeuft","options":["laeuft","kompakt","pause","frage","mehrere","fehler"]},"dark":{"editor":"boolean","default":false},"$preview":{"width":440,"height":390}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dark = !!this.props.dark;
+    const z = this.props.zustand ?? 'laeuft';
+    const c = dark
+      ? { win: '#242428', head: '#2c2c30', view: '#1e1e21', fg: '#f2f2f4', dim: '#a9a9ae', border: '#3d3d43', btn: '#3a3a40', track: '#45454b', grid: '#2e2e33', link: '#86b6ef', warnBg: '#3a2c1c', warnFg: '#ffbe6f', scheme: 'dark' }
+      : { win: '#fafafb', head: '#f3f3f5', view: '#ffffff', fg: '#1f1f23', dim: '#5c5c62', border: '#dadade', btn: '#e3e3e6', track: '#d4d4d8', grid: '#ececef', link: '#1c62c4', warnBg: '#fff6ec', warnFg: '#8a4300', scheme: 'light' };
+    const proz = z === 'mehrere' ? 71 : z === 'fehler' ? 100 : 42;
+    const offen = (this.state && this.state.offen) ?? (z !== 'kompakt' && z !== 'frage');
+    const aktiv = z !== 'fehler';
+    const gelb = z === 'pause' || z === 'frage';
+    const farbe = gelb ? (dark ? '#e5a50a' : '#b27a00') : '#3584e4';
+
+    // Verlauf: waagerecht der Anteil der Übertragung, senkrecht die Geschwindigkeit (oben 160 MB/s)
+    const werte = [22, 64, 92, 108, 112, 109, 115, 121, 118, 104, 71, 46, 52, 83, 110, 119, 123, 117, 120, 116, 118, 118,
+      112, 96, 88, 101, 115, 122, 124, 119, 117, 121, 118, 114, 118, 118, 118];
+    const n = Math.round(proz / 2) + 1;
+    const x = Math.round(408 * proz) / 100;
+    const punkte = Array.from({ length: n }, (_, i) => [(x * i / (n - 1)).toFixed(1), (112 - werte[i % werte.length] * 0.7).toFixed(1)]);
+    const linie = 'M' + punkte.map(p => p.join(' ')).join('L');
+    const tempoWert = werte[(n - 1) % werte.length];
+    const y = z === 'pause' ? 111 : Math.round((112 - tempoWert * 0.7) * 10) / 10;
+    const tempo = z === 'pause' ? 'angehalten' : tempoWert + ' MB/s';
+
+    const titel = { pause: 'Angehalten bei 42 % – Kopieren', frage: 'Eine Frage – Kopieren', mehrere: '71 % – Kopieren, 2 warten', fehler: 'Mit Hinweisen fertig – Kopieren' }[z] || '42 % – Kopieren';
+    return {
+      c, titel, proz, offen: offen ? 'true' : 'false', aktiv, farbe,
+      was: z === 'fehler' ? '3.410 von 3.412 Elementen' : '3.412 Elemente',
+      nach: 'NAS › Fotos',
+      stand: { pause: '42 % · angehalten', frage: '42 % · wartet auf Antwort', fehler: '2 Elemente nicht kopiert' }[z] || proz + ' % fertig',
+      standFarbe: z === 'fehler' || gelb ? c.warnFg : c.fg,
+      balken: aktiv && !offen, breite: proz + '%',
+      kurz: gelb ? '6,0 von 14,3 GB' : proz === 71 ? '10,2 von 14,3 GB · 118 MB/s · noch etwa 35 Sek.' : '6,0 von 14,3 GB · ' + tempoWert + ' MB/s · noch etwa 1 Min.',
+      diagramm: aktiv && offen,
+      x, linie, flaeche: linie + 'L' + x + ' 112L0 112z', y, yText: y - 6, tempo,
+      tempoText: z === 'pause' ? 'angehalten' : 'Geschwindigkeit: ' + tempo,
+      deck: dark ? 0.5 : 0.38, deckHell: dark ? 0.16 : 0.12,
+      zeilen: [
+        { k: 'Von', v: 'Bilder › Sommerfest 2026' },
+        { k: 'Datei', v: 'IMG_4812.jpg' },
+        { k: 'Restzeit', v: z === 'pause' ? '–' : proz === 71 ? 'etwa 35 Sekunden' : 'etwa 1 Minute' },
+        { k: 'Verbleibend', v: proz === 71 ? '989 Elemente (4,1 GB von 14,3 GB)' : '1.978 Elemente (8,3 GB von 14,3 GB)' },
+      ],
+      pauseName: z === 'pause' ? 'Fortsetzen' : 'Pausieren',
+      pauseD: z === 'pause' ? 'M8 5l11 7-11 7z' : 'M8 5v14M16 5v14',
+      frage: z === 'frage',
+      fehler: z === 'fehler',
+      fehlerListe: [
+        { name: 'Belege/Kasse.ods', grund: 'Keine Berechtigung zum Lesen' },
+        { name: 'Video/Einmarsch.mp4', grund: 'Datei wurde während des Kopierens geändert' },
+      ],
+      warten: z === 'mehrere',
+      wartende: [
+        { was: 'Verschieben', ziel: 'Ordner „Belege 2026“ → USB-Stick', stand: 'wartet, startet nach der Übertragung darüber' },
+        { was: 'Entpacken', ziel: 'verein-backup.tar.gz → Dokumente', stand: 'wartet' },
+      ],
+      umschalten: () => this.setState({ offen: !offen }),
+      pfeil: offen ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6',
+      detailName: offen ? 'Weniger Details' : 'Mehr Details',
+      schluss: aktiv ? 'Im Hintergrund' : 'Schließen',
+    };
+  }
+}
+</script>
+</body>
+</html>

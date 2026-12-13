@@ -999,7 +999,19 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      mit 0.3.2). Strg+Q und Alt+F4 lösen es nicht aus, das offene Menü nimmt sie nicht an. Die Prüfhilfe schließt Menüs jetzt vorher.
    Nicht enthalten, nur auf Wunsch: mehrteilige Archive, Lesezeichen in der Seitenleiste (2026-12-11 nicht gewählt).
 
-8. **Mehrsprachige Oberfläche** (Wunsch des Nutzers 2026-12-13, **als Nächstes**, vor 7.7c; Schritte vorgeschlagen, Umsetzung erst nach „go“).
+   - 7.8 **Fortschrittsfenster beim Kopieren** (Wunsch des Nutzers 2026-12-13, **vor Phase 8**). **Entwurf 2026-12-13** auf der Leinwand
+     (`Fortschritt`, `FortschrittZustaende`, `Fortschrittsfenster`), **abgenommen** am selben Tag, Umsetzung erst nach „go“:
+     - Eigenes kleines Fenster, nicht sperrend, ein Fenster für alle Aufträge. Es öffnet sich bei Kopieren, Verschieben, Entpacken und
+       Komprimieren nach 1 s und schließt sich am Ende selbst; nur mit Fehlern bleibt es offen und nennt sie.
+     - Diagramm wie bei Windows: waagerecht der Anteil der Übertragung, senkrecht die Geschwindigkeit, Linie für das aktuelle Tempo; dazu Ziel, Quelle,
+       Datei, Restzeit, Verbleibendes. „Weniger Details“ zeigt nur den Balken und wird gemerkt. Dafür den Verlauf je Auftrag ganz merken (bisher 3 s).
+     - „Im Hintergrund“, × und Esc schließen nur das Fenster, „Abbrechen“ beendet den Auftrag. Der Knopf „Übertragungen“ und seine Karte
+       bleiben und zeigen dasselbe. Konfliktfragen erscheinen im Fenster, wenn es offen ist, sonst in der Karte wie bisher.
+     - Kein Knopf ist vorbelegt, damit Enter beim Aufgehen nichts auslöst. Wo das Fenster aufgeht, bestimmt unter Wayland GNOME (über dem
+       Hauptfenster); es bleibt darüber und lässt sich verschieben.
+     - Schalter in den Einstellungen („Allgemein“): „Fortschrittsfenster zeigen“, Vorgabe an.
+
+8. **Mehrsprachige Oberfläche** (Wunsch des Nutzers 2026-12-13, nach 7.8 und vor 7.7c; Schritte vorgeschlagen, Umsetzung erst nach „go“).
    Anlass: Das Repo ist öffentlich, die Oberfläche gibt es nur auf Deutsch.
    **Bestand** (grob gezählt): rund 900 Textstellen, etwa 680 verschiedene Texte, davon gut 140 mit eingesetzten Werten; die meisten in
    `fileops.rs`, `window.rs`, `shortcuts.rs`, `quicklook.rs`, `search.rs`. Gut 100 stecken in `dm-core` (Fehlermeldungen, Dateiarten).

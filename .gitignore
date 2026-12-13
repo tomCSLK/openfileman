@@ -1,12 +1,9 @@
 # Nie ins Repo
 /CLAUDE.local.md
 .claude/settings.local.json
-# Lokales Hilfsskript für die Arke-Probe (zeigt auf den Scratchpad)
-/arke-probe-starten.sh
+# Beilage für den Umzug auf einen anderen Rechner (persönliche Dateien)
+/umzug/
 
 # Bau und Testdaten
 target/
 **/*.rs.bk
-# Reste der entfernten Prototypen (Bau, 100 000 Testdateien)
-/prototyp/
-/prototyp-cosmic/

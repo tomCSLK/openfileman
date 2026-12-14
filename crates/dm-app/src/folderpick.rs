@@ -71,9 +71,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, o: Options, start: &gio::File, done:
     let cancel = gtk::Button::with_label(&tr!("action-cancel"));
     let accept = gtk::Button::with_label(&o.accept);
     accept.add_css_class("suggested-action");
-    let header = adw::HeaderBar::builder().show_start_title_buttons(false).show_end_title_buttons(false).build();
-    header.pack_start(&cancel);
-    header.pack_end(&accept);
+    let header = adw::HeaderBar::new();
 
     // Orte
     let places = gtk::ListBox::new();
@@ -134,10 +132,14 @@ pub fn show(parent: &impl IsA<gtk::Widget>, o: Options, start: &gio::File, done:
     let target = gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(pango::EllipsizeMode::Start).build();
     let note = gtk::Label::builder().xalign(1.0).visible(false).build();
     note.add_css_class("error");
-    let foot = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    foot.add_css_class("dm-pick-foot");
-    foot.append(&target);
-    foot.append(&note);
+    // Knöpfe unten rechts wie im Auswahldialog für andere Programme (10.1)
+    let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    for w in [target.upcast_ref::<gtk::Widget>(), note.upcast_ref(), cancel.upcast_ref(), accept.upcast_ref()] {
+        line.append(w);
+    }
+    let foot = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    foot.add_css_class("dm-choose-foot");
+    foot.append(&line);
 
     let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     body.append(&left);

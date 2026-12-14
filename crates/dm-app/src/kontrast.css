@@ -5,7 +5,8 @@ columnview.dm-list > header > button > box,
 .dm-dim, .dm-statusbar, .dm-caption, .dm-count, .dm-empty, .dm-offline label,
 .dm-pv-dim, .dm-pv-caption, .dm-menu-key, .dm-net-state, .dm-net-check,
 .dm-bigsearch-hint, .dm-scopes > button, .dm-search-status, .dm-facet-title, .dm-facet-count,
-.dm-app-section, .dm-snippet, .dm-hint, .dm-prefs row label.subtitle {
+.dm-app-section, .dm-snippet, .dm-hint, .dm-prefs row label.subtitle,
+.dm-choose-app, .dm-choose-status, .dm-choose-scopes > label {
   color: currentColor;
   opacity: 1;
 }
@@ -16,13 +17,14 @@ row.dm-prop > box.header > box.title > label.title { opacity: 1; }
 listview.dm-tree treeexpander expander, button.dm-eject { opacity: 1; }
 .dm-found:hover .dm-count, .dm-found:focus-within .dm-count { opacity: 0; }
 .dm-tag { color: @window_fg_color; }
+.dm-pale label { color: alpha(currentColor, 0.8); }
 
 /* Linien */
 .dm-commandbar, .dm-statusbar, .dm-tabbar, .dm-preview, .dm-panel-head, .dm-search-header, .dm-chiprow,
 .dm-facets-scroll, columnview.dm-list > header, .dm-quick-head, .dm-quick-foot, .dm-quick-media, .dm-archive-head,
 .dm-transfers-head, .dm-transfer, .dm-quickbar, .dm-text-note, .dm-md-table, .dm-md-table label, .dm-kbd,
 .dm-compare-bar, .dm-progress-head, .dm-progress-foot, .dm-progress-wait, .dm-progress .dm-conflict,
-.dm-tab-view.split .dm-panel.left {
+.dm-choose-foot, .dm-tab-view.split .dm-panel.left {
   border-color: alpha(currentColor, 0.6);
 }
 .dm-tab-view.split .dm-panel:not(.active) { border-top-color: alpha(currentColor, 0.6); }
@@ -37,7 +39,7 @@ columnview.dm-list > listview > row:selected, gridview.dm-grid > child:selected 
   box-shadow: inset 0 0 0 2px @accent_color;
 }
 listview.dm-tree > row:selected, .dm-sidebar button.dm-current, .dm-viewswitch button:checked,
-.dm-commandbar button.dm-toggle:checked, .dm-scopes > button:checked, button.dm-facet.on, .dm-prefs-tab:checked,
+.dm-commandbar button.dm-toggle:checked, .dm-scopes > button:checked, .dm-choose-scopes > button:checked, button.dm-facet.on, .dm-prefs-tab:checked,
 .dm-quick-foot button.on, button.dm-menu-item:focus, button.dm-quick:focus {
   box-shadow: inset 0 0 0 2px @accent_color;
 }
@@ -49,6 +51,6 @@ listview.dm-tree > row:selected, .dm-sidebar button.dm-current, .dm-viewswitch b
   color: @view_fg_color;
   box-shadow: inset 0 0 0 1px currentColor;
 }
-.dm-chip, .dm-chip-add > button { box-shadow: inset 0 0 0 1px currentColor; }
+.dm-chip, .dm-chip-add > button, .dm-choose-scopes > button:not(:checked) { box-shadow: inset 0 0 0 1px currentColor; }
 .dm-dot { background-color: transparent; box-shadow: inset 0 0 0 2px currentColor; }
 .dm-dot.ok { background-color: currentColor; }

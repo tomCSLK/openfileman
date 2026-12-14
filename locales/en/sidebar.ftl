@@ -13,6 +13,9 @@ side-settings = Settings (Ctrl+Comma)
 ## Drives
 
 side-drives = Drives
+# In the file chooser: folders of the open tabs, below them drives and network drives
+side-open-here = Open in openfileman
+side-drives-network = Drives and network
 # The drive that holds the system
 side-system = System
 side-usage = Usage

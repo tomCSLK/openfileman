@@ -339,7 +339,7 @@ fn own_id() -> String {
     format!("{}.desktop", crate::APP_ID)
 }
 
-fn app_by_id(id: &str) -> Option<gio::AppInfo> {
+pub(crate) fn app_by_id(id: &str) -> Option<gio::AppInfo> {
     gio::AppInfo::all().into_iter().find(|a| a.id().is_some_and(|i| i == id))
 }
 
@@ -378,6 +378,10 @@ pub fn set_manager(app: &adw::Application, own: bool) -> Result<(), String> {
         }
     } else {
         previous().ok_or_else(|| tr!("settings-manager-none"))?.set_as_default_for_type(FOLDER).map_err(fail)?;
+    }
+    // Der Auswahldialog für andere Programme gehört dazu (10.1), lässt sich danach aber einzeln umstellen
+    if crate::portal::installed() && crate::portal::is_on() != own {
+        crate::portal::set(own)?;
     }
     set_background(app, own)
 }

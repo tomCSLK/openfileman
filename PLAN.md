@@ -1161,6 +1161,31 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      - Geprüft: `DM_MASSE=2` über alle Ansichten ohne `SCHIEF`; Bilder in Zorin und Adwaita, hell/dunkel, hoher Kontrast; 680 px auf Deutsch und Englisch, auch mit
        Schrift 150 %; echte Maus (Tabs ziehen, schließen, Datei auf Tab, Fenster ziehen, Server merken). Bekannt: mit künstlich verlängerten Texten braucht
        der geteilte Vergleich 699 statt 680 px (keine der beiden Sprachen betroffen).
+10. **openfileman im ganzen System** (Wunsch des Nutzers 2026-12-14: auch beim Hochladen im Browser usw. nur noch openfileman). Umsetzung je Schritt nach „go“.
+   - *Befund (nur gelesen):* Der Dialog in Brave und Chrome ist nicht „Dateien“, sondern der von `xdg-desktop-portal-gnome`. Ersetzbar über eine eigene
+     `.portal`-Datei (`org.freedesktop.impl.portal.FileChooser`: OpenFile, SaveFile, SaveFiles) und `portals.conf`; die des Nutzers in `~/.config/xdg-desktop-portal/`
+     ersetzt die des Systems ganz, muss also `default=gnome;gtk;` und `Secret` mitführen. Fest auf `nautilus`: Rechtsklick auf den Startknopf (`zorin-taskbar`,
+     `zorin-menu`), „Dateien öffnen“ beim USB-Symbol (`drive-menu`, über `org.gnome.Nautilus.desktop`), Suche im Startmenü (Suchanbieter), Leertaste auf dem
+     Desktop (`org.gnome.NautilusPreviewer`), Kopieren und Löschen auf dem Desktop (`org.gnome.Nautilus`, nicht ersetzbar). LibreOffice hat einen eigenen GTK3-Dialog.
+   - 10.1 **Auswahldialog**: Entwurf 2026-12-14 auf der Leinwand (`Auswahl`, `AuswahlSpeichern`, `AuswahlDunkel`, `AuswahlFaelle`, `Auswahlfenster`), am selben Tag
+     abgenommen mit dem Zusatz „ausklappbare Ordner in der Seitenleiste“; **umgesetzt 2026-12-14, Test durch den Nutzer offen** (Testpaket `0.5.3~test1-1`; wirkt erst mit installiertem Paket).
+     - *Aufbau:* `chooser.rs` (Fenster), `portal.rs` (Dienst `org.freedesktop.impl.portal.desktop.openfileman`), `choose.rs` (Dateitypen, Namen), `portals.rs`
+       (`portals.conf` des Nutzers). Das Paket bringt `openfileman.portal` (`UseIn=` leer, also nie von allein) und die D-Bus-Datei mit.
+     - *Einschalten:* Einstellungen › Allgemein › „Auswahldialog im ganzen System“; „openfileman verwenden“ und „Zurück zu …“ schalten ihn mit um. Schreibt
+       `~/.config/xdg-desktop-portal/…-portals.conf` (vorhandenes bleibt, selbst Angelegtes wird beim Ausschalten gelöscht) und startet das Portal neu. Fehlt
+       openfileman später, nimmt das Portal von selbst wieder den Dialog von GNOME.
+     - *Erkenntnisse zum Portal 1.18.4:* Aus einer Liste nimmt es nicht den ersten, sondern den zur Oberfläche passenden Eintrag, deshalb steht dort nur
+       `openfileman`. Es startet unseren Dienst schon beim eigenen Start und wartet auf ihn, GTK wartet beim Laden auf das Portal: Der Dienst läuft darum in einem
+       eigenen Faden und meldet sich vor GTK an (`portal::announce`). Ohne Fenster endet er nach 60 s.
+     - *„Ordner wählen“ (7.7a):* Knöpfe jetzt ebenfalls unten rechts, oben nur noch Titel und Schließen.
+     - *Abweichungen vom Entwurf:* „Zuletzt verwendet“ fehlt beim Speichern und Ordnerwählen (dorthin lässt sich nichts speichern); Treffer der Suche immer als Liste;
+       Zeilenhöhe, Suchfeld und Pfadleiste wie im Hauptfenster; die Vorschau nennt bei PDF keine Seitenzahl.
+     - *Nebenbei korrigiert:* Hinweise mit „&“ im Text blieben leer (`access::toast`). Strg+Q im Hauptfenster lässt Auswahldialoge anderer Programme offen.
+     - *Geprüft* mit echten Tasten und Maus in einer abgeschotteten GNOME-Sitzung über das echte Portal: alle Fälle (öffnen, mehrere, speichern, ersetzen, freier Name,
+       Dateityp wechseln, Ordner, SaveFiles, Zusatzfelder, Schließen von außen, kein Schreibrecht), Chrome (hochladen, herunterladen), Schalter in den
+       Einstellungen, dunkel, hoher Kontrast, Schrift 150 %, Englisch, 660 × 440. *Nicht geprüft:* Brave, Firefox, Flatpak-Programme, Netzlaufwerke im Dialog,
+       Vorlesen, Neustart des Portals über systemd, „für PROGRAMM“ im Titel (in der Prüfsitzung kennt das Portal den Namen des Browsers nicht).
+   - 10.2 Suche im Startmenü und in der Übersicht. 10.3 Restliche Stellen (USB-Symbol, Startknopf, Vorschau auf dem Desktop).
 
 **Vorbereitung auf das öffentliche Repo** (Auftrag des Nutzers 2026-12-13, umgesetzt am selben Tag; Aufbau wie bei den
 Schwesterprojekten): README auf Englisch mit Bildern (`docs/images/`), `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`,

@@ -182,6 +182,12 @@ pub struct Preview {
     current: RefCell<Option<(gio::File, bool, String)>>,
     category: Cell<Option<Category>>,
     on_open: RefCell<Option<OpenFn>>,
+    /// Auswahldialog (10.1): nur ansehen
+    plain: Cell<bool>,
+    /// Dort statt der Tabelle: Maße bzw. Inhalt, darunter das Datum
+    note: gtk::Label,
+    /// Breite für das Bild
+    art_w: Cell<i32>,
     notify: Rc<dyn Fn(&str)>,
 }
 
@@ -208,6 +214,9 @@ impl Preview {
         let head = gtk::Box::new(gtk::Orientation::Vertical, 2);
         head.append(&name);
         head.append(&sub);
+        let note = gtk::Label::builder().xalign(0.0).wrap(true).visible(false).build();
+        note.add_css_class("dm-pv-dim");
+        head.append(&note);
 
         let open = gtk::Button::with_label(&tr!("action-open"));
         open.add_css_class("suggested-action");
@@ -264,6 +273,9 @@ impl Preview {
             current: RefCell::new(None),
             category: Cell::new(None),
             on_open: RefCell::new(None),
+            plain: Cell::new(false),
+            note,
+            art_w: Cell::new(ART_W),
             notify: Rc::new(notify),
         });
 
@@ -297,6 +309,16 @@ impl Preview {
     /// „Öffnen“: Ordner im Tab öffnen bzw. Datei mit der Standardanwendung (setzt das Fenster).
     pub fn connect_open(&self, f: impl Fn(gio::File, bool) + 'static) {
         *self.on_open.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Schmale Form für den Auswahldialog, ohne „Öffnen“ und „Öffnen mit“.
+    pub fn set_plain(&self, width: i32) {
+        self.plain.set(true);
+        self.props.set_visible(false);
+        // Innenabstand wie in `.dm-preview.plain`, dazu die Trennlinie
+        self.art_w.set(width - 29);
+        self.root.set_width_request(width);
+        self.root.add_css_class("plain");
     }
 
     /// Ein- oder ausgeblendet; ausgeblendet lädt er nichts.
@@ -382,7 +404,7 @@ impl Preview {
                 let kind = format::kind(&entry);
                 self.sub.set_text(&if dir { kind.clone() } else { format!("{kind} · {}", glib::format_size(entry.size)) });
                 self.sub.set_visible(true);
-                self.buttons.set_visible(entry.trashed.is_none());
+                self.buttons.set_visible(entry.trashed.is_none() && !self.plain.get());
                 self.open.set_label(&tr!("action-open"));
                 if !dir {
                     self.find_program(&file, entry.size, generation);
@@ -413,6 +435,14 @@ impl Preview {
             self.props.remove(&c);
         }
         let facts = self.facts.borrow();
+        if self.plain.get() {
+            let parts: Vec<&str> =
+                [&facts.dims, &facts.content, &facts.modified].into_iter().map(String::as_str).filter(|t| !t.is_empty()).collect();
+            self.note.set_text(&parts.join("\n"));
+            self.note.set_visible(!parts.is_empty());
+            self.caption.set_visible(false);
+            return;
+        }
         let rows = facts.rows(true);
         self.caption.set_visible(!rows.is_empty());
         for (i, (k, v)) in rows.into_iter().enumerate() {
@@ -486,8 +516,9 @@ impl Preview {
                 return;
             }
             let w = Rc::downgrade(&s);
+            let width = s.art_w.get();
             glib::spawn_future_local(async move {
-                let decoded = gio::spawn_blocking(move || decode(&uri, (2 * ART_W, 2 * ART_H), &cancel)).await;
+                let decoded = gio::spawn_blocking(move || decode(&uri, (2 * width, 2 * ART_H), &cancel)).await;
                 let Some(s) = w.upgrade().filter(|s| s.generation.get() == generation) else { return };
                 match decoded {
                     Ok(Ok(d)) => s.set_image(d),
@@ -504,7 +535,7 @@ impl Preview {
         glib::timeout_add_local_once(IMAGE_DELAY, move || {
             let Some(s) = w.upgrade().filter(|s| s.generation.get() == generation) else { return };
             let w = w.clone();
-            thumbs::request(&s.root, &file, &entry, (ART_W, ART_H), move |t| {
+            thumbs::request(&s.root, &file, &entry, (s.art_w.get(), ART_H), move |t| {
                 if let Some(s) = w.upgrade().filter(|s| s.generation.get() == generation) {
                     let scale = s.root.scale_factor().max(1);
                     s.show_picture(t, (t.width() / scale, t.height() / scale));
@@ -522,7 +553,7 @@ impl Preview {
 
     /// Bild statt Symbol; `original` bestimmt die größte Anzeigegröße (nie vergrößert).
     fn show_picture(&self, texture: &gdk::Texture, (ow, oh): (i32, i32)) {
-        let scale = (ART_W as f64 / ow as f64).min(ART_H as f64 / oh as f64).min(1.0);
+        let scale = (f64::from(self.art_w.get()) / ow as f64).min(ART_H as f64 / oh as f64).min(1.0);
         let (dw, dh) = ((ow as f64 * scale).round().max(1.0) as i32, (oh as f64 * scale).round().max(1.0) as i32);
         self.picture.set_size_request(dw, dh);
         // Runde Ecken nur bei Bildern, die groß genug sind (ein kleines Symbol würde sonst zum Kreis)

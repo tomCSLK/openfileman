@@ -71,6 +71,7 @@ pub struct QuickLook {
     title: gtk::Label,
     sub: gtk::Label,
     open: gtk::Button,
+    open_with: gtk::MenuButton,
     stage: gtk::Stack,
     canvas: Canvas,
     text: Rc<TextPage>,
@@ -371,6 +372,7 @@ impl QuickLook {
             title,
             sub,
             open: open.clone(),
+            open_with: open_with.clone(),
             stage,
             canvas: canvas.clone(),
             text: text.clone(),
@@ -489,6 +491,12 @@ impl QuickLook {
         if let Some(h) = h {
             h(e);
         }
+    }
+
+    /// Auswahldialog (10.1): Dateien nur ansehen bzw. mit „Öffnen“ auswählen, nicht in anderen Programmen öffnen.
+    pub fn set_choosing(&self, files: bool) {
+        self.open.set_visible(files);
+        self.open_with.set_visible(false);
     }
 
     pub fn is_open(&self) -> bool {

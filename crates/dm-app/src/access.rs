@@ -115,6 +115,8 @@ pub fn toast(overlay: &adw::ToastOverlay, toast: adw::Toast) {
     if let Some(text) = toast.title() {
         say(overlay, &text);
     }
+    // Sonst gälte der Text als Auszeichnung, und ein Name mit „&“ ließe den Hinweis leer
+    toast.set_use_markup(false);
     overlay.add_toast(toast);
 }
 

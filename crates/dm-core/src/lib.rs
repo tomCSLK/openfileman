@@ -3,6 +3,7 @@
 
 pub mod archive;
 pub mod category;
+pub mod choose;
 pub mod compare;
 pub mod content;
 pub mod contents;
@@ -19,6 +20,7 @@ pub mod office;
 pub mod ops;
 pub mod pdf;
 pub mod plain;
+pub mod portals;
 pub mod query;
 pub mod region;
 pub mod rename;

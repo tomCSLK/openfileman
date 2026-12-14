@@ -67,14 +67,8 @@ const FOLDER: &str = "M3 6h6l2 2h10v11H3z";
 
 /// Orte für „Ordner wählen“: persönlicher Ordner, Benutzerordner, Laufwerke, mit `net` auch verbundene Netzorte.
 pub fn places(net: bool) -> Vec<(String, &'static str, gio::File)> {
-    let home = glib::home_dir();
-    let mut out = vec![(tr!("place-home"), HOME, gio::File::for_path(&home))];
-    for t in &TILES {
-        // Nicht eingerichtete Benutzerordner zeigen auf den persönlichen
-        if let Some(p) = glib::user_special_dir(t.dir).filter(|p| *p != home && p.is_dir()) {
-            out.push((t.label(), t.path, gio::File::for_path(p)));
-        }
-    }
+    let mut out = vec![(tr!("place-home"), HOME, gio::File::for_path(glib::home_dir()))];
+    out.extend(user_dirs());
     out.push((tr!("side-system"), DRIVE, gio::File::for_path("/")));
     let mut mounts: Vec<gio::Mount> = gio::VolumeMonitor::get().mounts().into_iter().filter(|m| !m.is_shadowed()).collect();
     mounts.sort_by_cached_key(|m| (!m.root().is_native(), dm_core::sort::order(&m.name())));
@@ -340,10 +334,21 @@ pub struct Sidebar {
     found_nodes: RefCell<Vec<SideNode>>,
     found_empty: SideNode,
     scan: SideNode,
+    choice: Option<Choice>,
+    /// Auswahldialog: Zeilen über den Laufwerken
+    fixed: u32,
 }
 
 /// Wie oft die Netzorte der Seitenleiste geprüft werden.
 const NET_PROBE_EVERY: u32 = 60;
+
+/// Seitenleiste des Auswahldialogs (10.1): nur Orte zum Hingehen, die Ordner darin ausklappbar.
+pub struct Choice {
+    /// „Zuletzt verwendet“: nur, wenn Dateien gewählt werden
+    pub recent: bool,
+    /// Ordner der offenen Tabs
+    pub open: Vec<gio::File>,
+}
 
 /// Position der ersten Zeile, die beim Neuaufbau von Laufwerken und Netz ersetzt wird
 /// (Kacheln, Persönlicher Ordner, Zuletzt verwendet, Papierkorb, „Laufwerke“).
@@ -373,6 +378,14 @@ fn spoken(d: &Data) -> String {
 
 impl Sidebar {
     pub fn new() -> Rc<Self> {
+        Self::build(None)
+    }
+
+    pub fn for_choice(choice: Choice) -> Rc<Self> {
+        Self::build(Some(choice))
+    }
+
+    fn build(choice: Option<Choice>) -> Rc<Self> {
         let home_dir = glib::home_dir();
         let home = SideNode::new(Data {
             kind: Kind::Place,
@@ -384,13 +397,17 @@ impl Sidebar {
         });
         let trash = node(Kind::Place, &tr!("place-trash"), TRASH, Some(gio::File::for_uri("trash:///")));
         let roots = gio::ListStore::new::<SideNode>();
-        roots.extend_from_slice(&[
-            node(Kind::Tiles, "", "", None),
-            home.clone(),
-            node(Kind::Place, &tr!("place-recent"), RECENT, Some(gio::File::for_uri("recent:///"))),
-            trash.clone(),
-            node(Kind::Caption, &tr!("side-drives"), "", None),
-        ]);
+        let recent = node(Kind::Place, &tr!("place-recent"), RECENT, Some(gio::File::for_uri("recent:///")));
+        match &choice {
+            None => roots.extend_from_slice(&[
+                node(Kind::Tiles, "", "", None),
+                home.clone(),
+                recent,
+                trash.clone(),
+                node(Kind::Caption, &tr!("side-drives"), "", None),
+            ]),
+            Some(c) => roots.extend_from_slice(&c.fixed_rows(home.clone(), recent)),
+        }
 
         let this = Rc::new_cyclic(|weak: &Weak<Self>| {
             let w = weak.clone();
@@ -458,10 +475,14 @@ impl Sidebar {
                 found_nodes: RefCell::new(Vec::new()),
                 found_empty: node(Kind::Empty, &tr!("side-found-none"), "", None),
                 scan: node(Kind::Scan, &tr!("side-scan"), RADAR, None),
+                fixed: roots.n_items(),
+                choice,
             }
         });
 
-        this.build_tiles();
+        if this.choice.is_none() {
+            this.build_tiles();
+        }
         this.build_bottom();
         this.view.set_factory(Some(&this.factory()));
         this.connect_keys();
@@ -489,6 +510,10 @@ impl Sidebar {
         }
         this.load_bookmarks();
         this.rebuild_mounts();
+        if this.choice.is_some() {
+            this.connect_dark();
+            return this;
+        }
         // Server im Netz (4b.3): eine Suche für alle Fenster, beim ersten Fenster einmal von selbst
         let w = Rc::downgrade(&this);
         crate::netfind::subscribe(move || match w.upgrade() {
@@ -524,13 +549,17 @@ impl Sidebar {
             *this.trash_monitor.borrow_mut() = Some(m);
         }
 
-        let w = Rc::downgrade(&this);
+        this.connect_dark();
+        this
+    }
+
+    fn connect_dark(self: &Rc<Self>) {
+        let w = Rc::downgrade(self);
         adw::StyleManager::default().connect_dark_notify(move |_| {
             if let Some(s) = w.upgrade() {
                 s.painter.repaint();
             }
         });
-        this
     }
 
     pub fn connect_navigate(&self, f: impl Fn(gio::File) + 'static) {
@@ -1049,6 +1078,12 @@ impl Sidebar {
                 button.remove_css_class("dm-current");
             }
         }
+        // Auswahldialog: derselbe Ordner kann mehrfach dastehen (offener Tab und im Baum), die angeklickte Zeile bleibt es
+        let clicked = self.selection.selected_item().and_downcast::<gtk::TreeListRow>().and_then(|r| r.item()).and_downcast::<SideNode>();
+        if self.choice.is_some() && clicked.is_some_and(|n| n.data().file.as_ref().is_some_and(|f| f.equal(file))) {
+            self.reveal.replace(None);
+            return;
+        }
         *self.reveal.borrow_mut() = Some(file.clone());
         self.continue_reveal();
     }
@@ -1228,6 +1263,13 @@ impl Sidebar {
                     store.splice(j, 1, &[folder_node(file, d.display, expandable)]);
                 }
             }
+            // Der geöffnete Ordner ist eben erst dazugekommen (gerade angelegt und betreten): jetzt markieren
+            let here = s.location.borrow().clone();
+            if s.selection.selected() == gtk::INVALID_LIST_POSITION
+                && here.as_ref().and_then(|l| l.parent()).is_some_and(|p| p.equal(&dir))
+            {
+                s.reveal.replace(here);
+            }
             s.continue_reveal();
         });
     }
@@ -1272,6 +1314,9 @@ impl Sidebar {
 
     /// Unten fest „Einstellungen“, rechts der Griff zum Ziehen der Breite.
     fn build_bottom(&self) {
+        if self.choice.is_some() {
+            return;
+        }
         let content = self.root.child().and_downcast::<gtk::Box>().expect("Box");
         let settings = gtk::Button::new();
         let sb = gtk::Box::new(gtk::Orientation::Horizontal, 10);
@@ -1367,11 +1412,11 @@ impl Sidebar {
                     }
                 });
                 child.add_controller(click);
-                if navigable {
+                if navigable && s.choice.is_none() {
                     s.context_click(&child, &node);
                 }
             }
-            if navigable && node.data().volume.is_none() && let Some(file) = node.data().file.clone() {
+            if navigable && s.choice.is_none() && node.data().volume.is_none() && let Some(file) = node.data().file.clone() {
                 // Ablegen: in diesen Ort bzw. Ordner, auf den Papierkorb hineinwerfen (2.3)
                 // Server ohne Freigabe (gefunden) nimmt nichts auf
                 if !file.has_uri_scheme("recent") && kind != Kind::Found {
@@ -1667,7 +1712,8 @@ impl Sidebar {
             let menu_key = (key == gtk::gdk::Key::Menu && mods.is_empty())
                 || (key == gtk::gdk::Key::F10 && mods == gtk::gdk::ModifierType::SHIFT_MASK);
             if menu_key {
-                if let Some(row) = s.focused_row()
+                if s.choice.is_none()
+                    && let Some(row) = s.focused_row()
                     && let Some(node) = row.item().and_downcast::<SideNode>()
                     && let Some(child) = s.view.focus_child().and_then(|r| r.first_child()).and_downcast::<gtk::TreeExpander>().and_then(|e| e.child())
                 {
@@ -1761,6 +1807,9 @@ impl Sidebar {
 
     /// Laufwerke (System und eingebundene Datenträger) und Netzwerk neu; der Rest des Baums bleibt.
     fn rebuild_mounts(self: &Rc<Self>) {
+        if self.choice.is_some() {
+            return self.rebuild_choice();
+        }
         let mut items = vec![self.drive_node(&tr!("side-system"), gio::File::for_path("/"))];
         let mut mounts: Vec<gio::Mount> = self.volumes.mounts().into_iter().filter(|m| !m.is_shadowed()).collect();
         mounts.sort_by_cached_key(|m| dm_core::sort::order(&m.name()));
@@ -1868,6 +1917,57 @@ impl Sidebar {
         }
         self.continue_reveal();
         self.probe_net();
+    }
+
+    /// Auswahldialog: „Laufwerke und Netz“ neu, der Rest bleibt. Was noch nicht eingebunden ist, bindet ein Klick ein.
+    fn rebuild_choice(self: &Rc<Self>) {
+        let place = |label: &str, icon: &'static str, file: gio::File, expandable: bool| {
+            SideNode::new(Data { kind: Kind::Place, label: label.to_string(), icon, file: Some(file), expandable, ..Default::default() })
+        };
+        let mut items = vec![place(&tr!("side-system"), DRIVE, gio::File::for_path("/"), true)];
+        let mut net: Vec<SideNode> = Vec::new();
+        let mut mounts: Vec<gio::Mount> = self.volumes.mounts().into_iter().filter(|m| !m.is_shadowed()).collect();
+        mounts.sort_by_cached_key(|m| dm_core::sort::order(&m.name()));
+        let marks = self.bookmarks.borrow();
+        for m in &mounts {
+            let r = m.root();
+            if r.is_native() {
+                items.push(place(&m.name(), DRIVE, r, true));
+            } else {
+                let mark = marks.iter().find(|(u, _)| gio::File::for_uri(u).equal(&r)).and_then(|(_, l)| l.clone());
+                net.push(place(&mark.unwrap_or_else(|| m.name().to_string()), SERVER, r, true));
+            }
+        }
+        let mut volumes: Vec<gio::Volume> =
+            self.volumes.volumes().into_iter().filter(|v| v.get_mount().is_none() && v.can_mount()).collect();
+        volumes.sort_by_cached_key(|v| dm_core::sort::order(&v.name()));
+        for v in volumes {
+            let remote = v.activation_root().is_some_and(|r| !r.is_native());
+            let n = SideNode::new(Data {
+                kind: Kind::Place,
+                label: v.name().to_string(),
+                icon: if remote { SERVER } else { DRIVE },
+                tip: Some(tr!("side-click-mounts")),
+                volume: Some(v),
+                ..Default::default()
+            });
+            if remote { net.push(n) } else { items.push(n) }
+        }
+        for (uri, label) in marks.iter() {
+            let f = gio::File::for_uri(uri);
+            if mounts.iter().map(|m| m.root()).any(|r| f.equal(&r) || f.has_prefix(&r)) {
+                continue;
+            }
+            let name = label.clone().unwrap_or_else(|| crate::pathbar::net_root_label(&f));
+            net.push(place(&name, SERVER, f, false));
+        }
+        drop(marks);
+        items.extend(net);
+        self.roots.splice(self.fixed, self.roots.n_items() - self.fixed, &items);
+        if let Some(loc) = self.location.borrow().clone() {
+            self.reveal.replace(Some(loc));
+        }
+        self.continue_reveal();
     }
 
     /// Jeden Netzort antesten (Hintergrund, Zeitlimit) und Punkt, Beschriftung und Hinweis setzen.
@@ -2026,6 +2126,49 @@ impl Sidebar {
         });
         n
     }
+}
+
+impl Choice {
+    /// Höchstens so viele offene Ordner
+    const OPEN_MAX: usize = 6;
+
+    /// Alles über „Laufwerke und Netz“, samt dieser Überschrift.
+    fn fixed_rows(&self, home: SideNode, recent: SideNode) -> Vec<SideNode> {
+        let mut rows = if self.recent { vec![recent, home] } else { vec![home] };
+        for (label, _, file) in user_dirs() {
+            rows.push(folder_node(file, label, true));
+        }
+        let open = self.open_rows();
+        if !open.is_empty() {
+            rows.push(node(Kind::Caption, &tr!("side-open-here"), "", None));
+            rows.extend(open);
+        }
+        rows.push(node(Kind::Caption, &tr!("side-drives-network"), "", None));
+        rows
+    }
+
+    /// Ordner der offenen Tabs, ohne die, die ohnehin dastehen.
+    fn open_rows(&self) -> Vec<SideNode> {
+        let home = gio::File::for_path(glib::home_dir());
+        let known: Vec<gio::File> = user_dirs().into_iter().map(|d| d.2).chain([home]).collect();
+        let mut seen: Vec<&gio::File> = Vec::new();
+        for f in &self.open {
+            let scheme = f.uri_scheme().map(|s| s.to_string()).unwrap_or_default();
+            let fits = scheme == "file" && f.path().is_none_or(|p| p != std::path::Path::new("/")) || NET_SCHEMES.contains(&scheme.as_str());
+            if fits && seen.len() < Self::OPEN_MAX && !known.iter().chain(seen.iter().copied()).any(|k| k.equal(f)) {
+                seen.push(f);
+            }
+        }
+        seen.into_iter().map(|f| folder_node(f.clone(), crate::window::folder_name(f), true)).collect()
+    }
+}
+
+/// Eingerichtete Benutzerordner (Beschriftung, Symbol, Ort), in der Reihenfolge der Kacheln.
+fn user_dirs() -> Vec<(String, &'static str, gio::File)> {
+    let home = glib::home_dir();
+    // Nicht eingerichtete zeigen auf den persönlichen Ordner
+    let dir = |t: &Tile| glib::user_special_dir(t.dir).filter(|p| *p != home && p.is_dir());
+    TILES.iter().filter_map(|t| Some((t.label(), t.path, gio::File::for_path(dir(t)?)))).collect()
 }
 
 fn net_node(name: &str, scheme: &str, connected: bool, target: gio::File) -> SideNode {

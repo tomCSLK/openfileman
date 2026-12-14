@@ -28,7 +28,7 @@ use crate::tabs::TabBar;
 /// Höchstens so viele geschlossene Tabs merken (Strg+Umschalt+T).
 const CLOSED_MAX: usize = 20;
 /// So lange nach dem letzten Zeichen gehört die Leertaste in der Liste noch zum getippten Suchtext.
-const TYPING: std::time::Duration = std::time::Duration::from_millis(1000);
+pub(crate) const TYPING: std::time::Duration = std::time::Duration::from_millis(1000);
 
 /// Geschlossener Tab: Stelle, je Bereich Ort und Verlauf, welcher Bereich aktiv war.
 struct ClosedTab {
@@ -465,7 +465,7 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
     // Letztes Fenster schließen, während noch kopiert wird: erst fragen
     let confirmed = Rc::new(Cell::new(false));
     window.connect_close_request(move |w| {
-        let last = w.application().is_none_or(|a| a.windows().len() <= 1);
+        let last = w.application().is_none_or(|a| a.windows().iter().filter(|w| !crate::chooser::is_chooser(*w)).count() <= 1);
         if confirmed.get() || !last || !crate::fileops::busy() {
             return glib::Propagation::Proceed;
         }
@@ -1555,7 +1555,7 @@ pub(crate) fn head_button(path: &str, name: &str) -> gtk::Button {
 }
 
 /// Inhalt eines Menüknopfs der Befehlsleiste: Strichsymbol, Beschriftung, Winkel nach unten.
-fn labeled(icon: icons::LineIcon, text: &str) -> (gtk::Box, gtk::Label) {
+pub(crate) fn labeled(icon: icons::LineIcon, text: &str) -> (gtk::Box, gtk::Label) {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let l = gtk::Label::new(Some(text));
     b.append(&icon);
@@ -1565,7 +1565,7 @@ fn labeled(icon: icons::LineIcon, text: &str) -> (gtk::Box, gtk::Label) {
 }
 
 /// Strichsymbol als Inhalt eines Knopfs der Kopf- oder Befehlsleiste; `name` als Hinweis und für Vorleseprogramme.
-fn line_button(b: &impl IsA<gtk::Button>, path: &str, size: i32, width: f32, name: &str) {
+pub(crate) fn line_button(b: &impl IsA<gtk::Button>, path: &str, size: i32, width: f32, name: &str) {
     let b = b.upcast_ref::<gtk::Button>();
     b.set_child(Some(&icons::widget(path, size, width)));
     // Abstände wie bei Knöpfen mit Systemsymbol
@@ -1590,7 +1590,7 @@ struct CommandBar {
 }
 
 /// Menü „Sortieren“; im Papierkorb mit dessen Spalten.
-fn sort_menu(trash: bool) -> gio::Menu {
+pub(crate) fn sort_menu(trash: bool) -> gio::Menu {
     let columns = if trash {
         [(tr!("field-name"), "name"), (tr!("field-origin"), "origin"), (tr!("field-deleted"), "deleted"), (tr!("field-size"), "size")]
     } else {
@@ -2184,7 +2184,7 @@ pub(crate) fn find_popover(w: &gtk::Widget) -> Option<gtk::Popover> {
 }
 
 /// Nur zum Prüfen gegen den Entwurf: Fenster als PNG speichern und beenden (`DM_SCHNAPPSCHUSS=datei.png`).
-fn snapshot_and_quit(window: &adw::ApplicationWindow, path: std::path::PathBuf) {
+pub(crate) fn snapshot_and_quit(window: &adw::ApplicationWindow, path: std::path::PathBuf) {
     let w = window.clone();
     let ms = std::env::var("DM_SCHNAPPSCHUSS_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(1500);
     glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {

@@ -27,6 +27,8 @@ folders side by side, works entirely from the keyboard and does not freeze when 
 - **Removable drives:** mount, eject, rename and format (FAT32, exFAT, NTFS, ext4). Fixed disks are left alone.
 - **Network folders** via SMB, SFTP, WebDAV and FTP. Servers are probed first, so an offline one fails within seconds
   instead of blocking the window. Servers in the local network are found automatically.
+- **File dialog for other programs:** browsers and other applications can use openfileman for choosing and saving files, with
+  search, thumbnails, preview and quick look (optional, via the desktop portal).
 - **Three views** (details, list, icons) with thumbnails, a folder tree and a preview pane, light and dark.
 
 | Instant search | Folder comparison |
@@ -67,7 +69,7 @@ Ubuntu 24.04. A copy started from the build folder is not covered by the profile
 sandbox. Newer Ubuntu versions and Debian have not been tested yet.
 
 openfileman becomes the default file manager only if you choose so in its settings (`Ctrl+,`), and can be switched back
-there.
+there. The same page has a switch for using openfileman as the file dialog of browsers and other programs.
 
 ### Language
 

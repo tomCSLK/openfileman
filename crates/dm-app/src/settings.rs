@@ -107,6 +107,16 @@ pub struct Settings {
     pub language: String,
     /// Standard-Dateimanager vor der Umstellung (Kennung der Anwendung), für „Zurück zu …“ (6.4)
     pub previous_manager: String,
+    /// Auswahldialog (10.1): Größe, Ansicht für Dateien und, wenn Bilder verlangt sind, Vorschau, Sortierung, zuletzt
+    /// benutzter Ordner (URI)
+    pub choose_width: i32,
+    pub choose_height: i32,
+    pub choose_view: ViewMode,
+    pub choose_pictures: ViewMode,
+    pub choose_preview: bool,
+    pub choose_sort: SortColumn,
+    pub choose_sort_desc: bool,
+    pub choose_folder: String,
 }
 
 impl Default for Settings {
@@ -135,6 +145,14 @@ impl Default for Settings {
             progress_details: true,
             language: String::new(),
             previous_manager: String::new(),
+            choose_width: 980,
+            choose_height: 640,
+            choose_view: ViewMode::Details,
+            choose_pictures: ViewMode::Icons,
+            choose_preview: false,
+            choose_sort: SortColumn::Name,
+            choose_sort_desc: false,
+            choose_folder: String::new(),
         }
     }
 }
@@ -297,6 +315,28 @@ fn load() -> Settings {
     }
     s.language = text("sprache").unwrap_or_default();
     s.previous_manager = text("standard_vorher").unwrap_or_default();
+    if let Some(v) = int("auswahl_breite").filter(|v| *v >= 400) {
+        s.choose_width = v;
+    }
+    if let Some(v) = int("auswahl_hoehe").filter(|v| *v >= 300) {
+        s.choose_height = v;
+    }
+    if let Some(v) = text("auswahl_ansicht") {
+        s.choose_view = ViewMode::from_id(&v);
+    }
+    if let Some(v) = text("auswahl_bilder") {
+        s.choose_pictures = ViewMode::from_id(&v);
+    }
+    if let Some(v) = boolean("auswahl_vorschau") {
+        s.choose_preview = v;
+    }
+    if let Some(v) = text("auswahl_sortierung") {
+        s.choose_sort = sort_from_id(&v);
+    }
+    if let Some(v) = boolean("auswahl_absteigend") {
+        s.choose_sort_desc = v;
+    }
+    s.choose_folder = text("auswahl_ordner").unwrap_or_default();
     s
 }
 
@@ -327,6 +367,14 @@ fn save() {
     kf.set_boolean(GROUP, "fortschritt_einzelheiten", s.progress_details);
     kf.set_string(GROUP, "sprache", &s.language);
     kf.set_string(GROUP, "standard_vorher", &s.previous_manager);
+    kf.set_integer(GROUP, "auswahl_breite", s.choose_width);
+    kf.set_integer(GROUP, "auswahl_hoehe", s.choose_height);
+    kf.set_string(GROUP, "auswahl_ansicht", s.choose_view.id());
+    kf.set_string(GROUP, "auswahl_bilder", s.choose_pictures.id());
+    kf.set_boolean(GROUP, "auswahl_vorschau", s.choose_preview);
+    kf.set_string(GROUP, "auswahl_sortierung", sort_id(s.choose_sort));
+    kf.set_boolean(GROUP, "auswahl_absteigend", s.choose_sort_desc);
+    kf.set_string(GROUP, "auswahl_ordner", &s.choose_folder);
     let p = path();
     if let Some(dir) = p.parent() {
         let _ = std::fs::create_dir_all(dir);

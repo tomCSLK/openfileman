@@ -13,6 +13,9 @@ side-settings = Einstellungen (Strg+Komma)
 ## Laufwerke
 
 side-drives = Laufwerke
+# Im Auswahldialog: Ordner der offenen Tabs, darunter Laufwerke und Netzlaufwerke
+side-open-here = In openfileman geöffnet
+side-drives-network = Laufwerke und Netz
 # Das Laufwerk, auf dem das System liegt
 side-system = System
 side-usage = Belegung

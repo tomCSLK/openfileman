@@ -36,6 +36,7 @@ const CATALOGS: [(Lang, &[(&str, &str)]); 2] = [
             ("dialogs", include_str!("../../../locales/de/dialogs.ftl")),
             ("quicklook", include_str!("../../../locales/de/quicklook.ftl")),
             ("search", include_str!("../../../locales/de/search.ftl")),
+            ("choose", include_str!("../../../locales/de/choose.ftl")),
         ],
     ),
     (
@@ -49,6 +50,7 @@ const CATALOGS: [(Lang, &[(&str, &str)]); 2] = [
             ("dialogs", include_str!("../../../locales/en/dialogs.ftl")),
             ("quicklook", include_str!("../../../locales/en/quicklook.ftl")),
             ("search", include_str!("../../../locales/en/search.ftl")),
+            ("choose", include_str!("../../../locales/en/choose.ftl")),
         ],
     ),
 ];

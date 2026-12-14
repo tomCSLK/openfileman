@@ -90,7 +90,7 @@ pub fn show(parent: &adw::ApplicationWindow) {
 /// Irgendein Dateifenster (wenn das eigene inzwischen zu ist).
 fn other_window() -> Option<adw::ApplicationWindow> {
     let app = gio::Application::default().and_downcast::<gtk::Application>()?;
-    app.windows().into_iter().filter_map(|w| w.downcast::<adw::ApplicationWindow>().ok()).find(|w| w.is_visible())
+    app.windows().into_iter().filter_map(|w| w.downcast::<adw::ApplicationWindow>().ok()).find(|w| w.is_visible() && !crate::chooser::is_chooser(w))
 }
 
 fn open(parent: &adw::ApplicationWindow) {

@@ -615,7 +615,7 @@ fn age_text(secs: i64) -> String {
 }
 
 /// Liegt unter dem gvfs-Ordner (eingebundener Netzort)?
-fn is_gvfs(p: &Path) -> bool {
+pub fn is_gvfs(p: &Path) -> bool {
     p.starts_with(dm_core::index::gvfs_dir())
 }
 
@@ -844,6 +844,78 @@ pub struct SearchView {
     /// Schnellansicht offen: der gewählte Treffer bleibt gewählt, auch wenn bessere dazukommen
     pinned: Cell<bool>,
     _listener: RefCell<Option<Rc<dyn Fn()>>>,
+}
+
+// ─── Für den Auswahldialog (10.1) ──────────────────────────────────────────────────────────────────
+
+/// Wo der Auswahldialog sucht.
+#[derive(Clone)]
+pub enum Place {
+    Folder(PathBuf),
+    Home,
+    Computer,
+}
+
+/// Ein Treffer für den Auswahldialog: Datei, Eintrag, Name mit Fundstelle (Byte-Bereich) und Ordner zum Anzeigen.
+pub struct NameHit {
+    pub path: PathBuf,
+    pub entry: dm_core::Entry,
+    pub mark: Option<(usize, usize)>,
+    pub place: String,
+}
+
+pub enum NameHits {
+    Found(Vec<NameHit>),
+    /// Index ausgeschaltet
+    Off,
+    /// Wird noch geladen bzw. eingelesen; [`subscribe`] meldet sich
+    Loading,
+    /// Der Ordner steht nicht im Index (Netzlaufwerk, versteckt)
+    Unknown,
+}
+
+/// Nach Namen suchen, auch mit der Kurzsyntax der Sofortsuche. `accepts` sortiert vor dem Begrenzen aus.
+pub async fn by_name(text: &str, place: Place, hidden: bool, accepts: impl Fn(&dm_core::Entry) -> bool) -> NameHits {
+    /// So viele prüft `accepts`, so viele werden gezeigt
+    const LOOK_AT: usize = 5000;
+    const SHOW: usize = 500;
+    start(false);
+    let state = current();
+    if !state.on {
+        return NameHits::Off;
+    }
+    let Some(index) = state.index else { return NameHits::Loading };
+    let periods = Periods::now();
+    let q = Query::parse(text, periods);
+    if q.is_empty() {
+        return NameHits::Found(Vec::new());
+    }
+    let home_path = home();
+    let (idx, home2) = (index.clone(), home_path.clone());
+    let found = gio::spawn_blocking(move || {
+        let home_id = idx.find(&home2);
+        let scope = match &place {
+            Place::Folder(p) => Scope::Under(idx.find(p)?),
+            Place::Home => Scope::Under(home_id?),
+            Place::Computer => Scope::Everywhere,
+        };
+        let net = state.net_on || matches!(&place, Place::Folder(p) if is_gvfs(p));
+        let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
+        Some(idx.search(&q, Options { scope, hidden, limit: LOOK_AT, periods, home: home_id, threads, net }))
+    })
+    .await;
+    let Ok(Some(results)) = found else { return NameHits::Unknown };
+    let hits = results.hits.iter().map(|h| {
+        let r = index_row(&index, h.id, h.mark, &home_path);
+        NameHit { entry: entry_of_row(&r), path: r.path, mark: r.mark, place: r.dir }
+    });
+    NameHits::Found(hits.filter(|h| h.entry.is_dir() || accepts(&h.entry)).take(SHOW).collect())
+}
+
+fn entry_of_row(r: &Row) -> dm_core::Entry {
+    let kind = if r.is_dir { dm_core::Kind::Dir } else { dm_core::Kind::File };
+    let name = r.path.file_name().map_or_else(|| r.path.clone().into_os_string(), |n| n.to_os_string());
+    dm_core::Entry::new(name, kind, false, r.size, r.mtime, false, None)
 }
 
 /// Trefferzeile zu einem Eintrag des Index.
@@ -1175,9 +1247,7 @@ impl SearchView {
         let at = self.selection.selected();
         let item = self.selection.selected_item()?;
         let r = row_of(&item);
-        let kind = if r.is_dir { dm_core::Kind::Dir } else { dm_core::Kind::File };
-        let name = r.path.file_name().map_or_else(|| r.path.clone().into_os_string(), |n| n.to_os_string());
-        let entry = dm_core::Entry::new(name, kind, false, r.size, r.mtime, false, None);
+        let entry = entry_of_row(&r);
         let position = (tr!("quick-position", at = at + 1, n = self.store.n_items()), tr!("quick-of-results"));
         Some(Subject { file: gio::File::for_path(&r.path), entry, position })
     }

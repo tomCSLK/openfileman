@@ -46,12 +46,15 @@ settings-manager-use = Use openfileman
 settings-manager-files = Files
 settings-background = Ready in the background
 settings-background-sub = “Show in folder” in browsers and other programs opens openfileman. Starts when you log in and needs about 50 MB of memory without a window, 170 MB with the search index.
+settings-choose = File chooser for the whole system
+settings-choose-sub = Browsers and other programs show the openfileman window when you pick or save files, otherwise the one of the system
 
 ## Messages when switching fails ($error: message from the system)
 
 settings-manager-failed = The default could not be set: { $error }
 settings-manager-not-installed = openfileman is not installed as a package
 settings-manager-none = No other file manager found
+settings-choose-failed = The file chooser could not be switched: { $error }
 settings-autostart-failed = Autostart ({ $file }): { $error }
 settings-autostart-no-path = Program path unknown
 

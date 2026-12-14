@@ -881,4 +881,33 @@ button.dm-danger { color: @error_color; }
 .dm-pick-list { background: none; padding: 0 8px 8px 8px; }
 .dm-pick-list > row { padding: 5px 8px; min-height: 22px; border-radius: 6px; }
 .dm-pick-list > row:selected { background-color: alpha(@accent_bg_color, 0.16); color: inherit; }
-.dm-pick-foot { padding: 10px 16px; border-top: 1px solid alpha(currentColor, 0.12); }
+
+/* Auswahldialog für andere Programme (10.1) */
+.dm-pale > image, .dm-pale > widget, .dm-pale > overlay { opacity: 0.5; }
+.dm-pale label { color: alpha(currentColor, 0.62); }
+columnview.dm-list > listview > row:selected .dm-pale label, columnview.dm-list > listview > row:selected .dm-pale > image { color: inherit; opacity: 1; }
+.dm-choose-head { min-height: 44px; padding: 0 10px 0 16px; background-color: @headerbar_bg_color; color: @headerbar_fg_color; }
+.dm-choose-title { font-weight: 700; }
+.dm-choose-app { font-size: 9pt; color: alpha(currentColor, 0.68); }
+.dm-choose-scopes > label { color: alpha(currentColor, 0.68); margin: 0 6px; }
+.dm-choose-scopes > button {
+  min-height: 26px;
+  padding: 0 11px;
+  border-radius: 14px;
+  background: none;
+  box-shadow: inset 0 0 0 1px alpha(currentColor, 0.18);
+}
+.dm-choose-scopes > button:hover { background-color: alpha(currentColor, 0.06); }
+.dm-choose-scopes > button:checked {
+  background-color: alpha(@accent_bg_color, 0.16);
+  color: @accent_color;
+  box-shadow: inset 0 0 0 1px @accent_bg_color;
+}
+.dm-choose-foot { padding: 11px 12px 11px 14px; background-color: @window_bg_color; border-top: 1px solid alpha(currentColor, 0.12); }
+.dm-choose-foot button, .dm-choose-foot entry { min-height: 34px; border-radius: 8px; }
+.dm-choose-foot button { padding-top: 0; padding-bottom: 0; }
+.dm-choose-foot > box > button { min-width: 68px; }
+.dm-choose-foot button.dm-choose-free { min-width: 0; min-height: 28px; padding: 0 8px; color: @accent_color; }
+.dm-choose-status { color: alpha(currentColor, 0.72); }
+.dm-choose-type > button { font-weight: normal; }
+.dm-preview.plain .dm-preview-content { padding: 14px; }

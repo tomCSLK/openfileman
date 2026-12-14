@@ -30,6 +30,20 @@ pub struct CompareMarks {
     pub right: bool,
 }
 
+/// Bereich im Auswahldialog (10.1): hier wird nichts geöffnet und nichts abgelegt, und was man umstellt, gilt nur dort.
+pub struct Choice {
+    /// Mehrere Dateien auf einmal
+    pub multiple: bool,
+    /// Dateien blass: gewählt wird ein Ordner bzw. ein neuer Name
+    pub pale_files: bool,
+    /// Lässt der gewählte Dateityp diese Datei zu?
+    pub accepts: Box<dyn Fn(&dm_core::Entry) -> bool>,
+    /// Doppelklick oder Enter auf eine Datei
+    pub on_file: Box<dyn Fn(gio::File, dm_core::Entry)>,
+    /// Sortierung geändert (Spalte, absteigend?)
+    pub on_sort: Box<dyn Fn(SortColumn, bool)>,
+}
+
 /// Name der Abzeichen-Widgets; in den Kacheln mit Zusatz, dort ohne „gleich“ (Entwurf)
 const BADGE: &str = "dm-cmp";
 const BADGE_TILE: &str = "dm-cmp-tile";
@@ -148,7 +162,7 @@ pub struct Pane {
     store: gio::ListStore,
     filter: gtk::CustomFilter,
     sorted: gtk::SortListModel,
-    selection: gtk::MultiSelection,
+    selection: gtk::SelectionModel,
     columns: RefCell<Vec<(gtk::ColumnViewColumn, SortColumn)>>,
     state: RefCell<State>,
     show_hidden: Cell<bool>,
@@ -189,6 +203,7 @@ pub struct Pane {
     /// Belegung des Papierkorbs und für welche Anzahl von Einträgen sie gilt
     trash_bytes: Cell<Option<u64>>,
     trash_seen: Cell<Option<u32>>,
+    choice: Option<Choice>,
 }
 
 type ContextFn = Rc<dyn Fn(&gtk::Widget, f64, f64, bool)>;
@@ -303,6 +318,17 @@ pub fn single_click(cell: &impl IsA<gtk::Widget>, li: &gtk::ListItem, open: impl
 
 impl Pane {
     pub fn new(start: gio::File, notify: impl Fn(&str) + 'static) -> Rc<Self> {
+        let s = crate::settings::get();
+        Self::build(start, Rc::new(notify), None, s.fixed_view.unwrap_or(s.view), (s.sort, s.sort_desc))
+    }
+
+    /// Für den Auswahldialog (10.1), mit eigener Ansicht und Sortierung.
+    pub fn for_choice(start: gio::File, notify: impl Fn(&str) + 'static, choice: Choice, view: ViewMode, sort: (SortColumn, bool)) -> Rc<Self> {
+        Self::build(start, Rc::new(notify), Some(choice), view, sort)
+    }
+
+    fn build(start: gio::File, notify: Rc<dyn Fn(&str)>, choice: Option<Choice>, view_mode: ViewMode, sort_by: (SortColumn, bool)) -> Rc<Self> {
+        let several = choice.as_ref().is_none_or(|c| c.multiple);
         let store = gio::ListStore::new::<Item>();
         let filter = gtk::CustomFilter::new(|_| true);
         let filtered = gtk::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
@@ -317,12 +343,16 @@ impl Pane {
         let sorted = gtk::SortListModel::new(Some(filtered), Some(sorter.clone()));
         // Nachsortieren in kleinen Schritten zwischen den Bildern, statt die Oberfläche anzuhalten
         sorted.set_incremental(true);
-        let selection = gtk::MultiSelection::new(Some(sorted.clone()));
+        let selection: gtk::SelectionModel = if several {
+            gtk::MultiSelection::new(Some(sorted.clone())).upcast()
+        } else {
+            gtk::SingleSelection::builder().model(&sorted).autoselect(false).can_unselect(true).build().upcast()
+        };
 
         let view = gtk::ColumnView::new(Some(selection.clone()));
         view.set_show_column_separators(false);
         view.set_reorderable(false);
-        view.set_enable_rubberband(true);
+        view.set_enable_rubberband(several);
         view.add_css_class("dm-list");
 
         // Liste: waagerecht laufend, Spalten von oben nach unten gefüllt. Die Raster bekommen das Modell erst,
@@ -331,11 +361,11 @@ impl Pane {
         let list_grid = gtk::GridView::builder()
             .orientation(gtk::Orientation::Horizontal)
             .max_columns(LIST_MAX_ROWS)
-            .enable_rubberband(true)
+            .enable_rubberband(several)
             .build();
         list_grid.add_css_class("dm-grid");
         list_grid.add_css_class("dm-listmode");
-        let icon_grid = gtk::GridView::builder().max_columns(ICONS_MAX_COLUMNS).enable_rubberband(true).build();
+        let icon_grid = gtk::GridView::builder().max_columns(ICONS_MAX_COLUMNS).enable_rubberband(several).build();
         icon_grid.add_css_class("dm-grid");
         icon_grid.add_css_class("dm-icons");
 
@@ -378,7 +408,7 @@ impl Pane {
             select_pending: RefCell::new(Vec::new()),
             removal_pos: Cell::new(None),
             kind: Cell::new(KindFilter::All),
-            notify: Rc::new(notify),
+            notify,
             listeners: RefCell::new(Vec::new()),
             change_pending: Cell::new(false),
             live: RefCell::new(Live::default()),
@@ -396,6 +426,7 @@ impl Pane {
             dirs_sorter,
             trash_bytes: Cell::new(None),
             trash_seen: Cell::new(None),
+            choice,
         });
 
         pane.add_columns();
@@ -405,12 +436,13 @@ impl Pane {
             sorter.append(s);
         }
         // Ansicht und Sortierung wie zuletzt gewählt (1.10)
-        let settings = crate::settings::get();
-        pane.set_sort(settings.sort, settings.sort_desc);
+        pane.set_sort(sort_by.0, sort_by.1);
         pane.connect_signals();
-        pane.drop_target();
+        if pane.choice.is_none() {
+            pane.drop_target();
+        }
         pane.background_click();
-        pane.switch_view(settings.fixed_view.unwrap_or(settings.view));
+        pane.switch_view(view_mode);
         pane.load(start);
         pane
     }
@@ -430,10 +462,12 @@ impl Pane {
             Self::setup_cell(&weak, &row, li);
             li.set_child(Some(&row));
         });
-        factory.connect_bind(|_, obj| {
+        let weak = Rc::downgrade(self);
+        factory.connect_bind(move |_, obj| {
             let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
             let item = li.item().and_downcast::<Item>().expect("Item");
             let e = item.entry();
+            let pale = weak.upgrade().is_some_and(|p| p.is_pale(&e));
             let row = li.child().and_downcast::<gtk::Box>().expect("Box");
             let image = row.first_child().and_downcast::<gtk::Image>().expect("Image");
             let dark = adw::StyleManager::default().is_dark();
@@ -449,6 +483,7 @@ impl Pane {
             } else {
                 row.remove_css_class("dim-label");
             }
+            set_pale(&row, pale);
             let tip = if e.trashed.is_some() {
                 Some(format!("{}\n{}", e.display, tr!("list-from", place = format::origin(&e))))
             } else {
@@ -588,6 +623,7 @@ impl Pane {
                 } else {
                     cell.remove_css_class("dim-label");
                 }
+                set_pale(&cell, pane.as_ref().is_some_and(|p| p.is_pale(&e)));
                 item.set_widget(&cell);
                 // Voller Name als Hinweis (in den Ansichten oft gekürzt)
                 let tip = if e.trashed.is_some() {
@@ -668,6 +704,9 @@ impl Pane {
             if !pane.kind.get().matches(&e) {
                 return false;
             }
+            if !e.is_dir() && pane.choice.as_ref().is_some_and(|c| !(c.accepts)(&e)) {
+                return false;
+            }
             // Nur Unterschiede: „gleich“ weg, ebenso Ordner auf beiden Seiten ohne Zeichen (nicht hineinverglichen)
             if pane.only_diff.get()
                 && let Some(c) = pane.compare.borrow().as_ref()
@@ -712,7 +751,9 @@ impl Pane {
                     // Zuletzt gewählte Sortierung merken (Kopfzeile oder Menü)
                     let (col, desc) = p.sort_state();
                     // Der Papierkorb hat seine eigene Sortierung, sie gilt nur dort
-                    if !p.trash_mode.get() {
+                    if let Some(c) = &p.choice {
+                        (c.on_sort)(col, desc);
+                    } else if !p.trash_mode.get() {
                         crate::settings::update(|s| {
                             s.sort = col;
                             s.sort_desc = desc;
@@ -769,8 +810,10 @@ impl Pane {
         single_click(cell, li, move |pos| with(&w, |p| p.activate(pos)));
         Self::middle_click(weak, cell, li);
         Self::right_click(weak, cell, li);
-        Self::drag_source(weak, cell, li);
         if let Some(p) = weak.upgrade() {
+            if p.choice.is_none() {
+                Self::drag_source(weak, cell, li);
+            }
             let mut cells = p.cells.borrow_mut();
             if cells.len() > 4000 {
                 cells.retain(|_, (w, l)| w.upgrade().is_some() && l.upgrade().is_some());
@@ -1770,7 +1813,13 @@ impl Pane {
         let Some(item) = self.selection.item(pos).and_downcast::<Item>() else { return };
         let dir = item.entry().is_dir();
         let file = if dir { self.folder_of(&item.entry()) } else { self.file_of(&item.entry()) };
-        self.open(file, dir);
+        match &self.choice {
+            Some(c) if !dir => {
+                let entry = item.entry().clone();
+                (c.on_file)(file, entry);
+            }
+            _ => self.open(file, dir),
+        }
     }
 
     /// Wohin es geht, wenn ein Ordner geöffnet wird. Im Papierkorb bleibt man im Papierkorb, statt in dessen Ablage auf
@@ -1849,7 +1898,9 @@ impl Pane {
     }
 
     pub fn set_show_hidden(self: &Rc<Self>, on: bool) {
-        crate::settings::update(|s| s.hidden = on);
+        if self.choice.is_none() {
+            crate::settings::update(|s| s.hidden = on);
+        }
         if self.show_hidden.replace(on) != on {
             self.filter.changed(if on { gtk::FilterChange::LessStrict } else { gtk::FilterChange::MoreStrict });
             self.emit_changed();
@@ -1913,6 +1964,16 @@ impl Pane {
         if self.only_diff.replace(on) != on && self.compare.borrow().is_some() {
             self.filter.changed(if on { gtk::FilterChange::MoreStrict } else { gtk::FilterChange::LessStrict });
         }
+    }
+
+    /// Im Auswahldialog wurde ein anderer Dateityp gewählt.
+    pub fn refilter(self: &Rc<Self>) {
+        self.filter.changed(gtk::FilterChange::Different);
+        self.emit_changed();
+    }
+
+    fn is_pale(&self, e: &dm_core::Entry) -> bool {
+        !e.is_dir() && self.choice.as_ref().is_some_and(|c| c.pale_files)
     }
 
     pub fn kind_filter(&self) -> KindFilter {
@@ -2064,7 +2125,9 @@ impl Pane {
     /// Ansicht wechseln (Strg+1/2/3). Die Auswahl bleibt; der erste markierte Eintrag bleibt sichtbar und
     /// hat den Fokus, sonst der erste.
     pub fn set_view_mode(self: &Rc<Self>, mode: ViewMode) {
-        crate::settings::update(|s| s.view = mode);
+        if self.choice.is_none() {
+            crate::settings::update(|s| s.view = mode);
+        }
         self.switch_view(mode);
     }
 
@@ -2113,6 +2176,10 @@ impl Pane {
             free: st.free,
         }
     }
+}
+
+fn set_pale(w: &gtk::Box, on: bool) {
+    if on { w.add_css_class("dm-pale") } else { w.remove_css_class("dm-pale") }
 }
 
 /// Bildfläche einer Kachel (liegt unter dem Abzeichen).

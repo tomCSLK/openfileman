@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>openfileman – Auswahldialog, Datei öffnen, dunkel</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 100%; height: 900px; box-sizing: border-box; padding: 24px 32px; background: #1b1b1e; font-family: Inter, system-ui, sans-serif; font-size: 14px; color: #f2f2f4; overflow: hidden">
+<div style="height: 852px; box-sizing: border-box; border-radius: 12px; background: #232327; overflow: hidden; display: flex; flex-direction: column">
+<div style="flex: none; display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 16px; background: #2a2a2f; border-bottom: 1px solid #3d3d43; color: #a9a9ae; font-size: 13px"><span style="flex: none">Browser</span><span style="flex: 0 1 520px; padding: 6px 14px; border-radius: 14px; background: #232327">verein.example/mitglieder</span></div>
+<div style="width: 760px; max-width: 100%; box-sizing: border-box; margin: 0 auto; padding: 26px 20px; display: flex; flex-direction: column; gap: 12px"><h1 style="margin: 0; font-size: 24px; font-weight: 700">Beleg einreichen</h1><p style="margin: 0; color: #a9a9ae">Wähle die Rechnung als PDF aus.</p></div>
+</div>
+<div style="position: absolute; left: 0; right: 0; top: 182px; padding: 0 24px"><div style="max-width: 980px; margin: 0 auto">
+<dc-import name="Auswahlfenster" zeige="liste" dark="{{ true }}" hoehe="640px" hint-size="100%,640px"></dc-import>
+</div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

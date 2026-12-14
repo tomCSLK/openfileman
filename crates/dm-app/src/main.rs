@@ -5,6 +5,7 @@
 
 mod access;
 mod archivepage;
+mod chooser;
 mod compare;
 mod connect;
 mod contextmenu;
@@ -25,6 +26,7 @@ mod openwith;
 mod pane;
 mod pathbar;
 mod pdfpage;
+mod portal;
 mod prefs;
 mod preview;
 mod progress;
@@ -55,6 +57,8 @@ fn main() -> glib::ExitCode {
     }
     service::limit_memory();
     language::start();
+    // Vor GTK, siehe dort
+    portal::announce();
     let mut flags = gio::ApplicationFlags::HANDLES_OPEN;
     // Prüf-Schnappschuss läuft getrennt von einem offenen Dateimanager
     if std::env::var_os("DM_SCHNAPPSCHUSS").is_some() {
@@ -65,6 +69,8 @@ fn main() -> glib::ExitCode {
         access::load_css();
         // Suchindex (4.2) aus dem Zwischenspeicher laden, veraltet im Hintergrund neu einlesen; „Im Ordner anzeigen“
         service::start(app);
+        // Auswahldialog für andere Programme (10.1)
+        portal::start(app);
         window::watch(app);
         // Strg+Q: alle Fenster schließen
         let quit = gio::SimpleAction::new("quit", None);
@@ -145,14 +151,16 @@ fn main() -> glib::ExitCode {
     app.run()
 }
 
-/// Beenden; im Hintergrundbetrieb nur alle Fenster schließen.
+/// Beenden; im Hintergrundbetrieb nur alle Fenster schließen. Ein Auswahldialog gehört einem anderen Programm und
+/// bleibt offen, danach endet das Programm von selbst.
 fn quit_app(app: &adw::Application) {
-    if !service::background() {
+    let choosing = app.windows().iter().any(chooser::is_chooser);
+    if !service::background() && !choosing {
         return app.quit();
     }
     settings::flush();
     fileops::shutdown();
-    for w in app.windows() {
+    for w in app.windows().into_iter().filter(|w| !chooser::is_chooser(w)) {
         w.destroy();
     }
 }

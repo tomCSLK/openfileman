@@ -7,6 +7,22 @@ before it were test packages.
 
 ## [Unreleased]
 
+### Added
+
+- openfileman can be the file dialog of the whole system: browsers and other programs then use it for choosing, uploading and saving files
+  and for choosing folders. It has the folder tree, a search across the folder or the whole computer, thumbnails, a preview and the quick
+  look (space bar), and it lists the folders that are open in openfileman. When saving, it says at once if the file already exists and offers
+  a free name. Turn it on in Settings > General ("File chooser for the whole system"); making openfileman the default file manager turns it
+  on as well. Programs that bring their own dialog are not affected.
+
+### Changed
+
+- The buttons of the "choose folder" dialog are now at the bottom right.
+
+### Fixed
+
+- Messages that contain "&", for example in a file name, were shown empty.
+
 ## [0.5.2] - 2026-12-14
 
 ### Added

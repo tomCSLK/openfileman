@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>openfileman – Auswahlfenster</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: {{hoehe}}; box-sizing: border-box; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; border: 1px solid {{c.rand}}; box-shadow: 0 18px 50px rgba(0,0,0,0.32); font-family: Inter, system-ui, sans-serif; font-size: 13px; color: {{c.fg}}; background: {{c.view}}; color-scheme: {{c.scheme}}">
+
+<header style="flex: none; display: flex; align-items: center; height: 44px; padding: 0 10px 0 16px; background: {{c.strip}}">
+<div style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; white-space: nowrap"><span style="font-weight: 600">{{titel}}</span><span style="color: {{c.dim}}; font-size: 12px; overflow: hidden; text-overflow: ellipsis">{{fuer}}</span></div>
+<button aria-label="Schließen (Esc)" style="border: 0; font: inherit; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border-radius: 12px; background: {{c.wbtn}}; color: {{c.fg}}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</header>
+
+<div style="flex: none; display: flex; align-items: center; gap: 4px; padding: 7px 10px; background: {{c.head}}; border-bottom: 1px solid {{c.border}}">
+<sc-for list="{{nav}}" as="b" hint-placeholder-count="3">
+<button aria-label="{{b.label}}" title="{{b.label}}" style="border: 0; font: inherit; display: flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px; padding: 0; border-radius: 6px; background: transparent; color: {{b.color}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{b.d}}"></path></svg></button>
+</sc-for>
+<div style="flex: 1 1 200px; min-width: 0; display: flex; align-items: center; gap: 1px; height: 32px; padding: 0 8px; border-radius: 8px; background: {{c.btn}}; overflow: hidden">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="{{c.dim}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3 11l9-7 9 7M5 10v10h14V10"></path></svg>
+<sc-for list="{{crumbs}}" as="cr" hint-placeholder-count="2">
+<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="{{cr.c.dim}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M9 6l6 6-6 6"></path></svg>
+<button style="border: 0; font: inherit; display: flex; align-items: center; background: transparent; font-weight: {{cr.weight}}; color: {{cr.color}}; padding: 4px 5px; border-radius: 5px; white-space: nowrap">{{cr.name}}</button>
+</sc-for>
+</div>
+<label style="flex: 0 1 {{suchbreite}}; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; margin-left: 4px; border-radius: 8px; box-sizing: border-box; background: {{c.btn}}; color: {{c.dim}}; box-shadow: {{suchring}}">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"></path></svg>
+<input type="text" aria-label="Suchen" value="{{suchtext}}" placeholder="Suchen (Strg+F)" style="border: 0; background: transparent; outline: none; font: inherit; color: {{c.fg}}; width: 100%; min-width: 0; padding: 0">
+</label>
+</div>
+
+<div style="flex: none; display: flex; align-items: center; gap: 4px; padding: 5px 10px; background: {{c.win}}; border-bottom: 1px solid {{c.border}}">
+<sc-if value="{{istSuche}}" hint-placeholder-val="{{ false }}">
+<span style="color: {{c.dim}}; padding: 0 6px 0 4px">Suchen in</span>
+<sc-for list="{{bereiche}}" as="s" hint-placeholder-count="3">
+<button aria-pressed="{{s.an}}" style="border: 0; font: inherit; display: flex; align-items: center; height: 28px; padding: 0 11px; border-radius: 14px; white-space: nowrap; background: {{s.bg}}; color: {{s.fg}}; font-weight: {{s.weight}}; box-shadow: {{s.ring}}">{{s.name}}</button>
+</sc-for>
+</sc-if>
+<sc-if value="{{istOrdner}}" hint-placeholder-val="{{ true }}">
+<button style="border: 0; font: inherit; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 6px; background: transparent; color: {{c.fg}}; white-space: nowrap"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3 6h6l2 2h10v11H3zM12 11v5M9.5 13.5h5"></path></svg>Neuer Ordner</button>
+<button style="border: 0; font: inherit; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 6px; background: transparent; color: {{c.fg}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"></path></svg>Sortieren<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 9l6 6 6-6"></path></svg></button>
+</sc-if>
+<div style="flex: 1"></div>
+<div style="display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: {{c.btn}}">
+<sc-for list="{{views}}" as="v" hint-placeholder-count="2">
+<button aria-label="{{v.label}}" title="{{v.label}}" style="border: 0; font: inherit; display: flex; align-items: center; justify-content: center; width: 30px; height: 26px; padding: 0; border-radius: 6px; background: {{v.bg}}; color: {{v.color}}; box-shadow: {{v.shadow}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{v.d}}"></path></svg></button>
+</sc-for>
+</div>
+<button aria-label="Vorschau" title="Vorschau (Leertaste: Schnellansicht)" aria-pressed="{{vorschau}}" style="border: 0; font: inherit; display: flex; align-items: center; justify-content: center; width: 32px; height: 30px; padding: 0; margin-left: 4px; border-radius: 6px; background: {{vbg}}; color: {{vfg}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3 4h18v16H3zM15 4v16"></path></svg></button>
+</div>
+
+<div style="flex: 1; min-height: 0; display: flex">
+<nav aria-label="Orte" style="flex: none; width: {{seite}}; box-sizing: border-box; padding: 8px 6px; background: {{c.side}}; border-right: 1px solid {{c.border}}; display: flex; flex-direction: column; gap: 1px; overflow: hidden">
+<sc-for list="{{orte}}" as="o" hint-placeholder-count="12">
+<sc-if value="{{o.kopf}}" hint-placeholder-val="{{ false }}">
+<div style="flex: none; font-size: 11px; font-weight: 600; color: {{o.c.dim}}; padding: 9px 8px 3px">{{o.name}}</div>
+</sc-if>
+<sc-if value="{{o.ort}}" hint-placeholder-val="{{ true }}">
+<button style="border: 0; font: inherit; display: flex; align-items: center; flex: none; gap: 8px; height: 27px; padding: 0 8px 0 {{o.ein}}; border-radius: 6px; text-align: left; background: {{o.bg}}; color: {{o.c.fg}}; font-weight: {{o.weight}}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="{{o.c.dim}}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{o.pfeil}}"></path></svg><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{o.color}}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{o.d}}"></path></svg><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{o.name}}</span></button>
+</sc-if>
+</sc-for>
+</nav>
+
+<main style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: {{c.view}}; overflow: hidden">
+<sc-if value="{{alsBilder}}" hint-placeholder-val="{{ true }}">
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 6px; padding: 12px; align-content: start">
+<sc-for list="{{kacheln}}" as="k" hint-placeholder-count="10">
+<button style="border: 0; font: inherit; min-width: 0; position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 9px 8px 8px; border-radius: 8px; background: {{k.bg}}; box-shadow: {{k.ring}}; color: {{k.c.fg}}">
+<div style="position: relative; width: 112px; height: 76px; border-radius: 5px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: {{k.himmel}}">
+<sc-if value="{{k.ordner}}" hint-placeholder-val="{{ false }}"><svg width="64" height="64" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 6.5A1.5 1.5 0 0 1 4 5h5l2 2h9A1.5 1.5 0 0 1 21.5 8.5v10A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5z" fill="{{k.c.folder}}"></path></svg></sc-if>
+<sc-if value="{{k.bild}}" hint-placeholder-val="{{ true }}"><svg width="112" height="76" viewBox="0 0 112 76" aria-hidden="true"><circle cx="{{k.sx}}" cy="{{k.sy}}" r="6" fill="#fff6d8"></circle><path d="M0 44c18-14 34-12 52-2s38 6 60-8v42H0z" fill="{{k.b1}}"></path><path d="M0 58c22-14 40-2 60-4s34-12 52-6v28H0z" fill="{{k.b2}}"></path></svg></sc-if>
+</div>
+<span style="max-width: 100%; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{k.name}}</span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{alsListe}}" hint-placeholder-val="{{ false }}">
+<div style="flex: none; display: flex; align-items: center; gap: 12px; height: 32px; margin: 0 8px; padding: 0 10px; border-bottom: 1px solid {{c.border}}; color: {{c.dim}}; font-size: 12px; font-weight: 600">
+<span style="flex: 1">Name</span><span style="width: {{spalte2}}">{{kopf2}}</span><span style="width: 62px; text-align: right">Größe</span>
+</div>
+<div style="padding: 4px 8px; display: flex; flex-direction: column">
+<sc-for list="{{zeilen}}" as="r" hint-placeholder-count="9">
+<button style="border: 0; font: inherit; display: flex; align-items: center; width: 100%; gap: 12px; height: 31px; padding: 0 10px; border-radius: 6px; text-align: left; background: {{r.bg}}; box-shadow: {{r.ring}}; color: {{r.fg}}">
+<span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; opacity: {{r.deckung}}"><path d="{{r.form}}" fill="{{r.tint}}" stroke="{{r.farbe}}"></path><path d="{{r.glyph}}" stroke="{{r.farbe}}"></path></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.vor}}<b style="font-weight: 700; color: {{r.treffer}}">{{r.mitte}}</b>{{r.nach}}</span></span>
+<span style="width: {{spalte2}}; color: {{r.dim}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.zwei}}</span><span style="width: 62px; text-align: right; color: {{r.dim}}; white-space: nowrap">{{r.size}}</span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+</main>
+
+<sc-if value="{{vorschau}}" hint-placeholder-val="{{ false }}">
+<aside aria-label="Vorschau" style="flex: none; width: 216px; box-sizing: border-box; padding: 14px; border-left: 1px solid {{c.border}}; display: flex; flex-direction: column; gap: 10px">
+<div style="height: 240px; border-radius: 8px; background: {{c.btn}}; display: flex; align-items: center; justify-content: center">
+<div style="width: 150px; height: 212px; box-sizing: border-box; padding: 18px 16px; background: #ffffff; box-shadow: 0 1px 5px rgba(0,0,0,0.25); display: flex; flex-direction: column; gap: 7px">
+<div style="height: 9px; width: 70%; background: #3d6fa8"></div>
+<div style="height: 4px; width: 45%; background: #b9bcc3; margin-bottom: 8px"></div>
+<div style="height: 4px; background: #d3d5da"></div><div style="height: 4px; background: #d3d5da"></div><div style="height: 4px; width: 80%; background: #d3d5da"></div>
+<div style="height: 38px; margin: 6px 0; border: 1px solid #d3d5da"></div>
+<div style="height: 4px; background: #d3d5da"></div><div style="height: 4px; width: 60%; background: #d3d5da"></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600">{{vname}}</span><span style="color: {{c.dim}}; font-size: 12px">PDF-Dokument · 82 KB</span><span style="color: {{c.dim}}; font-size: 12px">1 Seite · Gestern 11:24</span></div>
+</aside>
+</sc-if>
+</div>
+
+<footer style="flex: none; display: flex; flex-direction: column; gap: 10px; padding: 11px 12px; background: {{c.head}}; border-top: 1px solid {{c.border}}">
+<sc-if value="{{speichern}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; gap: 10px">
+<label for="auswahl-name" style="flex: none; width: 38px; color: {{c.dim}}">Name</label>
+<div style="flex: 1; min-width: 0; display: flex; align-items: center; height: 34px; box-sizing: border-box; padding: 0 11px; border-radius: 8px; background: {{c.view}}; box-shadow: inset 0 0 0 2px {{namering}}"><span style="background: {{namemark}}; white-space: nowrap">{{stamm}}</span><span>{{endung}}</span></div>
+<button aria-label="Dateityp" style="border: 0; font: inherit; display: flex; align-items: center; flex: 0 1 220px; min-width: 0; height: 34px; gap: 8px; padding: 0 10px 0 12px; border-radius: 8px; background: {{c.btn}}; color: {{c.fg}}"><span style="flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{typ}}</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 9l6 6 6-6"></path></svg></button>
+</div>
+</sc-if>
+<div style="display: flex; align-items: center; gap: 8px; min-height: 34px">
+<div style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding-left: 2px; color: {{standfarbe}}">
+<sc-if value="{{konflikt}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{c.warn}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 4l9 16H3zM12 10v4M12 17h.01"></path></svg></sc-if>
+<span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{stand}}</span>
+<sc-if value="{{konflikt}}" hint-placeholder-val="{{ false }}"><button style="border: 0; font: inherit; display: flex; align-items: center; flex: none; padding: 4px 6px; border-radius: 5px; background: transparent; color: {{c.accentFg}}; font-weight: 600; white-space: nowrap">Freien Namen nehmen</button></sc-if>
+</div>
+<sc-if value="{{filter}}" hint-placeholder-val="{{ true }}">
+<button aria-label="Dateityp" style="border: 0; font: inherit; display: flex; align-items: center; flex: 0 1 auto; min-width: 0; height: 34px; gap: 8px; padding: 0 10px 0 12px; border-radius: 8px; background: {{c.btn}}; color: {{c.fg}}"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{typ}}</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 9l6 6 6-6"></path></svg></button>
+</sc-if>
+<button style="border: 0; font: inherit; display: flex; align-items: center; flex: none; justify-content: center; height: 34px; min-width: 96px; padding: 0 16px; border-radius: 8px; background: {{c.btn}}; color: {{c.fg}}; font-weight: 600">Abbrechen</button>
+<button style="border: 0; font: inherit; display: flex; align-items: center; flex: none; justify-content: center; height: 34px; min-width: 96px; padding: 0 16px; border-radius: 8px; background: {{c.knopf}}; color: #ffffff; font-weight: 600">{{knopf}}</button>
+</div>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"zeige":{"editor":"enum","default":"hochladen","options":["hochladen","liste","speichern","vorhanden","ordner","suche"]},"dark":{"editor":"boolean","default":false},"schmal":{"editor":"boolean","default":false},"hoehe":{"editor":null,"default":"640px"},"$preview":{"width":980,"height":640}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dark = !!this.props.dark, schmal = !!this.props.schmal, z = this.props.zeige ?? 'hochladen';
+    const accent = '#3584e4';
+    const mix = (a, b, t) => {
+      const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+      const x = p(a), y = p(b);
+      return '#' + x.map((v, i) => Math.round(v * (1 - t) + y[i] * t).toString(16).padStart(2, '0')).join('');
+    };
+    const base = dark
+      ? { win: '#242428', head: '#2c2c30', strip: '#1b1b1e', wbtn: '#38383d', side: '#303035', view: '#1e1e21', fg: '#f2f2f4', dim: '#a9a9ae', border: '#3d3d43', btn: '#3a3a40', folder: '#4f8fdc', rand: '#4a4a50', warn: '#f5c211', scheme: 'dark' }
+      : { win: '#fafafb', head: '#f3f3f5', strip: '#dcdce1', wbtn: '#cbcbd1', side: '#ebebed', view: '#ffffff', fg: '#1f1f23', dim: '#5c5c62', border: '#dadade', btn: '#e3e3e6', folder: '#5294e2', rand: '#c3c3c9', warn: '#9c6500', scheme: 'light' };
+    const c = Object.assign(base, {
+      knopf: '#1f6fd0',
+      accentFg: dark ? mix(accent, '#ffffff', 0.4) : mix(accent, '#000000', 0.28),
+      sel: mix(base.view, accent, dark ? 0.28 : 0.16),
+    });
+    const w = a => a.map(x => Object.assign({}, x, { c }));
+    const A = {
+      hochladen: { titel: 'Dateien hochladen', fuer: 'für Brave', knopf: 'Öffnen', weg: ['Bilder', 'Sommerfest 2026'], ort: 'Bilder', stand: '2 Dateien ausgewählt · 5,8 MB', typ: 'Bilder (JPG, PNG, WebP)' },
+      liste: { titel: 'Datei öffnen', fuer: 'für Brave', knopf: 'Öffnen', weg: ['Dokumente', 'Verein'], ort: 'Dokumente', stand: 'Rechnung 2026-117.pdf · 82 KB', typ: 'PDF-Dokumente' },
+      speichern: { titel: 'Speichern unter', fuer: 'für Brave', knopf: 'Speichern', weg: ['Dokumente', 'Verein'], ort: 'Dokumente', stand: 'Wird in „Verein“ gespeichert', typ: 'PDF-Dokument (.pdf)' },
+      vorhanden: { titel: 'Speichern unter', fuer: 'für Brave', knopf: 'Ersetzen …', weg: ['Dokumente', 'Verein'], ort: 'Dokumente', stand: 'Gibt es hier schon.', typ: 'PDF-Dokument (.pdf)' },
+      ordner: { titel: 'Ordner wählen', fuer: 'für Brave', knopf: 'Auswählen', weg: ['Dokumente'], ort: 'Dokumente', stand: 'Gewählt: ~/Dokumente/Verein', typ: '' },
+      suche: { titel: 'Datei öffnen', fuer: 'für Brave', knopf: 'Öffnen', weg: ['Dokumente', 'Verein'], ort: 'Dokumente', stand: 'Rechnung 2026-117.pdf · 82 KB', typ: 'Alle Dateien' },
+    }[z];
+
+    const nav = [
+      { label: 'Zurück (Alt+Links)', d: 'M15 18l-6-6 6-6', color: c.fg },
+      { label: 'Vor (Alt+Rechts)', d: 'M9 6l6 6-6 6', color: c.dim },
+      { label: 'Übergeordneter Ordner (Alt+Hoch)', d: 'M12 19V5M5 12l7-7 7 7', color: c.fg },
+    ];
+    const crumbs = (schmal ? A.weg.slice(-1) : A.weg).map((name, i, a) => ({ name, weight: i === a.length - 1 ? 600 : 400, color: i === a.length - 1 ? c.fg : c.dim }));
+    const bilder = z === 'hochladen';
+    const views = [
+      ['Details (Strg+1)', 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', !bilder],
+      ['Symbole (Strg+3)', 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', bilder],
+    ].map(([label, d, an]) => ({ label, d, bg: an ? c.view : 'transparent', color: an ? c.fg : c.dim, shadow: an ? '0 1px 2px rgba(0,0,0,0.15)' : 'none' }));
+    const bereiche = ['„Verein“', 'Persönlicher Ordner', 'Ganzer Rechner'].map((name, i) => {
+      const an = i === 1;
+      return { name, an: an ? 'true' : 'false', bg: an ? c.sel : 'transparent', fg: an ? c.accentFg : c.fg, weight: an ? 600 : 400, ring: 'inset 0 0 0 1px ' + (an ? accent : c.border) };
+    });
+
+    const folderD = 'M3 6h6l2 2h10v11H3z';
+    // Baum: zu, auf oder (leer) keine Unterordner; tief: Ebene unter einem aufgeklappten Ordner
+    const pfeile = { zu: 'M9 5l7 7-7 7', auf: 'M5 9l7 7 7-7', ohne: '' };
+    const ort = (name, d, color, stand, tief) => ({ ort: true, kopf: false, name, d, color: color || c.fg, pfeil: pfeile[stand || 'zu'], ein: 4 + 16 * (tief || 0) + 'px', bg: name === hier ? c.sel : 'transparent', weight: name === hier ? 600 : 400 });
+    const kopf = name => ({ kopf: true, ort: false, name });
+    const hier = A.weg[A.weg.length - 1];
+    const unter = (oben, name, stand) => A.weg[0] === oben && A.weg.length > 1 ? [ort(name, folderD, c.folder, stand, 1)] : [];
+    const orte = [
+      ort('Zuletzt verwendet', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2', '', 'ohne'),
+      ort('Persönlicher Ordner', 'M3 11l9-7 9 7M5 10v10h14V10'),
+      ort('Schreibtisch', 'M3 4h18v12H3zM8 20h8M12 16v4', '#3584e4'),
+      ort('Downloads', 'M12 4v12M6 10l6 6 6-6M4 20h16', '#2ec27e'),
+      ort('Dokumente', 'M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h6', '#5e81ac', A.weg[0] === 'Dokumente' && A.weg.length > 1 ? 'auf' : 'zu'),
+      ...unter('Dokumente', 'Verein', 'zu'),
+      ort('Bilder', 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01', '#c061cb', A.weg[0] === 'Bilder' && A.weg.length > 1 ? 'auf' : 'zu'),
+      ...unter('Bilder', A.weg[1], 'zu'),
+      ort('Musik', 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', '#e66100'),
+      kopf('In openfileman geöffnet'),
+      ort('Belege 2026', folderD, c.folder),
+      ort('Fotos', folderD, c.folder),
+      kopf('Laufwerke und Netz'),
+      ort('System', 'M3 13h18v6H3zM5 13l2-8h10l2 8M17 16h.01'),
+      ort('USB-Stick', 'M3 13h18v6H3zM5 13l2-8h10l2 8M17 16h.01'),
+      ort('NAS', 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01'),
+    ];
+
+    const bild = (name, himmel, b1, b2, sx, sy, an) => ({ name, bild: true, ordner: false, himmel, b1, b2, sx, sy, bg: an ? c.sel : 'transparent', ring: an ? 'inset 0 0 0 1px ' + accent : 'none' });
+    const kacheln = [
+      { name: 'Auswahl Plakat', ordner: true, bild: false, himmel: 'transparent', bg: 'transparent', ring: 'none' },
+      { name: 'Originale', ordner: true, bild: false, himmel: 'transparent', bg: 'transparent', ring: 'none' },
+      bild('Aufbau.jpg', 'linear-gradient(#8fc3ee, #e7f1f8)', '#9db9a5', '#4d8a57', 84, 18),
+      bild('Bühne am Abend.jpg', 'linear-gradient(#3a2a5e, #e0745f)', '#70406f', '#35213f', 60, 30, true),
+      bild('Festwiese.jpg', 'linear-gradient(#6fb0e6, #dcebf6)', '#7fae86', '#2f7a43', 28, 16, true),
+      bild('Gruppenbild.jpg', 'linear-gradient(#b9c8da, #efe6dc)', '#a9b4a8', '#64786a', 76, 20),
+      bild('Kuchentisch.jpg', 'linear-gradient(#9ed2e6, #f3ecd6)', '#d8c08a', '#b08545', 92, 16),
+      bild('Nachtwanderung.jpg', 'linear-gradient(#16233f, #42688c)', '#2a4868', '#12233a', 30, 22),
+      bild('Plakat Entwurf.png', 'linear-gradient(#35619b, #e9cf9a)', '#7c7fa9', '#33466b', 70, 24),
+      bild('Sonnenuntergang.jpg', 'linear-gradient(#f0a35c, #f8dcae)', '#b4654f', '#6b3443', 54, 30),
+      bild('Wegweiser.jpg', 'linear-gradient(#a6c9c3, #eef2e6)', '#8fb09b', '#517663', 22, 18),
+      bild('Zelt.jpg', 'linear-gradient(#7db7ea, #eaf3fa)', '#8b9fc2', '#4a5f8c', 88, 22),
+    ].slice(0, schmal ? 9 : 12);
+
+    const lines = 'M9 12h6M9 15h6M9 18h4';
+    const art = { pdf: ['#c01c28', lines], doc: ['#1c71d8', lines], table: ['#26a269', 'M9 11h6v7H9zM9 14.5h6M12 11v7'], img: ['#9141ac', 'M8.5 18l2.5-3 2 2 2.5-3'] };
+    const suche = z === 'suche';
+    const zeile = (name, zwei, size, kind, o = {}) => {
+      const dir = kind === 'dir', farbe = dir ? c.folder : art[kind][0];
+      const m = suche ? name.toLowerCase().indexOf('rechnung') : -1;
+      return {
+        vor: m < 0 ? name : name.slice(0, m), mitte: m < 0 ? '' : name.slice(m, m + 8), nach: m < 0 ? '' : name.slice(m + 8),
+        treffer: c.accentFg, zwei, size, farbe,
+        form: dir ? 'M2.5 6.5A1.5 1.5 0 0 1 4 5h5l2 2h9A1.5 1.5 0 0 1 21.5 8.5v10A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5z' : 'M6 2.5h8l4.5 4.5v14.5H6z',
+        tint: dir ? c.folder : mix(c.view, farbe, dark ? 0.25 : 0.12), glyph: dir ? 'M0 0' : art[kind][1],
+        bg: o.an ? c.sel : 'transparent', ring: o.an ? 'inset 0 0 0 1px ' + accent : 'none',
+        fg: o.blass ? c.dim : c.fg, dim: o.an ? c.fg : c.dim, deckung: o.blass ? 0.5 : 1,
+      };
+    };
+    const sp = z === 'speichern' || z === 'vorhanden';
+    const listen = {
+      liste: [
+        zeile('Archiv', '12.10.2026 18:22', '', 'dir'), zeile('Belege 2026', 'Gestern 16:53', '', 'dir'), zeile('Vorlagen', '03.11.2026 17:40', '', 'dir'),
+        zeile('Einladung Wanderung.pdf', '30.09.2026 08:55', '47 KB', 'pdf'), zeile('Rechnung 2026-115.pdf', '21.11.2026 09:40', '79 KB', 'pdf'), zeile('Rechnung 2026-116.pdf', '28.11.2026 10:02', '80 KB', 'pdf'),
+        zeile('Rechnung 2026-117.pdf', 'Gestern 11:24', '82 KB', 'pdf', { an: true }), zeile('Satzung.pdf', '14.03.2025 19:30', '210 KB', 'pdf'), zeile('Tourenplan 2027.pdf', '17.10.2026 16:48', '75 KB', 'pdf'),
+      ],
+      speichern: [
+        zeile('Archiv', '12.10.2026 18:22', '', 'dir'), zeile('Belege 2026', 'Gestern 16:53', '', 'dir'), zeile('Vorlagen', '03.11.2026 17:40', '', 'dir'),
+        zeile('Einladung Wanderung.pdf', '30.09.2026 08:55', '47 KB', 'pdf', { blass: 1 }), zeile('Rechnung 2026-115.pdf', '21.11.2026 09:40', '79 KB', 'pdf', { blass: 1 }), zeile('Rechnung 2026-116.pdf', '28.11.2026 10:02', '80 KB', 'pdf', { blass: 1 }),
+        zeile('Rechnung 2026-117.pdf', 'Gestern 11:24', '82 KB', 'pdf', { blass: 1 }), zeile('Satzung.pdf', '14.03.2025 19:30', '210 KB', 'pdf', { blass: 1 }),
+      ],
+      vorhanden: [
+        zeile('Archiv', '12.10.2026 18:22', '', 'dir'), zeile('Belege 2026', 'Gestern 16:53', '', 'dir'), zeile('Vorlagen', '03.11.2026 17:40', '', 'dir'),
+        zeile('Rechnung 2026-116.pdf', '28.11.2026 10:02', '80 KB', 'pdf', { blass: 1 }), zeile('Rechnung 2026-117.pdf', 'Gestern 11:24', '82 KB', 'pdf', { an: true }),
+      ],
+      ordner: [
+        zeile('Garten', '02.05.2026 10:12', '', 'dir'), zeile('Haushalt', '18.11.2026 20:31', '', 'dir'), zeile('Projekte', 'Heute 09:15', '', 'dir'), zeile('Verein', 'Gestern 16:53', '', 'dir', { an: true }),
+        zeile('Brief Versicherung.pdf', '11.11.2026 14:06', '64 KB', 'pdf', { blass: 1 }), zeile('Inventarliste.xlsx', '08.08.2026 17:20', '28 KB', 'table', { blass: 1 }),
+      ],
+      suche: [
+        zeile('Rechnung 2026-117.pdf', '~/Dokumente/Verein', '82 KB', 'pdf', { an: true }), zeile('Rechnung 2026-116.pdf', '~/Dokumente/Verein', '80 KB', 'pdf'), zeile('Rechnungen 2025', '~/Dokumente/Haushalt', '', 'dir'),
+        zeile('Vorlage Rechnung.odt', '~/Vorlagen', '19 KB', 'doc'), zeile('Scan Rechnung Heizung.jpg', '~/Bilder/Scans', '1,9 MB', 'img'), zeile('rechnungsliste.xlsx', '~/Downloads', '33 KB', 'table'),
+      ],
+    };
+    const vorschau = z === 'liste' && !schmal;
+    return {
+      c, titel: A.titel, fuer: A.fuer, knopf: A.knopf, stand: A.stand, typ: A.typ,
+      hoehe: this.props.hoehe ?? '640px',
+      nav: w(nav), crumbs: w(crumbs), views: w(views), bereiche: w(bereiche), orte: w(orte), kacheln: w(kacheln), zeilen: w(listen[z] || []),
+      istSuche: suche, istOrdner: !suche, suchtext: suche ? 'rechnung' : '', suchring: suche ? 'inset 0 0 0 2px ' + accent : 'none', suchbreite: schmal ? '170px' : '230px',
+      alsBilder: bilder, alsListe: !bilder, kopf2: suche ? 'Ort' : 'Geändert', spalte2: schmal ? '132px' : '140px',
+      seite: '216px',
+      vorschau, vbg: vorschau ? c.sel : 'transparent', vfg: vorschau ? c.accentFg : c.fg, vname: 'Rechnung 2026-117.pdf',
+      speichern: sp, filter: !sp && z !== 'ordner', konflikt: z === 'vorhanden', standfarbe: z === 'vorhanden' ? c.fg : c.dim,
+      stamm: z === 'vorhanden' ? 'Rechnung 2026-117' : 'Rechnung 2026-118', endung: '.pdf', namering: accent, namemark: z === 'speichern' ? mix(c.view, accent, 0.38) : 'transparent',
+    };
+  }
+}
+</script>
+</body>
+</html>

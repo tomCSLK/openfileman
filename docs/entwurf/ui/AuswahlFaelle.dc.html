@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>openfileman – Auswahldialog, weitere Fälle</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; min-height: 1140px; box-sizing: border-box; padding: 28px 32px; background: #cfd3da; font-family: Inter, system-ui, sans-serif; color: #1f1f23; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px 24px">
+<div style="flex: 1 1 640px; min-width: 0; max-width: 676px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 14px; font-weight: 600">Suchen: gleich beim Tippen, auf Wunsch im ganzen Rechner</h2>
+<dc-import name="Auswahlfenster" zeige="suche" schmal="{{ true }}" dark="{{ false }}" hoehe="{{ h }}" hint-size="100%,500px"></dc-import>
+</div>
+<div style="flex: 1 1 640px; min-width: 0; max-width: 676px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 14px; font-weight: 600">Speichern: Datei gibt es schon</h2>
+<dc-import name="Auswahlfenster" zeige="vorhanden" schmal="{{ true }}" dark="{{ false }}" hoehe="{{ h }}" hint-size="100%,500px"></dc-import>
+</div>
+<div style="flex: 1 1 640px; min-width: 0; max-width: 676px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 14px; font-weight: 600">Ordner wählen</h2>
+<dc-import name="Auswahlfenster" zeige="ordner" schmal="{{ true }}" dark="{{ false }}" hoehe="{{ h }}" hint-size="100%,500px"></dc-import>
+</div>
+<div style="flex: 1 1 640px; min-width: 0; max-width: 676px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 14px; font-weight: 600">Kleines Fenster mit Bildern</h2>
+<dc-import name="Auswahlfenster" zeige="hochladen" schmal="{{ true }}" dark="{{ false }}" hoehe="{{ h }}" hint-size="100%,500px"></dc-import>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1140}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { h: '500px' };
+  }
+}
+</script>
+</body>
+</html>

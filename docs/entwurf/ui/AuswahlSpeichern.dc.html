@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>openfileman – Auswahldialog, Speichern unter</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 100%; height: 900px; box-sizing: border-box; padding: 24px 32px; background: #cfd3da; font-family: Inter, system-ui, sans-serif; font-size: 14px; color: #1f1f23; overflow: hidden">
+<div style="height: 852px; box-sizing: border-box; border-radius: 12px; background: #ffffff; overflow: hidden; display: flex; flex-direction: column">
+<div style="flex: none; display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 16px; background: #e6e7eb; border-bottom: 1px solid #d4d6db; color: #5c5c62; font-size: 13px"><span style="flex: none">Browser</span><span style="flex: 0 1 520px; padding: 6px 14px; border-radius: 14px; background: #ffffff">verein.example/mitglieder</span></div>
+<div style="width: 760px; max-width: 100%; box-sizing: border-box; margin: 0 auto; padding: 26px 20px; display: flex; flex-direction: column; gap: 12px"><h1 style="margin: 0; font-size: 24px; font-weight: 700">Rechnung 2026-118</h1><p style="margin: 0; color: #5c5c62">Deine Rechnung steht zum Herunterladen bereit.</p></div>
+</div>
+<div style="position: absolute; left: 0; right: 0; top: 182px; padding: 0 24px"><div style="max-width: 980px; margin: 0 auto">
+<dc-import name="Auswahlfenster" zeige="speichern" dark="{{ false }}" hoehe="640px" hint-size="100%,640px"></dc-import>
+</div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

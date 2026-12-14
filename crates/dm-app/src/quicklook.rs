@@ -116,6 +116,7 @@ pub struct QuickLook {
     full_requested: Cell<bool>,
     /// Vollbild haben wir selbst eingeschaltet (beim Schließen zurück)
     fullscreen: Cell<bool>,
+    alone: Cell<bool>,
     handler: RefCell<Option<Handler>>,
 }
 
@@ -413,6 +414,7 @@ impl QuickLook {
             cancel: RefCell::new(None),
             full_requested: Cell::new(false),
             fullscreen: Cell::new(false),
+            alone: Cell::new(false),
             handler: RefCell::new(None),
         });
 
@@ -499,6 +501,17 @@ impl QuickLook {
         self.open_with.set_visible(false);
     }
 
+    /// Eigenes Fenster ohne Dateiliste darunter (10.3): die Karte füllt es ganz.
+    pub fn set_alone(&self) {
+        self.alone.set(true);
+        self.card.add_css_class("alone");
+    }
+
+    /// Hinweis am unteren Rand
+    pub fn say(&self, text: &str) {
+        crate::access::toast(&self.toasts, adw::Toast::new(text));
+    }
+
     pub fn is_open(&self) -> bool {
         self.root.is_visible()
     }
@@ -515,7 +528,9 @@ impl QuickLook {
             set_class(&self.card, "tight", small);
             // Die Tastenhinweise stehen neben den Knöpfen für Seiten und Größe und wachsen mit der Schrift
             let room = self.root.root().is_none_or(|w| w.width() >= crate::access::scaled(960));
-            self.hints.set_visible(!small && room);
+            // Dort steht die Größe beim Öffnen noch nicht fest
+            let room = room || self.alone.get() && crate::access::scaled(960) <= crate::quickwindow::WIDTH;
+            self.hints.set_visible((!small || self.alone.get()) && room);
             self.root.set_visible(true);
             self.root.grab_focus();
         }

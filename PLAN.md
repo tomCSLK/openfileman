@@ -1199,19 +1199,32 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      - *Geprüft* in der abgeschotteten Sitzung mit Zorin-Menü und Übersicht: Start aus dem Stand (0,7 s, danach rund 20 ms), Treffer, Öffnen, Sonderzeichen, gelöschte
        Dateien, Schalter einzeln und mit dem Standard zusammen, „Dateien“ vorher schon abgeschaltet, Index aus, Ende nach 60 s. *Nicht geprüft:* Netzlaufwerke,
        Entfernen des Pakets im Betrieb, englische Texte im Bild, Menü im dunklen Zorin-Design.
-   - 10.3 **Restliche Stellen**: **Machbarkeit geprüft 2026-12-14, geht; Umsetzung erst nach „go“.** Probe mit einer Attrappe (Python) in der abgeschotteten Sitzung.
-     - *Kern:* Fast alles hängt an dem D-Bus-Namen `org.gnome.Nautilus`. Hält ihn openfileman, landen auch der Befehl `nautilus` (Startknopf) und „Dateien“ in
-       der Leiste hier, weil sich das echte Programm dann nur als zweite Instanz meldet. Nötig: eigene Startdateien in `~/.local/share/dbus-1/services/` für
-       `org.gnome.Nautilus`, `org.gnome.NautilusPreviewer` und `org.freedesktop.FileManager1` (gehen denen des Systems vor) und ein eigener Menüeintrag
-       `org.gnome.Nautilus.desktop` in `~/.local/share/applications/` (`NoDisplay`, startet openfileman; für das USB-Symbol, „Dateien“ fehlt dann im Menü).
-     - *Bestätigt:* Startknopf, Symbol in der Leiste, USB-Symbol (dessen Aufruf nachgestellt); Schreibtisch: Leertaste (`ShowFile`), Umbenennen, Einfügen, Löschen über
-       `org.gnome.Nautilus.FileOperations2`, dazu Ziehen mit dem echten „Dateien“ (gleicher Weg, `MoveURIs`). Umschalten und zurück gehen im laufenden
-       Betrieb ohne Neuanmeldung (Startdateien schreiben bzw. löschen, `ReloadConfig`, `nautilus -q`).
-     - *Zu beachten:* Objekt `FileOperations2` **vor** dem Namen anmelden, sonst nimmt der Schreibtisch eine alte Schnittstelle an und nichts geht (wie beim
-       Portal: eigener Faden, vor GTK). Der Schreibtisch ruft beim Start `nautilus --version` auf; das kommt als `command-line` mit `version` an und darf kein Fenster
-       öffnen. Konfliktfragen, Papierkorb leeren, endgültig löschen und Fortschritt muss openfileman ohne Hauptfenster zeigen. „Dateien“ lässt sich währenddessen nicht starten.
-       Es bleiben: der Text „Schreibtisch in Dateien anzeigen“ und Komprimieren/Entpacken auf dem Schreibtisch (macht File-Roller).
-     - *Nicht geprüft:* echter USB-Stick, Rückgängig und Papierkorb leeren auf dem Schreibtisch, Reihenfolge bei der Anmeldung in der echten Sitzung, künftige Zorin-Fassungen.
+   - 10.3 **„Dateien“ ganz ersetzen** (Startknopf, Leiste, USB-Symbol, Schreibtisch): **umgesetzt 2026-12-14, Test durch den Nutzer offen** (wirkt erst mit
+     installiertem Paket).
+     - *Kern:* Fast alles hängt an dem D-Bus-Namen `org.gnome.Nautilus`. `desktop.rs` hält ihn samt `org.gtk.Application`, `org.freedesktop.Application`,
+       `FileOperations2` und dem Suchanbieter, dazu `org.gnome.NautilusPreviewer`. Der Befehl `nautilus` meldet sich dann nur noch dort.
+     - *Einschalten:* eigener Schalter Einstellungen › Allgemein › „‚Dateien‘ ganz ersetzen“, nur wenn openfileman der Standard ist. „openfileman verwenden“ schaltet ihn
+       nicht mit ein, „Zurück zu …“ und „Im Hintergrund bereit“ aus schalten ihn aus. Eingeschaltet heißt: drei Startdateien in `~/.local/share/dbus-1/services/` und der
+       unsichtbare Menüeintrag `~/.local/share/applications/org.gnome.Nautilus.desktop`, alle mit unserer ersten Zeile; fremde Dateien dort bleiben unberührt. Wirkt ohne
+       Neuanmeldung; hat „Dateien“ noch Fenster offen, rückt openfileman nach, sobald es endet. Nach einer Aktualisierung erneuert das Programm die Dateien beim Start.
+     - *Paket entfernt:* Die Startdateien rufen dann wieder `/usr/bin/nautilus` auf (Weiche in `Exec`), der Schreibtisch geht also weiter; nur der Menüeintrag
+       „Dateien“ bliebe unsichtbar, wenn openfileman beim Entfernen nicht lief.
+     - *Schreibtisch:* Aufträge ohne Fenster (`fileops::alone_*`): Erfolg sieht man dort selbst, Konfliktfragen, Fortschritt und Fehler kommen ins Fortschrittsfenster (bei Fragen
+       und Fehlern auch, wenn es abgeschaltet ist; Schließen bei offener Frage bricht ab), Rückfragen zum Löschen, Papierkorb und Kennwort als eigene Fenster. Papierkorb
+       leeren fragt immer. Rückgängig gilt gemeinsam mit den Fenstern. Leertaste: `quickwindow.rs`, die Schnellansicht als eigenes Fenster (blättert nach Namen).
+     - *Archive:* „Dateien“ ist unter GNOME auch die Standardanwendung für ZIP und andere; ein Doppelklick entpackt, das macht jetzt openfileman (mit Kennwortfrage).
+     - *Reihenfolge:* Objekte vor den Namen anmelden, sonst nimmt der Schreibtisch auf Dauer eine alte Schnittstelle an. `nautilus --version` (ruft der Schreibtisch bei jeder
+       Anmeldung) darf kein Fenster öffnen.
+     - *Geprüft* in der abgeschotteten Sitzung mit den echten Zorin-Erweiterungen und gvfs: Umschalten in beide Richtungen, Anmeldung, `nautilus` mit Angaben, Startknopf,
+       Umbenennen, Ziehen mit Konflikt („Beide behalten“), Kopieren mit Fortschritt und Fehler (Aufruf nachgestellt), Papierkorb, endgültig löschen, Leeren, Strg+Z, Leertaste, Archive mit und ohne Kennwort, Symbolpositionen
+       nach Rückgängig, Englisch und dunkel. *Nicht geprüft:* echter USB-Stick, echte Anmeldung, Entfernen des
+       Pakets im Betrieb (nur nachgestellt), Strg+V auf dem Schreibtisch, Antwort „Ersetzen“, Abschalten über „Im Hintergrund bereit“, Treffer der Suche über den Namen von „Dateien“
+       (Index war im Test aus), mehrere Bildschirme, Vorlesen.
+     - *Bleibt:* der Text „Schreibtisch in Dateien anzeigen“; Komprimieren/Entpacken im Menü des Schreibtischs (File-Roller); sein Menü zeigt „Rückgängig“ nie (Fehler dort,
+       Strg+Z geht). Hängt an Schnittstellen von Zorin, nach größeren Aktualisierungen prüfen.
+     - *Nebenbei:* Fenster ohne Hauptfenster hatten ein Zahnrad statt des Symbols in der Leiste (Programmname = App-ID); lange Fehlertexte im Fortschrittsfenster
+       waren unten abgeschnitten; `openfileman DATEI` zeigt die Datei in ihrem Ordner bzw. entpackt ein Archiv.
+     - *Abweichung vom Entwurf:* keine Entwürfe für Schalter und Schnellansicht-Fenster; beide folgen den vorhandenen Mustern.
 
 **Vorbereitung auf das öffentliche Repo** (Auftrag des Nutzers 2026-12-13, umgesetzt am selben Tag; Aufbau wie bei den
 Schwesterprojekten): README auf Englisch mit Bildern (`docs/images/`), `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`,

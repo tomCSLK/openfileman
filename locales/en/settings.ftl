@@ -44,6 +44,10 @@ settings-manager-no-package = Switching is only possible when openfileman is ins
 settings-manager-use = Use openfileman
 # Name of the GNOME file manager if the system does not give one
 settings-manager-files = Files
+settings-replace = Replace “Files” completely
+settings-replace-sub = The start button, the taskbar, the USB icon and the desktop use openfileman as well. “Files” stays installed, but it is gone from the menu and cannot be opened in the meantime.
+settings-replace-first = Only possible when openfileman is the default
+settings-replace-none = “Files” is not set up on this system
 settings-background = Ready in the background
 settings-background-sub = “Show in folder” in browsers and other programs opens openfileman. Starts when you log in and needs about 50 MB of memory without a window, 170 MB with the search index.
 settings-choose = File chooser for the whole system
@@ -59,6 +63,9 @@ settings-manager-none = No other file manager found
 settings-choose-failed = The file chooser could not be switched: { $error }
 settings-shell-none = This desktop has no GNOME-style search
 settings-shell-failed = The search in the start menu could not be switched: { $error }
+settings-replace-failed = “Files” could not be replaced: { $error }
+# $file: path
+settings-replace-foreign = There already is a custom file { $file }
 settings-autostart-failed = Autostart ({ $file }): { $error }
 settings-autostart-no-path = Program path unknown
 

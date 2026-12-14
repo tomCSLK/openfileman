@@ -319,10 +319,13 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
         shell.set_subtitle(&if crate::portal::installed() { tr!("settings-shell-none") } else { tr!("settings-manager-no-package") });
         shell_on.set_sensitive(false);
     }
+    // Auch Startknopf, Leiste und Schreibtisch (10.3)
+    let (replace, replace_on) = switch(tr!("settings-replace"), String::new(), crate::desktop::is_on());
     let own = Rc::new(Cell::new(false));
     let refresh: Rc<dyn Fn()> = {
         let (manager, button, toggle, own) = (manager.downgrade(), button.downgrade(), toggle.downgrade(), own.clone());
         let (choose_on, shell_on) = (choose_on.downgrade(), shell_on.downgrade());
+        let (replace, replace_on) = (replace.downgrade(), replace_on.downgrade());
         Rc::new(move || {
             if let Some(c) = choose_on.upgrade() {
                 c.set_active(crate::portal::is_on());
@@ -335,6 +338,17 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
             };
             let m = service::manager();
             own.set(m.own);
+            if let (Some(r), Some(s)) = (replace.upgrade(), replace_on.upgrade()) {
+                let on = crate::desktop::is_on();
+                s.set_active(on);
+                s.set_sensitive(on || m.own && crate::desktop::available());
+                r.set_subtitle(&match () {
+                    () if on || m.own && crate::desktop::available() => tr!("settings-replace-sub"),
+                    () if !crate::portal::installed() => tr!("settings-manager-no-package"),
+                    () if !crate::desktop::available() => tr!("settings-replace-none"),
+                    () => tr!("settings-replace-first"),
+                });
+            }
             if m.own {
                 manager.set_title(&tr!("settings-manager-own"));
                 manager.set_subtitle(&tr!("settings-manager-own-sub"));
@@ -389,6 +403,15 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
             r();
         }
     });
+    let (a, f, r) = (app.clone(), failed.clone(), refresh.clone());
+    replace_on.connect_active_notify(move |t| {
+        if let Some(a) = &a
+            && t.is_active() != crate::desktop::is_on()
+        {
+            f(crate::desktop::set(a, t.is_active()));
+            r();
+        }
+    });
     toggle.connect_active_notify(move |t| {
         if let Some(a) = &app
             && t.is_active() != settings::get().background
@@ -403,7 +426,7 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
         group(tr!("settings-group-start"), &[&start]),
         group(tr!("settings-group-open"), &[&click]),
         group(tr!("settings-group-transfers"), &[&progress]),
-        group(tr!("settings-group-manager"), &[&manager, &choose, &shell, &background]),
+        group(tr!("settings-group-manager"), &[&manager, &replace, &choose, &shell, &background]),
     ])
 }
 

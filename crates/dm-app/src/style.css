@@ -781,6 +781,8 @@ columnview.dm-results > listview > row > cell { padding-top: 6px; padding-bottom
   box-shadow: 0 0 0 1px alpha(black, 0.15), 0 18px 50px alpha(black, 0.35);
 }
 .dm-quick-card.tight { margin: 12px; }
+/* Eigenes Fenster (10.3): Ecken und Schatten kommen vom Fenster */
+.dm-quick-card.alone { margin: 0; border-radius: 0; box-shadow: none; }
 .dm-quick-card.full { margin: 0; border-radius: 0; box-shadow: none; }
 .dm-quick-head {
   min-height: 55px;

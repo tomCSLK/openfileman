@@ -18,6 +18,10 @@ before it were test packages.
   index: your own files first, then other drives, no system folders. Folders open in openfileman, files with their application, programs are
   only shown in their folder, and "more results" opens the search with the same text. Turn it on in Settings > General ("Search in the start
   menu"); making openfileman the default file manager turns it on as well.
+- openfileman can replace "Files" completely: the start button, the taskbar, the USB icon and the desktop icons of Zorin OS then use it as
+  well. Renaming, dragging, pasting, deleting and undo on the desktop run through openfileman, with its questions and its progress window;
+  the space bar opens the quick look in a window of its own. Opening an archive from another program extracts it. The switch is in
+  Settings > General and takes effect at once, in both directions.
 
 ### Changed
 
@@ -26,6 +30,7 @@ before it were test packages.
 ### Fixed
 
 - Messages that contain "&", for example in a file name, were shown empty.
+- Long error messages in the progress window were cut off at the bottom.
 
 ## [0.5.2] - 2026-12-14
 

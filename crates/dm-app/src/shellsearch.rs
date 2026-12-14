@@ -67,9 +67,16 @@ pub fn start(app: &adw::Application) {
 
 fn register(app: &adw::Application) -> Result<(), glib::Error> {
     let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)?;
+    serve_at(&bus, app, PATH)?;
+    gio::bus_own_name_on_connection(&bus, NAME, gio::BusNameOwnerFlags::NONE, |_, _| (), |_, _| ());
+    Ok(())
+}
+
+/// Auch unter der Adresse von „Dateien“, solange openfileman es ersetzt (10.3).
+pub(crate) fn serve_at(bus: &gio::DBusConnection, app: &adw::Application, path: &str) -> Result<gio::RegistrationId, glib::Error> {
     let info = gio::DBusNodeInfo::for_xml(XML).expect("Beschreibung gültig");
     let app = app.clone();
-    bus.register_object(PATH, &info.lookup_interface(INTERFACE).expect("Schnittstelle vorhanden"))
+    bus.register_object(path, &info.lookup_interface(INTERFACE).expect("Schnittstelle vorhanden"))
         .method_call(move |_, _, _, _, method, args, reply| {
             let (app, method) = (app.clone(), method.to_string());
             glib::spawn_future_local(async move {
@@ -78,9 +85,7 @@ fn register(app: &adw::Application) -> Result<(), glib::Error> {
                 reply.return_value(answer(&app, &method, &args).await.as_ref());
             });
         })
-        .build()?;
-    gio::bus_own_name_on_connection(&bus, NAME, gio::BusNameOwnerFlags::NONE, |_, _| (), |_, _| ());
-    Ok(())
+        .build()
 }
 
 async fn answer(app: &adw::Application, method: &str, args: &glib::Variant) -> Option<glib::Variant> {

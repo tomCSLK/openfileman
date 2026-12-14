@@ -9,6 +9,7 @@ mod chooser;
 mod compare;
 mod connect;
 mod contextmenu;
+mod desktop;
 mod dnd;
 mod drives;
 mod fileops;
@@ -32,6 +33,7 @@ mod preview;
 mod progress;
 mod properties;
 mod quicklook;
+mod quickwindow;
 mod renamemany;
 mod search;
 mod service;
@@ -57,6 +59,8 @@ fn main() -> glib::ExitCode {
         return glib::ExitCode::SUCCESS;
     }
     service::limit_memory();
+    // Fenster ohne Hauptfenster (Fortschritt und Fragen vom Schreibtisch, 10.3) stünden sonst ohne Symbol in der Leiste
+    glib::set_prgname(Some(APP_ID));
     language::start();
     // Vor GTK, siehe dort
     portal::announce();
@@ -74,6 +78,8 @@ fn main() -> glib::ExitCode {
         portal::start(app);
         // Dateisuche im Startmenü und in der Übersicht (10.2)
         shellsearch::start(app);
+        // Statt „Dateien“ am Startknopf, in der Leiste und auf dem Schreibtisch (10.3)
+        desktop::start(app);
         window::watch(app);
         // Strg+Q: alle Fenster schließen
         let quit = gio::SimpleAction::new("quit", None);
@@ -91,6 +97,9 @@ fn main() -> glib::ExitCode {
     if service::is_service_start() && settings::get().background {
         service::announce(&app);
     }
+    if service::is_service_start() {
+        desktop::announce(&app);
+    }
     app.connect_activate(|app| window::open(app, &[]));
     // Gesammelte Änderungen an den Einstellungen nicht verlieren
     // und keine halb kopierten Dateien liegen lassen
@@ -98,8 +107,15 @@ fn main() -> glib::ExitCode {
         settings::flush();
         fileops::shutdown();
     });
-    // Mehrere Angaben: ein Fenster mit je einem Tab
-    app.connect_open(|app, files, _| window::open(app, files));
+    // Mehrere Angaben: ein Fenster mit je einem Tab. Dateien statt Ordnern kommen von Programmen, die openfileman über den
+    // Menüeintrag von „Dateien“ starten (10.3)
+    app.connect_open(|app, files, _| {
+        if files.iter().all(|f| f.is_native() && f.path().is_some_and(|p| p.is_file())) {
+            desktop::open(app, files.to_vec(), "", true);
+        } else {
+            window::open(app, files);
+        }
+    });
     for (action, keys) in [
         ("win.back", &["<Alt>Left", "<Alt>KP_Left", "Back"][..]),
         ("win.forward", &["<Alt>Right", "<Alt>KP_Right", "Forward"]),

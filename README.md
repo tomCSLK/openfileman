@@ -30,6 +30,8 @@ folders side by side, works entirely from the keyboard and does not freeze when 
 - **File dialog for other programs:** browsers and other applications can use openfileman for choosing and saving files, with
   search, thumbnails, preview and quick look (optional, via the desktop portal).
 - **Search in the start menu:** the GNOME overview and the Zorin OS start menu find files through openfileman (optional).
+- **Instead of "Files":** on GNOME and Zorin OS, openfileman can also take over the start button, the taskbar and the desktop icons
+  (optional, switched back with one click).
 - **Three views** (details, list, icons) with thumbnails, a folder tree and a preview pane, light and dark.
 
 | Instant search | Folder comparison |
@@ -70,8 +72,8 @@ Ubuntu 24.04. A copy started from the build folder is not covered by the profile
 sandbox. Newer Ubuntu versions and Debian have not been tested yet.
 
 openfileman becomes the default file manager only if you choose so in its settings (`Ctrl+,`), and can be switched back
-there. The same page has switches for using openfileman as the file dialog of browsers and other programs, and for the file
-search in the GNOME overview and the Zorin OS start menu. Before you uninstall openfileman, switch back there.
+there. The same page has switches for using openfileman as the file dialog of browsers and other programs, for the file
+search in the GNOME overview and the Zorin OS start menu, and for replacing "Files" everywhere else, including the desktop. Before you uninstall openfileman, switch back there.
 
 ### Language
 

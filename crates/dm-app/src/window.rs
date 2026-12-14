@@ -199,6 +199,11 @@ pub fn open(app: &adw::Application, start: &[gio::File]) {
     open_window(app, start, "");
 }
 
+/// Wie [`open`], mit der Startkennung des Aufrufers.
+pub fn open_for(app: &adw::Application, start: &[gio::File], id: &str) {
+    open_window(app, start, id);
+}
+
 fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win> {
     let toasts = adw::ToastOverlay::new();
     let stack = gtk::Stack::new();

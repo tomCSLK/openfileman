@@ -42,8 +42,8 @@ pub struct Route {
     /// „Bilder › Sommerfest 2026“
     pub from: String,
     pub to: String,
-    /// Fenster, aus dem der Auftrag kommt
-    pub window: adw::ApplicationWindow,
+    /// Fenster, aus dem der Auftrag kommt; keines bei Aufträgen vom Schreibtisch (10.3)
+    pub window: Option<adw::ApplicationWindow>,
 }
 
 /// Vorgang, wie er in der Karte und im Fortschrittsfenster steht.
@@ -88,6 +88,9 @@ pub(crate) struct Transfer {
     pub dropped: bool,
     /// „Im Hintergrund“: öffnet das Fortschrittsfenster nicht (mehr)
     pub background: bool,
+    /// Vom Schreibtisch (10.3): vielleicht ist gar kein Fenster offen. Fragen und Fehler kommen immer ins
+    /// Fortschrittsfenster
+    pub alone: bool,
     /// Im Knopf und in der Karte (lange Aufträge, Fragen, Wartende)
     pub visible: bool,
     started: Option<Instant>,
@@ -141,6 +144,7 @@ pub fn register(id: JobId, verb: Verb, what: String, route: Option<Route>) {
             paused: false,
             dropped: false,
             background: false,
+            alone: false,
             visible: busy,
             started: None,
             finished: None,
@@ -148,6 +152,12 @@ pub fn register(id: JobId, verb: Verb, what: String, route: Option<Route>) {
         });
     });
     notify(false);
+}
+
+/// Wie [`register`], für einen Auftrag ohne Fenster.
+pub fn register_alone(id: JobId, verb: Verb, what: String, route: Option<Route>) {
+    register(id, verb, what, route);
+    with_transfer(id, |t| t.alone = true);
 }
 
 pub(crate) fn with_transfer<R>(id: JobId, f: impl FnOnce(&mut Transfer) -> R) -> Option<R> {
@@ -193,6 +203,7 @@ pub fn on_update(update: &Update) {
                 t.visible = true;
             });
             if known.is_some() {
+                crate::progress::need(*id);
                 notify(true);
                 test_conflict(*id);
             }
@@ -212,6 +223,9 @@ pub struct Shown {
 
 /// Ende eines Auftrags; `text` steht danach in der Karte.
 pub fn finish(id: JobId, ok: bool, text: String, errors: &[String]) -> Shown {
+    if !errors.is_empty() {
+        crate::progress::need(id);
+    }
     let errors = view(|m| m.iter().find(|t| t.id == id).is_some_and(|t| crate::progress::failed(t, errors)));
     let visible = with_transfer(id, |t| {
         t.phase = Phase::Done { ok, text };

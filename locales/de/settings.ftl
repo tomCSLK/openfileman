@@ -45,6 +45,10 @@ settings-manager-no-package = Umstellen geht erst, wenn openfileman als Paket in
 settings-manager-use = openfileman verwenden
 # Name des Dateimanagers von GNOME, wenn das System keinen nennt
 settings-manager-files = Dateien
+settings-replace = „Dateien“ ganz ersetzen
+settings-replace-sub = Auch Startknopf, Leiste, USB-Symbol und Schreibtisch benutzen openfileman. „Dateien“ bleibt installiert, steht aber nicht mehr im Menü und lässt sich solange nicht öffnen.
+settings-replace-first = Geht erst, wenn openfileman der Standard ist
+settings-replace-none = „Dateien“ ist auf diesem System nicht eingerichtet
 settings-background = Im Hintergrund bereit
 settings-background-sub = „Im Ordner anzeigen“ aus Browser und anderen Programmen öffnet openfileman. Startet mit der Anmeldung, braucht ohne Fenster etwa 50 MB, mit Suchindex 170 MB Speicher.
 settings-choose = Auswahldialog im ganzen System
@@ -60,6 +64,9 @@ settings-manager-none = Kein anderer Dateimanager gefunden
 settings-choose-failed = Auswahldialog ließ sich nicht umstellen: { $error }
 settings-shell-none = Diese Oberfläche hat keine Suche nach Art von GNOME
 settings-shell-failed = Suche im Startmenü ließ sich nicht umstellen: { $error }
+settings-replace-failed = „Dateien“ ließ sich nicht ersetzen: { $error }
+# $file: Pfad
+settings-replace-foreign = Es gibt schon eine eigene Datei { $file }
 settings-autostart-failed = Autostart ({ $file }): { $error }
 settings-autostart-no-path = Programmpfad unbekannt
 

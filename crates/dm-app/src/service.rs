@@ -140,6 +140,10 @@ fn withdraw() {
 
 /// Schalter „Im Hintergrund bereit“: gilt sofort und für die nächste Anmeldung.
 pub fn set_background(app: &adw::Application, on: bool) -> Result<(), String> {
+    // Anstelle von „Dateien“ kann nur antworten, was läuft (10.3)
+    if !on && crate::desktop::is_on() {
+        crate::desktop::set(app, false)?;
+    }
     if own_autostart() {
         write_autostart(on)?;
     }
@@ -218,7 +222,13 @@ fn after_change(app: &adw::Application) -> glib::ControlFlow {
         let e = cmd.arg(SERVICE_ARG).exec();
         eprintln!("Neue Fassung ließ sich nicht starten: {e}");
     } else {
-        // Entfernt: die Suche im Startmenü wieder „Dateien“ überlassen, GNOME täte das nicht von selbst
+        // Entfernt: „Dateien“ wieder selbst antworten lassen
+        if crate::desktop::is_on()
+            && let Err(e) = crate::desktop::set(app, false)
+        {
+            eprintln!("{e}");
+        }
+        // Und die Suche im Startmenü wieder ihm überlassen, GNOME täte das nicht von selbst
         if crate::shellsearch::registered() {
             let _ = crate::shellsearch::set(false);
             crate::settings::flush();
@@ -241,7 +251,7 @@ pub fn restart() -> String {
     cmd.args(places).exec().to_string()
 }
 
-fn show_folders(app: &adw::Application, files: Vec<gio::File>, id: &str) {
+pub(crate) fn show_folders(app: &adw::Application, files: Vec<gio::File>, id: &str) {
     let mut dirs: Vec<gio::File> = Vec::new();
     for f in files {
         if !dirs.iter().any(|d| d.equal(&f)) {
@@ -383,6 +393,10 @@ pub fn set_manager(app: &adw::Application, own: bool) -> Result<(), String> {
         }
     } else {
         previous().ok_or_else(|| tr!("settings-manager-none"))?.set_as_default_for_type(FOLDER).map_err(fail)?;
+    }
+    // Ohne openfileman als Standard antwortet wieder „Dateien“ selbst. Beim Einschalten bleibt das ein eigener Schritt (10.3)
+    if !own && crate::desktop::is_on() {
+        crate::desktop::set(app, false)?;
     }
     // Der Auswahldialog für andere Programme gehört dazu (10.1), lässt sich danach aber einzeln umstellen
     if crate::portal::installed() && crate::portal::is_on() != own {

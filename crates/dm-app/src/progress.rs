@@ -63,16 +63,27 @@ fn offer(id: JobId) {
         let t = m.iter().find(|t| t.id == id)?;
         // Eine offene Frage steht schon in der Karte; nach der Antwort kommt das nächste Angebot
         let runs = matches!(t.phase, Phase::Running) && !t.background;
-        t.route.as_ref().filter(|_| runs).map(|r| r.window.clone())
+        t.route.as_ref().filter(|_| runs).map(|r| (r.window.clone(), t.alone))
     });
-    let Some(parent) = parent else { return };
-    let Some(parent) = Some(parent).filter(|p| p.is_visible()).or_else(other_window) else { return };
+    let Some((parent, alone)) = parent else { return };
+    if alone {
+        return open(None);
+    }
+    let Some(parent) = parent.filter(|p| p.is_visible()).or_else(other_window) else { return };
     // Ein neues Fenster schlösse ein offenes Menü: warten, bis es zu ist
     if crate::window::find_popover(parent.upcast_ref()).is_some() {
         glib::timeout_add_local_once(TICK, move || offer(id));
         return;
     }
-    open(&parent);
+    open(Some(&parent));
+}
+
+/// Ein Auftrag ohne Fenster (10.3) fragt etwas oder meldet Fehler: dann muss es sofort aufgehen, auch „im Hintergrund“ oder
+/// abgeschaltet.
+pub fn need(id: JobId) {
+    if !is_open() && transfers::view(|m| m.iter().any(|t| t.id == id && t.alone)) {
+        open(None);
+    }
 }
 
 /// Auf Wunsch wieder zeigen (Karte „Übertragungen“), was „Im Hintergrund“ weitergelaufen ist.
@@ -84,7 +95,7 @@ pub fn show(parent: &adw::ApplicationWindow) {
     for id in active {
         transfers::with_transfer(id, |t| t.background = false);
     }
-    open(parent);
+    open(Some(parent));
 }
 
 /// Irgendein Dateifenster (wenn das eigene inzwischen zu ist).
@@ -93,11 +104,12 @@ fn other_window() -> Option<adw::ApplicationWindow> {
     app.windows().into_iter().filter_map(|w| w.downcast::<adw::ApplicationWindow>().ok()).find(|w| w.is_visible() && !crate::chooser::is_chooser(w))
 }
 
-fn open(parent: &adw::ApplicationWindow) {
+fn open(parent: Option<&adw::ApplicationWindow>) {
     let w = Window::new(parent);
     WINDOW.with(|c| c.replace(Some(w.clone())));
     w.sync();
-    w.window.set_visible(true);
+    // Ohne Hauptfenster darunter soll es nach vorn kommen
+    if parent.is_some() { w.window.set_visible(true) } else { w.window.present() }
     // Ohne vorbelegten Knopf: Enter beim Aufgehen löst nichts aus
     w.status.grab_focus();
     let weak = Rc::downgrade(&w);
@@ -320,6 +332,8 @@ fn failed_view(failed: &[Failed]) -> Option<View> {
 
 struct Window {
     window: adw::Window,
+    /// Ohne Hauptfenster darunter (Auftrag vom Schreibtisch)
+    alone: bool,
     title: gtk::Label,
     /// Was, wohin und Stand; hat anfangs den Fokus
     status: gtk::Box,
@@ -372,7 +386,7 @@ fn text_button(text: &str) -> gtk::Button {
 }
 
 impl Window {
-    fn new(parent: &adw::ApplicationWindow) -> Rc<Self> {
+    fn new(parent: Option<&adw::ApplicationWindow>) -> Rc<Self> {
         // Kopf wie im Entwurf: Titel in der Mitte, rundes × rechts
         let title = gtk::Label::builder().ellipsize(pango::EllipsizeMode::End).build();
         title.add_css_class("dm-progress-title");
@@ -491,11 +505,13 @@ impl Window {
         root.append(&waiting_scroller);
         root.append(&foot);
         crate::access::on_text_scale(&root, |r| r.set_width_request(crate::access::scaled(WIDTH)));
-        let window = adw::Window::builder().content(&root).resizable(false).transient_for(parent).build();
+        let window = adw::Window::builder().content(&root).resizable(false).build();
+        window.set_transient_for(parent);
         window.add_css_class("dm-progress");
 
         let this = Rc::new(Self {
             window,
+            alone: parent.is_none(),
             title,
             status,
             what,
@@ -593,6 +609,11 @@ impl Window {
 
     /// Fenster zu, die Übertragungen laufen weiter.
     fn to_background(self: &Rc<Self>) {
+        // Vom Schreibtisch aus gäbe es sonst keine Stelle mehr, an der sich die Frage beantworten ließe
+        let unanswered = transfers::view(|m| {
+            m.iter().filter(|t| t.alone && matches!(t.phase, Phase::Question(..))).map(|t| t.id).collect::<Vec<_>>()
+        });
+        unanswered.into_iter().for_each(transfers::cancel);
         let asked = transfers::view(|m| {
             m.iter().filter(|t| !matches!(t.phase, Phase::Done { .. })).map(|t| t.id).collect::<Vec<_>>()
         });
@@ -639,9 +660,13 @@ impl Window {
             return;
         }
         // Das Fenster darunter ist zu: an ein anderes hängen, ohne eines bleibt auch dieses nicht
-        if self.window.transient_for().is_none_or(|p| !p.is_visible()) {
+        if !self.alone && self.window.transient_for().is_none_or(|p| !p.is_visible()) {
             match other_window() {
                 Some(p) => self.window.set_transient_for(Some(&p)),
+                // Was vom Schreibtisch kommt, braucht keines
+                None if transfers::view(|m| m.iter().any(|t| t.alone && !matches!(t.phase, Phase::Done { .. }))) => {
+                    self.window.set_transient_for(None::<&gtk::Window>);
+                }
                 None => return self.close(),
             }
         }
@@ -703,6 +728,7 @@ impl Window {
         self.more_icon.set_path(if open { CHEVRON_UP } else { draw::DOWN });
         self.more_text.set_text(&if open { tr!("progress-less") } else { tr!("progress-more") });
         self.more.update_state(&[gtk::accessible::State::Expanded(Some(open))]);
+        self.hide.set_visible(!(self.alone && v.question.is_some()));
         self.hide.set_label(&if runs { tr!("progress-hide") } else { tr!("action-dismiss") });
         self.stop.set_visible(runs);
 
@@ -788,7 +814,10 @@ impl Window {
             let (name, reason) = e.split_once(": ").unwrap_or(("", e));
             let item = gtk::Box::new(gtk::Orientation::Vertical, 2);
             let wrapped = |text: &str| {
-                gtk::Label::builder().label(text).xalign(0.0).wrap(true).wrap_mode(pango::WrapMode::WordChar).selectable(false).build()
+                // Mit Höchstbreite, sonst misst die Bildlaufleiste die Höhe ohne Umbruch und schneidet die zweite Zeile ab
+                let l = gtk::Label::builder().label(text).xalign(0.0).wrap(true).wrap_mode(pango::WrapMode::WordChar).build();
+                l.set_max_width_chars(48);
+                l
             };
             let head = wrapped(&if name.is_empty() { verb.label() } else { name.to_string() });
             head.add_css_class("dm-progress-strong");
@@ -995,7 +1024,7 @@ pub fn sample(window: &adw::ApplicationWindow) {
             what: what.into(),
             from: "Bilder › Sommerfest 2026".into(),
             to: "NAS › Fotos".into(),
-            window: window.clone(),
+            window: Some(window.clone()),
         };
         let id = 1_000_000;
         transfers::register(id, Verb::Copy, "3.412 Elemente → Fotos".into(), Some(route("3 Elemente")));
@@ -1052,7 +1081,7 @@ pub fn sample(window: &adw::ApplicationWindow) {
         };
         let fails = percent == 100;
         transfers::with_transfer(id, set);
-        open(&window);
+        open(Some(&window));
         if fails {
             let errors = [
                 "Belege/Kasse.ods: Keine Berechtigung".to_string(),

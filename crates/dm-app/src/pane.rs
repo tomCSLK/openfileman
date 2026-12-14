@@ -2191,7 +2191,7 @@ fn column_sorter(column: SortColumn) -> gtk::CustomSorter {
     gtk::CustomSorter::new(move |a, b| sort::compare(&entry_of(a), &entry_of(b), column).into())
 }
 
-fn source_of(location: &gio::File) -> Source {
+pub(crate) fn source_of(location: &gio::File) -> Source {
     match location.path() {
         Some(p) if location.has_uri_scheme("file") => Source::Local(p),
         _ => Source::Uri(location.uri().to_string()),

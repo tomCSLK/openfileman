@@ -230,7 +230,7 @@ fn transfer_errors(ctx: &Ctx, shown: crate::transfers::Shown, heading: &str, err
 
 /// Angaben für das Fortschrittsfenster. `sources` (URI) liegen nicht immer im selben Ordner (Suche, Vergleich): dann der
 /// gemeinsame darüber.
-fn route(ctx: &Ctx, what: &str, sources: &[String], to: &gio::File) -> Option<crate::transfers::Route> {
+fn route(window: Option<&adw::ApplicationWindow>, what: &str, sources: &[String], to: &gio::File) -> Option<crate::transfers::Route> {
     let mut files = sources.iter().map(|u| gio::File::for_uri(u));
     let mut from = files.next()?.parent();
     for f in files {
@@ -242,7 +242,7 @@ fn route(ctx: &Ctx, what: &str, sources: &[String], to: &gio::File) -> Option<cr
         what: what.to_string(),
         from: from.map_or_else(|| tr!("several-places"), |f| crate::pathbar::trail(&f)),
         to: crate::pathbar::trail(to),
-        window: ctx.window.clone(),
+        window: window.cloned(),
     })
 }
 
@@ -253,16 +253,18 @@ pub(crate) fn show_errors(ctx: &Ctx, heading: &str, errors: &[String]) {
     match errors {
         [] => {}
         [one] => ctx.toast(one),
-        many => {
-            let mut body: Vec<String> = many.iter().take(12).cloned().collect();
-            if many.len() > 12 {
-                body.push(tr!("and-more", n = many.len() - 12));
-            }
-            let d = adw::AlertDialog::new(Some(heading), Some(&body.join("\n")));
-            d.add_response("ok", &tr!("action-dismiss"));
-            d.present(Some(&ctx.window));
-        }
+        many => error_dialog(heading, many).present(Some(&ctx.window)),
     }
+}
+
+fn error_dialog(heading: &str, errors: &[String]) -> adw::AlertDialog {
+    let mut body: Vec<String> = errors.iter().take(12).cloned().collect();
+    if errors.len() > 12 {
+        body.push(tr!("and-more", n = errors.len() - 12));
+    }
+    let d = adw::AlertDialog::new(Some(heading), Some(&body.join("\n")));
+    d.add_response("ok", &tr!("action-dismiss"));
+    d
 }
 
 fn uris(sel: &[(gio::File, dm_core::Entry)]) -> Vec<String> {
@@ -307,15 +309,7 @@ pub fn delete(ctx: &Ctx, pane: &Rc<Pane>) {
 
 fn confirm_delete(ctx: &Ctx, pane: &Rc<Pane>, sel: Vec<(gio::File, dm_core::Entry)>, no_trash: bool) {
     let entries: Vec<_> = sel.iter().map(|(_, e)| e.clone()).collect();
-    let heading = tr!("delete-title", what = what(&entries));
-    let body = if no_trash { tr!("delete-body-no-trash") } else { tr!("delete-body") };
-    let d = adw::AlertDialog::new(Some(&heading), Some(&body));
-    d.add_response("cancel", &tr!("action-cancel"));
-    d.add_response("delete", &tr!("action-delete-forever"));
-    d.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
-    d.set_default_response(Some("cancel"));
-    d.set_close_response("cancel");
-    test_answer(&d);
+    let d = delete_dialog(&what(&entries), no_trash);
     let (ctx2, pane2) = (ctx.clone(), pane.clone());
     d.connect_response(None, move |_, resp| {
         if resp != "delete" {
@@ -333,6 +327,18 @@ fn confirm_delete(ctx: &Ctx, pane: &Rc<Pane>, sel: Vec<(gio::File, dm_core::Entr
         });
     });
     d.present(Some(&ctx.window));
+}
+
+fn delete_dialog(what: &str, no_trash: bool) -> adw::AlertDialog {
+    let body = if no_trash { tr!("delete-body-no-trash") } else { tr!("delete-body") };
+    let d = adw::AlertDialog::new(Some(&tr!("delete-title", what = what)), Some(&body));
+    d.add_response("cancel", &tr!("action-cancel"));
+    d.add_response("delete", &tr!("action-delete-forever"));
+    d.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+    d.set_default_response(Some("cancel"));
+    d.set_close_response("cancel");
+    test_answer(&d);
+    d
 }
 
 // ─── Papierkorb: wiederherstellen, leeren (7.1) ─────────────────────────────
@@ -383,15 +389,19 @@ fn empty_text(items: u64, bytes: Option<u64>) -> String {
 /// Papierkorb leeren, immer nach Rückfrage. Die Belegung zu zählen kann dauern: kommt sie nicht gleich, steht erst nur
 /// die Anzahl da und die Größe folgt.
 pub fn empty_trash(ctx: &Ctx) {
-    let ctx = ctx.clone();
+    let (c, c2) = (ctx.clone(), ctx.clone());
+    ask_empty(Some(ctx.window.clone()), move || c.toast(&tr!("empty-already")), move || run_empty(&c2));
+}
+
+/// `nothing`: der Papierkorb ist schon leer, `go`: ja, leeren.
+fn ask_empty(window: Option<adw::ApplicationWindow>, nothing: impl FnOnce() + 'static, go: impl Fn() + 'static) {
     glib::spawn_future_local(async move {
         let info = gio::File::for_uri(dm_core::trash::ROOT)
             .query_info_future("trash::item-count", gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT)
             .await;
         let items = u64::from(info.map(|i| i.attribute_uint32("trash::item-count")).unwrap_or(0));
         if items == 0 {
-            ctx.toast(&tr!("empty-already"));
-            return;
+            return nothing();
         }
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (tx, rx) = async_channel::bounded(1);
@@ -406,14 +416,13 @@ pub fn empty_trash(ctx: &Ctx) {
         d.set_default_response(Some("cancel"));
         d.set_close_response("cancel");
         test_answer(&d);
-        let ctx2 = ctx.clone();
         d.connect_response(None, move |_, resp| {
             cancel.store(true, std::sync::atomic::Ordering::Relaxed);
             if resp == "empty" {
-                run_empty(&ctx2);
+                go();
             }
         });
-        d.present(Some(&ctx.window));
+        d.present(window.as_ref());
         if early.is_none()
             && let Ok(t) = rx.recv().await
         {
@@ -425,13 +434,7 @@ pub fn empty_trash(ctx: &Ctx) {
 fn run_empty(ctx: &Ctx) {
     let ctx = ctx.clone();
     let id = run(Job::EmptyTrash, move |r| {
-        // Aus dem Papierkorb zurückholen geht für früher Gelöschtes nicht mehr
-        if !r.done.is_empty() {
-            for steps in [&UNDO, &REDO] {
-                steps.with(|s| s.borrow_mut().retain(|s| !matches!(s.undo, Undo::Trash { .. })));
-            }
-            undo_changed();
-        }
+        forget_trashed(&r);
         let text = if r.cancelled { tr!("empty-cancelled") } else { tr!("empty-done") };
         let ok = r.errors.is_empty() && !r.cancelled;
         let shown = crate::transfers::finish(r.id, ok, text.clone(), &r.errors);
@@ -441,6 +444,16 @@ fn run_empty(ctx: &Ctx) {
         transfer_errors(&ctx, shown, &tr!("delete-failed"), &r.errors);
     });
     crate::transfers::register(id, Verb::Empty, tr!("place-trash"), None);
+}
+
+/// Nach dem Leeren: aus dem Papierkorb zurückholen geht für früher Gelöschtes nicht mehr.
+fn forget_trashed(r: &Report) {
+    if !r.done.is_empty() {
+        for steps in [&UNDO, &REDO] {
+            steps.with(|s| s.borrow_mut().retain(|s| !matches!(s.undo, Undo::Trash { .. })));
+        }
+        undo_changed();
+    }
 }
 
 // ─── Rückgängig und Wiederholen ─────────────────────────────────────────────
@@ -478,11 +491,7 @@ fn step(ctx: &Ctx, panes: Vec<Rc<Pane>>, again: bool) {
     let ctx2 = ctx.clone();
     let id = run(Job::Undo(u), move |r| {
         // Das Gegenstück kommt auf die andere Seite: Zurückgenommenes lässt sich wiederholen und umgekehrt
-        if let Some(undo) = r.undo.clone() {
-            let to = if again { &UNDO } else { &REDO };
-            to.with(|s| s.borrow_mut().push(Step { id: r.id, undo, kind }));
-            undo_changed();
-        }
+        counterpart(&r, kind, again);
         let shown = crate::transfers::finish(r.id, r.errors.is_empty() && !r.cancelled, text.clone(), &r.errors);
         if r.errors.is_empty() && !r.cancelled && !shown.card {
             let toast = adw::Toast::new(&text);
@@ -513,6 +522,14 @@ fn step(ctx: &Ctx, panes: Vec<Rc<Pane>>, again: bool) {
     // Zurückverschieben über Laufwerke hinweg kann dauern: dann mit Fortschritt
     if long {
         crate::transfers::register(id, if again { Verb::Redo } else { Verb::Undo }, Verb::Move.label(), None);
+    }
+}
+
+fn counterpart(r: &Report, kind: JobKind, again: bool) {
+    if let Some(undo) = r.undo.clone() {
+        let to = if again { &UNDO } else { &REDO };
+        to.with(|s| s.borrow_mut().push(Step { id: r.id, undo, kind }));
+        undo_changed();
     }
 }
 
@@ -733,22 +750,13 @@ fn run_transfer(
     refresh: Vec<Rc<Pane>>,
 ) {
     let route = match &job {
-        Job::Copy { sources, .. } | Job::Move { sources, .. } => route(ctx, &what, sources, dest),
-        Job::CopyEach(items) => route(ctx, &what, &items.iter().map(|i| i.source.clone()).collect::<Vec<_>>(), dest),
+        Job::Copy { sources, .. } | Job::Move { sources, .. } => route(Some(&ctx.window), &what, sources, dest),
+        Job::CopyEach(items) => route(Some(&ctx.window), &what, &items.iter().map(|i| i.source.clone()).collect::<Vec<_>>(), dest),
         _ => None,
     };
     let (ctx2, pane, dest2) = (ctx.clone(), target.clone(), dest.clone());
     let id = run(job, move |r| {
-        let mut text = match moving {
-            true if r.cancelled => tr!("move-cancelled"),
-            false if r.cancelled => tr!("copy-cancelled"),
-            _ if r.done.is_empty() && r.skipped > 0 => tr!("transfer-all-skipped"),
-            true => tr!("moved", what = what),
-            false => tr!("copied", what = what),
-        };
-        if r.skipped > 0 && !r.done.is_empty() {
-            text = tr!("with-skipped", text = text, n = r.skipped);
-        }
+        let text = transfer_text(moving, &what, &r);
         let ok = r.errors.is_empty() && !r.cancelled;
         let shown = crate::transfers::finish(r.id, ok, text.clone(), &r.errors);
         if !shown.card && (!r.done.is_empty() || r.cancelled) {
@@ -775,6 +783,120 @@ fn run_transfer(
         }
     });
     crate::transfers::register(id, if moving { Verb::Move } else { Verb::Copy }, title, route);
+}
+
+fn transfer_text(moving: bool, what: &str, r: &Report) -> String {
+    let text = match moving {
+        true if r.cancelled => tr!("move-cancelled"),
+        false if r.cancelled => tr!("copy-cancelled"),
+        _ if r.done.is_empty() && r.skipped > 0 => tr!("transfer-all-skipped"),
+        true => tr!("moved", what = what),
+        false => tr!("copied", what = what),
+    };
+    if r.skipped > 0 && !r.done.is_empty() { tr!("with-skipped", text = text, n = r.skipped) } else { text }
+}
+
+// ─── Ohne Fenster: Aufträge vom Schreibtisch (10.3) ─────────────────────────
+//
+// Was gelingt, sieht man dort selbst, deshalb gibt es keine Hinweise. Fragen und Fehler kommen als eigene Fenster,
+// Übertragungen ins Fortschrittsfenster.
+
+fn alone_errors(heading: &str, errors: &[String]) {
+    if !errors.is_empty() {
+        error_dialog(heading, errors).present(None::<&gtk::Widget>);
+    }
+}
+
+pub fn alone_transfer(sources: Vec<String>, dest: &gio::File, moving: bool) {
+    if sources.is_empty() {
+        return;
+    }
+    if dest.has_uri_scheme("trash") {
+        return alone_trash(sources);
+    }
+    let what = what_uris(&sources);
+    let title = format!("{what} → {}", place(dest));
+    let route = route(None, &what, &sources, dest);
+    let uri = dest.uri().to_string();
+    let job = if moving { Job::Move { sources, dest: uri } } else { Job::Copy { sources, dest: uri } };
+    let id = run(job, move |r| {
+        let ok = r.errors.is_empty() && !r.cancelled;
+        crate::transfers::finish(r.id, ok, transfer_text(moving, &what, &r), &r.errors);
+    });
+    crate::transfers::register_alone(id, if moving { Verb::Move } else { Verb::Copy }, title, route);
+}
+
+pub fn alone_trash(uris: Vec<String>) {
+    run(Job::Trash(uris), |r| {
+        alone_errors(&tr!("trash-failed"), &r.errors);
+        if !r.not_trashable.is_empty() {
+            alone_delete(r.not_trashable, true);
+        }
+    });
+}
+
+/// Endgültig löschen, immer nach Rückfrage.
+pub fn alone_delete(uris: Vec<String>, no_trash: bool) {
+    if uris.is_empty() {
+        return;
+    }
+    let d = delete_dialog(&what_uris(&uris), no_trash);
+    d.connect_response(None, move |_, resp| {
+        if resp == "delete" {
+            run(Job::Delete(uris.clone()), |r| alone_errors(&tr!("delete-failed"), &r.errors));
+        }
+    });
+    d.present(None::<&gtk::Widget>);
+}
+
+pub fn alone_empty_trash() {
+    ask_empty(None, || (), || {
+        let id = run(Job::EmptyTrash, |r| {
+            forget_trashed(&r);
+            let text = if r.cancelled { tr!("empty-cancelled") } else { tr!("empty-done") };
+            crate::transfers::finish(r.id, r.errors.is_empty() && !r.cancelled, text, &r.errors);
+        });
+        crate::transfers::register_alone(id, Verb::Empty, tr!("place-trash"), None);
+    });
+}
+
+/// Archive an Ort und Stelle entpacken. „Dateien“ macht das beim Doppelklick, und das System kennt es als Anwendung dafür.
+pub fn alone_extract(archives: Vec<String>, password: Option<String>) {
+    let Some(dest) = archives.first().and_then(|u| gio::File::for_uri(u).parent()) else { return };
+    let what = what_uris(&archives);
+    let title = format!("{what} → {}", place(&dest));
+    let route = route(None, &what, &archives, &dest);
+    let tried = password.is_some();
+    let id = run(Job::Extract { archives, dest: dest.uri().to_string(), password }, move |r| {
+        let ok = r.errors.is_empty() && r.locked.is_empty() && !r.cancelled;
+        let text = if r.cancelled { tr!("extract-cancelled") } else { tr!("extracted", what = what) };
+        crate::transfers::finish(r.id, ok, text, &r.errors);
+        if !r.locked.is_empty() && !r.cancelled {
+            ask_password(None, r.locked, tried, |locked, p| alone_extract(locked, Some(p)));
+        }
+    });
+    crate::transfers::register_alone(id, Verb::Extract, title, route);
+}
+
+pub fn alone_rename(uri: String, name: String) {
+    run(Job::Rename { uri, name }, |r| alone_errors(&tr!("rename-failed"), &r.errors));
+}
+
+pub fn alone_folder(parent: String, name: String) {
+    run(Job::CreateFolder { parent, name }, |r| alone_errors(&tr!("create-failed"), &r.errors));
+}
+
+/// Rückgängig bzw. Wiederholen, der letzte Schritt im ganzen Programm.
+pub fn alone_step(again: bool) {
+    let from = if again { &REDO } else { &UNDO };
+    let Some(Step { undo, kind, .. }) = from.with(|s| s.borrow_mut().pop()) else { return };
+    undo_changed();
+    let verb = if again { Verb::Redo } else { Verb::Undo };
+    let id = run(Job::Undo(undo), move |r| {
+        counterpart(&r, kind, again);
+        crate::transfers::finish(r.id, r.errors.is_empty() && !r.cancelled, verb.label(), &r.errors);
+    });
+    crate::transfers::register_alone(id, verb, verb.label(), None);
 }
 
 /// Ablegen (2.3): nach `dest` kopieren, verschieben oder verknüpfen; ist `dest` der Papierkorb, hineinwerfen.
@@ -877,7 +999,7 @@ pub fn compress(ctx: &Ctx, pane: &Rc<Pane>) {
         let dest = dir.child(&file_name);
         let sources = uris(&sel);
         let title = format!("{} → {file_name}", what_uris(&sources));
-        let route = route(&ctx2, &what_uris(&sources), &sources, &dest);
+        let route = route(Some(&ctx2.window), &what_uris(&sources), &sources, &dest);
         let (ctx3, pane3, dest2) = (ctx2.clone(), pane2.clone(), dest.clone());
         let job = Job::Compress { sources, dest: dest.uri().to_string(), format: fmt };
         let id = run(job, move |r| {
@@ -940,7 +1062,7 @@ pub fn extract_to(ctx: &Ctx, pane: &Rc<Pane>) {
 fn start_extract(ctx: &Ctx, pane: &Rc<Pane>, archives: Vec<String>, dest: gio::File, password: Option<String>) {
     let place = dest.basename().map(|b| b.to_string_lossy().into_owned()).unwrap_or_default();
     let title = format!("{} → {place}", what_uris(&archives));
-    let route = route(ctx, &what_uris(&archives), &archives, &dest);
+    let route = route(Some(&ctx.window), &what_uris(&archives), &archives, &dest);
     let tried = password.is_some();
     let (ctx2, pane2) = (ctx.clone(), pane.clone());
     let job = Job::Extract { archives, dest: dest.uri().to_string(), password };
@@ -964,14 +1086,15 @@ fn start_extract(ctx: &Ctx, pane: &Rc<Pane>, archives: Vec<String>, dest: gio::F
         }
         pane2.after_change();
         if !r.locked.is_empty() && !r.cancelled {
-            ask_password(&ctx2, &pane2, r.locked, dest, tried);
+            let window = ctx2.window.clone();
+            ask_password(Some(&window), r.locked, tried, move |locked, p| start_extract(&ctx2, &pane2, locked, dest.clone(), Some(p)));
         }
     });
     crate::transfers::register(id, Verb::Extract, title, route);
 }
 
 /// Kennwort abfragen und die verschlüsselten Archive noch einmal versuchen. Es wird nirgends gespeichert.
-fn ask_password(ctx: &Ctx, pane: &Rc<Pane>, locked: Vec<String>, dest: gio::File, wrong: bool) {
+fn ask_password(window: Option<&adw::ApplicationWindow>, locked: Vec<String>, wrong: bool, again: impl Fn(Vec<String>, String) + 'static) {
     let body = match locked.as_slice() {
         [one] => tr!("unlock-body", name = ops_label(one)),
         many => tr!("unlock-body-many", n = many.len()),
@@ -997,14 +1120,13 @@ fn ask_password(ctx: &Ctx, pane: &Rc<Pane>, locked: Vec<String>, dest: gio::File
         hint2.set_visible(false);
         d2.set_response_enabled("extract", !e.text().is_empty());
     });
-    let (ctx2, pane2, entry2) = (ctx.clone(), pane.clone(), entry.clone());
+    let entry2 = entry.clone();
     d.connect_response(None, move |_, resp| {
         if resp == "extract" {
-            let password = Some(entry2.text().to_string());
-            start_extract(&ctx2, &pane2, locked.clone(), dest.clone(), password);
+            again(locked.clone(), entry2.text().to_string());
         }
     });
-    d.present(Some(&ctx.window));
+    d.present(window);
     entry.grab_focus();
     // Nur im Prüfmodus: `DM_KENNWORT`, nur beim ersten Mal
     if let Some(p) = test_env("DM_KENNWORT").filter(|_| !wrong) {

@@ -105,7 +105,7 @@ Systemeinstellung. Ideen aus Arke und dem Windows-11-Explorer, kein Code.
 
 | Ansicht (Leinwand) | Inhalt |
 |---|---|
-| Hauptfenster hell/dunkel | Kopfleiste: Seitenleiste ein/aus, Zurück, Vor, Hoch, Neu laden, Pfad als Brotkrumen (Klick ins Leere oder Strg+L = Textfeld), Suchfeld „In ‚Ordner‘ suchen (Strg+F)“, Hauptmenü, Fensterknöpfe. Tableiste. Befehlsleiste: Neu ▾, Ausschneiden, Kopieren, Einfügen, Umbenennen, Papierkorb, Sortieren ▾, Filter ▾, Ansicht Details/Liste/Symbole, Vorschau ein/aus, Geteilt ein/aus. Seitenleiste: Schnellzugriff als 3×2-Kacheln mit farbigen Symbolen, Persönlicher Ordner, Zuletzt verwendet, Papierkorb mit Anzahl, Laufwerke mit Belegungsbalken, Netzwerk mit Statuspunkt (verbunden/offline), „Mit Server verbinden …“, Einstellungen unten. Liste: Spalten Name, Geändert, Größe, Typ; farbige Symbole je Dateiart; Zeilen abgerundet, Auswahl hellblau mit Akzentrand. Vorschau rechts: Bild, Name, Typ/Größe, „Öffnen“, „Öffnen mit ▾“, Eigenschaften. Statuszeile: Anzahl und Auswahl mit Größe, freier Speicher, Übertragungs-Knopf mit Fortschritt, Ladezeit. |
+| Hauptfenster hell/dunkel | (Seit 9.1: Tableiste mit den Fensterknöpfen ganz oben, darunter die Kopfleiste als Adresszeile; Entwurf `TabsOben`.) Kopfleiste: Seitenleiste ein/aus, Zurück, Vor, Hoch, Neu laden, Pfad als Brotkrumen (Klick ins Leere oder Strg+L = Textfeld), Suchfeld „In ‚Ordner‘ suchen (Strg+F)“, Hauptmenü, Fensterknöpfe. Tableiste. Befehlsleiste: Neu ▾, Ausschneiden, Kopieren, Einfügen, Umbenennen, Papierkorb, Sortieren ▾, Filter ▾, Ansicht Details/Liste/Symbole, Vorschau ein/aus, Geteilt ein/aus. Seitenleiste: Schnellzugriff als 3×2-Kacheln mit farbigen Symbolen, Persönlicher Ordner, Zuletzt verwendet, Papierkorb mit Anzahl, Laufwerke mit Belegungsbalken, Netzwerk mit Statuspunkt (verbunden/offline), „Mit Server verbinden …“, Einstellungen unten. Liste: Spalten Name, Geändert, Größe, Typ; farbige Symbole je Dateiart; Zeilen abgerundet, Auswahl hellblau mit Akzentrand. Vorschau rechts: Bild, Name, Typ/Größe, „Öffnen“, „Öffnen mit ▾“, Eigenschaften. Statuszeile: Anzahl und Auswahl mit Größe, freier Speicher, Übertragungs-Knopf mit Fortschritt, Ladezeit. |
 | Geteilte Ansicht und Ordnervergleich | Zwei Bereiche mit eigener Pfadleiste, aktiver Bereich mit Akzentlinie und „AKTIV“; Vergleichsleiste mit Zählern (gleich, nur links, neuer, nur rechts), „Nur Unterschiede zeigen“, „Unterschiede nach rechts kopieren“; Abzeichen je Datei; Tasten Tab, F3, Umschalt+F5/F6. |
 | Sofortsuche | Großes Suchfeld mit Kurzsyntax (`*.jpg`, `größer:1M`, `geändert:2026`), Bereich Dieser Ordner / Persönlicher Ordner / Ganzer Rechner / + Netzlaufwerke, Filter-Chips, Spalte zum Eingrenzen mit Treffer-Zahlen (Typ, Ort, Geändert), Treffer mit markierter Fundstelle und Ordnerspalte, Zeile „238 Treffer in 9 ms · Index aktuell“. |
 | Kontextmenü, Übertragungen, Netz offline | Kontextmenü mit Schnellleiste (Ausschneiden, Kopieren, Umbenennen, Löschen) und Einträgen mit Tastenkürzeln; Übertragungsfenster: Fortschritt mit Pause/Abbruch, wartende Aufträge, Konfliktfrage (Ersetzen, Beide behalten, Überspringen, für alle), „Rückgängig“; Hinweis „… nicht erreichbar – nach 0,8 s abgebrochen“ mit „Erneut versuchen“. |
@@ -1108,9 +1108,22 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
        Erst mit einer weiteren Sprache angehen.
      - *Paket:* Menüeintrag, Beschreibung und Handbuchseite englisch, Menüeintrag und AppStream auch deutsch. README mit englischen Bildern (erfundene
        Dateien, US-Region), `CONTRIBUTING.md` „Translating“. Die Bildadressen in der AppStream-Datei zeigen bis zum nächsten Release auf v0.4.1.
-     - *Testpaket* `0.5.0~test1-1` (`cargo deb -p dm-app --deb-version …`), Versionsnummer im Programm noch 0.4.1. Release auf Ansage.
+     - *Testpaket* `0.5.0~test1-1` (inzwischen test2, siehe 9.1) (`cargo deb -p dm-app --deb-version …`), Versionsnummer im Programm noch 0.4.1. Release auf Ansage.
    **Entschieden (Nutzer, 2026-12-13):** Start mit Deutsch und Englisch, weitere Sprachen auf Anfrage. Vorerst bleibt es bei der Planung; in der
    README vermerkt. Nicht enthalten: Doku und Code-Kommentare bleiben deutsch.
+9. **Bedienbarkeit** (vom Nutzer am 2026-12-14 angekündigt; vor Release 0.5.0 vorgeschlagen). Je Wunsch ein Schritt, Umsetzung jeweils nach „go“.
+   - 9.1 **Tabs oben, Adresse darunter** (Wunsch des Nutzers 2026-12-14: Tabs ganz oben, Adressleiste eine Zeile tiefer, „+“ links bei den Tabs, wie
+     im Windows-Explorer). **Entwurf** auf der Leinwand (`TabsOben`, `TabsObenDunkel`, `TabsObenZustaende`), **abgenommen und umgesetzt 2026-12-14**,
+     Test durch den Nutzer offen:
+     - *Aufbau:* Tab-Zeile mit den Fensterknöpfen ganz oben (`tabs.rs`), darunter die Adresszeile mit den übrigen Knöpfen. Die Tab-Zeile ist dunkler
+       (`mix(@headerbar_bg_color, black, …)`, hell 9 %, dunkel 36 %), der aktive Tab hat die Farbe der Adresszeile. Mindestens 48 px bleiben frei
+       zum Verschieben. Die Sofortsuche legt sich weiter über das ganze Fenster. Ersetzt die Anordnung im Entwurf von 2026-12-09 (`Main`, `Geteilt` …).
+     - *„+“* stand schon im ersten Entwurf neben den Tabs, im Programm ganz rechts (die Beschriftungen vererbten `hexpand`), behoben.
+     - *Viele Tabs:* Passen nicht alle in die Zeile, rollt sie so, dass der aktive zu sehen ist (vorher war er abgeschnitten).
+     - *Alte Fehler, erst mit echter Maus gefunden:* Tabs ließen sich seit 4b.1 nicht mit der Maus ziehen (der Knopf beanspruchte das Drücken; Ziehen und
+       Knopf jetzt in einer Gestengruppe), Mittelklick schloss keinen Tab (der Fenstergriff von `adw::ToolbarView` nahm ihn; jetzt schon beim Drücken beansprucht).
+     - *Geprüft* in der unsichtbaren GNOME-Sitzung mit echter Maus: Tab ziehen, Mittelklick, „+“, Datei auf einen Tab ablegen, Doppelklick auf die freie Fläche,
+       Fenster verschieben; im Bild hell, dunkel, hoher Kontrast, 680 px, Schrift 150 %, längere Texte, zwölf Tabs. README-Bilder neu. Testpaket `0.5.0~test2-1`.
 
 **Vorbereitung auf das öffentliche Repo** (Auftrag des Nutzers 2026-12-13, umgesetzt am selben Tag; Aufbau wie bei den
 Schwesterprojekten): README auf Englisch mit Bildern (`docs/images/`), `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`,

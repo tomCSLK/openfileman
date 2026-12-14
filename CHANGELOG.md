@@ -17,6 +17,9 @@ before it were test packages.
 
 ### Changed
 
+- The tabs are now at the very top of the window, next to the window buttons, and the address bar is below them. The active tab blends
+  into the address bar, and "+" sits right next to the last tab. The free space beside it moves the window.
+- With more tabs than fit, the tab bar always shows the active one.
 - Dates, times and numbers follow the region of the system, for example `12/28/2026 10:58 PM` or `28.12.2026 22:58`.
 - Names are sorted by the rules of the region: "Äpfel" now stands next to "Apfel" instead of after "Zebra". Names starting with a symbol
   such as `_` come first, then numbers, then letters.
@@ -24,6 +27,7 @@ before it were test packages.
 
 ### Fixed
 
+- Tabs can be dragged with the mouse to reorder them, and a middle click on a tab closes it. Both were announced before but did nothing.
 - In narrow windows, the dialog for renaming several files no longer sticks out of the window, and the list of keyboard shortcuts uses
   one column instead of breaking descriptions letter by letter.
 - With a large font, the key hints in the quick look no longer push it out of the window.

@@ -1,6 +1,6 @@
 //! Hauptfenster nach dem Entwurf (`PLAN.md` Abschnitt 5, Leinwand „Hauptfenster“):
-//! Kopfleiste (Seitenleiste, Zurück, Vor, Hoch, Neu laden, Pfadleiste, Suchfeld, Hauptmenü),
-//! Tableiste, Befehlsleiste, Seitenleiste, Liste, Statuszeile. Jeder Tab hat einen Bereich ([`Pane`]) mit
+//! Tableiste mit den Fensterknöpfen, Adresszeile (Seitenleiste, Zurück, Vor, Hoch, Neu laden, Pfadleiste, Suchfeld,
+//! Hauptmenü), Befehlsleiste, Seitenleiste, Liste, Statuszeile. Jeder Tab hat einen Bereich ([`Pane`]) mit
 //! Verlauf, Suchtext, Sortierung und Filter, geteilt (F3) zwei ([`Tab`]); Leisten zeigen immer den aktiven.
 //! Rechts der Vorschaubereich ([`Preview`]) für die Auswahl im aktiven Bereich (nicht in der geteilten
 //! Ansicht, wie im Entwurf).
@@ -208,12 +208,11 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
     main.append(&preview.root);
     toasts.set_child(Some(&main));
 
-    // ─── Kopfleiste ───
-    // Eigene Kopfleiste statt adw::HeaderBar: dort bliebe die Pfadleiste mittig und schmal; hier füllt sie
+    // ─── Adresszeile ───
+    // Eigene Zeile statt adw::HeaderBar: dort bliebe die Pfadleiste mittig und schmal; hier füllt sie
     // den Platz zwischen Navigation und Suchfeld wie im Entwurf.
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     bar.add_css_class("dm-header");
-    bar.append(&gtk::WindowControls::new(gtk::PackType::Start));
     let sidebar_toggle = gtk::ToggleButton::builder()
         .active(crate::settings::get().sidebar)
         .build();
@@ -273,7 +272,6 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
     search.set_key_capture_widget(Some(&stack));
     bar.append(&search);
     bar.append(&menu_btn);
-    bar.append(&gtk::WindowControls::new(gtk::PackType::End));
     let header = gtk::WindowHandle::builder().child(&bar).build();
 
     // ─── Befehlsleiste ───
@@ -318,8 +316,9 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
     let tabbar = TabBar::new();
 
     let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&header);
+    // Tabs mit den Fensterknöpfen ganz oben, darunter die Adresse (9.1)
     toolbar.add_top_bar(&tabbar.root);
+    toolbar.add_top_bar(&header);
     toolbar.add_top_bar(&cmdbar);
     // Seitenleiste links unter Kopf- und Befehlsleiste, wie im Entwurf
     let sidebar = Sidebar::new();

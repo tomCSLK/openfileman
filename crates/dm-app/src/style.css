@@ -280,22 +280,34 @@ progressbar.dm-usage.voll > trough > progress {
   color: @error_color;
 }
 
-/* Tableiste (Entwurf: Tabs bis 230 px, aktiver hell mit Schatten und fett) */
+/* Tabs als oberste Zeile (Entwurf 9.1): etwas dunkler als die Adresszeile, der aktive Tab geht unten in sie über */
 .dm-tabbar {
-  padding: 4px 8px;
-  background-color: @headerbar_bg_color;
-  border-bottom: 1px solid alpha(currentColor, 0.1);
+  padding: 6px 4px 0 8px;
+  background-color: mix(@headerbar_bg_color, black, 0.09);
+  color: @headerbar_fg_color;
 }
+.dm-tabbar.dark { background-color: mix(@headerbar_bg_color, black, 0.36); }
+.dm-tabbar windowcontrols { margin: 0 4px 6px; }
 .dm-tab {
   min-height: 30px;
+  margin-bottom: 5px;
   border-radius: 6px;
 }
+/* Trennstrich nur zwischen zwei Tabs, die beide nicht aktiv sind */
+.dm-tab:not(.active) + .dm-tab:not(.active):not(:hover) {
+  background-image: linear-gradient(alpha(currentColor, 0.2), alpha(currentColor, 0.2));
+  background-size: 1px 16px;
+  background-position: left center;
+  background-repeat: no-repeat;
+}
 .dm-tab:not(.active):hover {
-  background-color: alpha(currentColor, 0.06);
+  background-color: alpha(currentColor, 0.07);
 }
 .dm-tab.active {
-  background-color: @view_bg_color;
-  box-shadow: 0 1px 2px alpha(black, 0.12);
+  min-height: 35px;
+  margin-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background-color: @headerbar_bg_color;
 }
 .dm-tab.active label {
   font-weight: 600;
@@ -317,6 +329,7 @@ progressbar.dm-usage.voll > trough > progress {
 button.dm-tab-new {
   min-width: 30px;
   min-height: 30px;
+  margin-bottom: 5px;
   padding: 0;
   border-radius: 6px;
 }
@@ -522,6 +535,8 @@ columnview.dm-list > listview > row.dm-drop, gridview.dm-grid > child.dm-drop {
   background-color: alpha(@accent_bg_color, 0.22); outline: 2px solid @accent_bg_color; outline-offset: -2px;
 }
 .dm-tab.dragging { opacity: 0.35; }
+/* Kein Rahmen um die ganze Leiste, solange ein Tab darüber gezogen wird */
+.dm-tabstrip:drop(active) { box-shadow: none; }
 picture.dm-tab-ghost { opacity: 0.9; }
 .dm-drag-count {
   min-width: 20px; min-height: 20px; padding: 0 5px; border-radius: 10px;

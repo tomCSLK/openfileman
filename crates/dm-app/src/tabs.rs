@@ -1,6 +1,7 @@
-//! Tableiste wie im Entwurf: linksbündige Tabs bis 230 px (Symbol, Name, ×), der aktive hell mit Schatten
-//! und fett, am Ende „+“. Bei vielen Tabs schrumpfen alle gleichmäßig. Die Leiste kennt nur Positionen;
-//! welche Ansicht zu welchem Tab gehört, weiß das Fenster.
+//! Tableiste wie im Entwurf (9.1): oberste Zeile des Fensters, linksbündige Tabs bis 230 px (Symbol, Name, ×), der
+//! aktive fett und in der Farbe der Adresszeile darunter, gleich daneben „+“, rechts die Fensterknöpfe. Die freie
+//! Fläche dazwischen verschiebt das Fenster. Bei vielen Tabs schrumpfen alle gleichmäßig. Die Leiste kennt nur
+//! Positionen; welche Ansicht zu welchem Tab gehört, weiß das Fenster.
 //!
 //! Ziehen (4b.1): ein Tab lässt sich in der Leiste verschieben (er wandert beim Ziehen mit, wie im Browser);
 //! auf einen Tab gezogene Dateien landen in dessen Ordner, und verweilt man darüber, wechselt die Ansicht.
@@ -17,6 +18,8 @@ use crate::icons;
 /// Breite eines Tabs, solange Platz ist, und Abstand zwischen Tabs (wie im Entwurf).
 const TAB_WIDTH: i32 = 230;
 const GAP: i32 = 4;
+/// So viel freie Fläche bleibt auch bei vielen Tabs, um das Fenster zu verschieben.
+const FREE: i32 = 48;
 const CLOSE: &str = "M6 6l12 12M18 6L6 18";
 const PLUS: &str = "M12 5v14M5 12h14";
 
@@ -39,12 +42,13 @@ struct TabView {
 }
 
 pub struct TabBar {
-    pub root: gtk::Box,
+    pub root: gtk::WindowHandle,
     strip: gtk::Box,
     tabs: RefCell<Vec<TabView>>,
     active: Cell<usize>,
     close_images: RefCell<Vec<gtk::Image>>,
     plus: gtk::Image,
+    bar: gtk::Box,
     on_select: RefCell<Option<IndexFn>>,
     on_close: RefCell<Option<IndexFn>>,
     on_move: RefCell<Option<MoveFn>>,
@@ -53,13 +57,17 @@ pub struct TabBar {
 
 impl TabBar {
     pub fn new() -> Rc<Self> {
-        let root = gtk::Box::new(gtk::Orientation::Horizontal, GAP);
-        root.add_css_class("dm-tabbar");
+        let bar = gtk::Box::new(gtk::Orientation::Horizontal, GAP);
+        bar.add_css_class("dm-tabbar");
+        bar.append(&controls(gtk::PackType::Start));
 
         let strip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         strip.set_overflow(gtk::Overflow::Hidden);
+        strip.add_css_class("dm-tabstrip");
         strip.set_layout_manager(Some(strip_layout()));
-        root.append(&strip);
+        // Nur so breit wie die Tabs: ihre Beschriftungen dehnten den Streifen sonst aus und schöben „+“ ganz nach rechts
+        strip.set_hexpand(false);
+        bar.append(&strip);
 
         let plus = gtk::Image::new();
         plus.set_pixel_size(15);
@@ -74,7 +82,10 @@ impl TabBar {
             .build();
         new_tab.add_css_class("flat");
         new_tab.add_css_class("dm-tab-new");
-        root.append(&new_tab);
+        bar.append(&new_tab);
+        bar.append(&gtk::Box::builder().hexpand(true).width_request(FREE).build());
+        bar.append(&controls(gtk::PackType::End));
+        let root = gtk::WindowHandle::builder().child(&bar).build();
 
         let this = Rc::new(Self {
             root,
@@ -83,6 +94,7 @@ impl TabBar {
             active: Cell::new(0),
             close_images: RefCell::new(Vec::new()),
             plus,
+            bar,
             on_select: RefCell::new(None),
             on_close: RefCell::new(None),
             on_move: RefCell::new(None),
@@ -219,7 +231,12 @@ impl TabBar {
             r.remove_css_class("dragging");
             DRAGGED.with(|d| d.borrow_mut().take());
         });
-        handle.add_controller(source);
+        // Der Knopf beansprucht das Drücken für sich und schlösse das Ziehen damit aus: beide in einer Gruppe dürfen es
+        let click = handle.observe_controllers().iter::<glib::Object>().flatten().find_map(|c| c.downcast::<gtk::GestureClick>().ok());
+        handle.add_controller(source.clone());
+        if let Some(click) = click {
+            source.group_with(&click);
+        }
     }
 
     /// Nur im Prüfmodus: `DM_TAB_ZIEHEN="VON>NACH"` zieht Tab VON über die Mitte von Tab NACH (gezählt ab 0),
@@ -291,10 +308,13 @@ impl TabBar {
         });
         // Mittelklick schließt, wie im Browser
         let middle = gtk::GestureClick::builder().button(2).build();
+        // Schon beim Drücken beanspruchen: sonst nimmt ihn der Fenstergriff ringsum (Mittelklick auf die Titelleiste)
+        middle.connect_pressed(|g, _, _, _| {
+            g.set_state(gtk::EventSequenceState::Claimed);
+        });
         let w = Rc::downgrade(self);
         let r = root.clone();
-        middle.connect_released(move |g, _, _, _| {
-            g.set_state(gtk::EventSequenceState::Claimed);
+        middle.connect_released(move |_, _, _, _| {
             if let Some(t) = w.upgrade()
                 && let Some(i) = t.index_of(&r)
             {
@@ -352,6 +372,7 @@ impl TabBar {
                 t.root.remove_css_class("active");
             }
         }
+        self.strip.queue_allocate();
         self.paint();
     }
 
@@ -380,6 +401,11 @@ impl TabBar {
     /// Symbole zeichnen: aktiver Tab in Ordnerfarbe, die anderen gedämpft (wie im Entwurf).
     fn paint(&self) {
         let dark = adw::StyleManager::default().is_dark();
+        if dark {
+            self.bar.add_css_class("dark");
+        } else {
+            self.bar.remove_css_class("dark");
+        }
         let (accent, dim) = if dark { ("#4f8fdc", "#a9a9ae") } else { ("#5294e2", "#5c5c62") };
         for (i, t) in self.tabs.borrow().iter().enumerate() {
             let icon = t.icon.get();
@@ -396,6 +422,13 @@ impl TabBar {
         }
         self.plus.set_paintable(icons::line(PLUS, dark).as_ref());
     }
+}
+
+/// Fensterknöpfe einer Seite; ohne Knöpfe dort (je nach Einstellung des Systems) auch kein Abstand.
+fn controls(side: gtk::PackType) -> gtk::WindowControls {
+    let c = gtk::WindowControls::new(side);
+    c.bind_property("empty", &c, "visible").invert_boolean().sync_create().build();
+    c
 }
 
 /// Anordnung der Tabs: jeder so breit wie [`TAB_WIDTH`], bei Platzmangel alle gleich schmaler.
@@ -449,7 +482,7 @@ mod imp {
                 nat = nat.max(cnat);
             }
             if orientation == gtk::Orientation::Horizontal {
-                // Mindestens ein Tab muss passen; wird es enger, werden die hinteren abgeschnitten
+                // Mindestens ein Tab muss passen; wird es enger, sind nicht mehr alle zu sehen
                 let n = kids.len() as i32;
                 nat = n * TAB_WIDTH + (n - 1).max(0) * GAP;
             }
@@ -463,10 +496,11 @@ mod imp {
                 return;
             }
             let each = ((width - (n - 1) * GAP) / n).min(TAB_WIDTH);
-            let mut x = 0;
-            for c in kids {
-                let (cmin, _, _, _) = c.measure(gtk::Orientation::Horizontal, -1);
-                let w = each.max(cmin);
+            let widths: Vec<i32> = kids.iter().map(|c| each.max(c.measure(gtk::Orientation::Horizontal, -1).0)).collect();
+            // Passen nicht alle: so weit rollen, dass der aktive Tab ganz zu sehen ist
+            let end = kids.iter().position(|c| c.has_css_class("active")).map_or(0, |i| widths[..=i].iter().sum::<i32>() + i as i32 * GAP);
+            let mut x = (width - end).min(0);
+            for (c, w) in kids.iter().zip(widths) {
                 c.size_allocate(&gtk::Allocation::new(x, 0, w, height), -1);
                 x += w + GAP;
             }

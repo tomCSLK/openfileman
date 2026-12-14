@@ -5,7 +5,12 @@ names=[f[:-8] for f in os.listdir(D) if f.endswith('.dc.html')]
 def teil(n):
     s=open(f'{D}/{n}.dc.html').read()
     return {'t':re.search(r'</helmet>(.*?)</x-dc>',s,re.S).group(1),'j':re.search(r'data-dc-script[^\n]*>\n(.*?)</script>',s,re.S).group(1)}
-P={n:teil(n) for n in names if n==name or n.startswith('Fortschritt')}
+# Der Entwurf selbst und alles, was er einbindet
+P={};offen=[name]
+while offen:
+    n=offen.pop()
+    if n in P or n not in names: continue
+    P[n]=teil(n);offen+=re.findall(r'<dc-import name="([^"]+)"',P[n]['t'])
 js='''
 class DCLogic{constructor(p){this.props=p;this.state={}}setState(){}}
 const P=%s;const fehlt=[];

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>openfileman – Tabs oben: Zustände</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; min-height: 780px; box-sizing: border-box; padding: 40px 48px; display: flex; flex-direction: column; gap: 44px; font-family: Inter, system-ui, sans-serif; font-size: 13px; color: #1f1f23; background: #ffffff">
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="4">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-direction: column; gap: 3px">
+<div style="font-size: 15px; font-weight: 600">{{r.title}}</div>
+<div style="color: #5c5c62; line-height: 1.45">{{r.text}}</div>
+</div>
+<div style="width: 100%; max-width: {{r.width}}; box-sizing: border-box; border: 1px solid #c8c8cc; border-radius: 12px 12px 0 0; border-bottom: 0; overflow: hidden">
+<header style="display: flex; align-items: flex-end; gap: 3px; height: 41px; box-sizing: border-box; padding: 0 8px; background: {{c.strip}}">
+<sc-for list="{{r.tabs}}" as="t" hint-placeholder-count="3">
+<div style="flex: 0 1 230px; min-width: 0; display: flex; align-items: center; height: {{t.h}}; margin-bottom: {{t.mb}}; border-radius: {{t.radius}}; background: {{t.bg}}">
+<button style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0; background: transparent; font: inherit; font-weight: {{t.weight}}; color: {{c.fg}}; padding: 0 6px 0 12px; height: 30px">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="{{t.iconColor}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{t.d}}"></path></svg>
+<span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{t.name}}</span>
+</button>
+<button aria-label="Tab schließen" style="flex: none; width: 24px; height: 24px; margin-right: 4px; border: 0; border-radius: 5px; background: transparent; color: {{c.dim}}; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+</button>
+</div>
+<div style="flex: none; width: 1px; height: 16px; margin-bottom: 11px; background: {{t.sep}}"></div>
+</sc-for>
+<button aria-label="Neuer Tab (Strg+T)" title="Neuer Tab (Strg+T)" style="flex: none; width: 30px; height: 30px; margin-bottom: 4px; border: 0; border-radius: 6px; background: transparent; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+</button>
+<div style="flex: 1 0 48px"></div>
+<div style="display: flex; gap: 8px; margin: 0 4px 6px 6px">
+<sc-for list="{{winctl}}" as="w" hint-placeholder-count="3">
+<button aria-label="{{w.label}}" style="width: 24px; height: 24px; border: 0; border-radius: 12px; background: {{c.wbtn}}; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="{{w.d}}"></path></svg>
+</button>
+</sc-for>
+</div>
+</header>
+<div style="display: flex; align-items: center; gap: 6px; padding: 7px 10px; background: {{c.head}}; border-bottom: 1px solid {{c.border}}">
+<sc-for list="{{r.nav}}" as="b" hint-placeholder-count="5">
+<button aria-label="{{b.label}}" title="{{b.label}}" style="width: 34px; height: 34px; border: 0; border-radius: 6px; background: transparent; color: {{b.color}}; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{b.d}}"></path></svg>
+</button>
+</sc-for>
+<sc-if value="{{r.single}}" hint-placeholder-val="{{true}}">
+<div style="flex: 1 1 120px; min-width: 0; display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 6px 0 10px; border-radius: 8px; background: {{c.btn}}">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="{{c.dim}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7M5 10v10h14V10"></path></svg>
+<sc-for list="{{r.crumbs}}" as="cr" hint-placeholder-count="3">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="{{cr.sepColor}}" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+<button style="border: 0; background: transparent; font: inherit; font-weight: {{cr.weight}}; color: {{cr.color}}; padding: 4px 6px; border-radius: 5px; white-space: nowrap">{{cr.name}}</button>
+</sc-for>
+<div style="flex: 1"></div>
+</div>
+</sc-if>
+<sc-if value="{{r.split}}" hint-placeholder-val="{{false}}">
+<div style="flex: 1 1 120px; min-width: 0; text-align: center; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.split}}</div>
+</sc-if>
+<label style="flex: 0 1 {{r.search}}; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 8px; background: {{c.btn}}; color: {{c.dim}}; box-sizing: border-box">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"></path></svg>
+<input type="search" aria-label="Suchen" placeholder="{{r.hint}}" style="border: 0; background: transparent; outline: none; font: inherit; color: {{c.fg}}; width: 100%">
+</label>
+<button aria-label="Hauptmenü" style="width: 34px; height: 34px; border: 0; border-radius: 6px; background: transparent; color: {{c.fg}}; display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+</button>
+</div>
+</div>
+</div>
+</sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":780}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const c = { win: '#fafafb', head: '#f3f3f5', strip: '#dcdce1', wbtn: '#cbcbd1', sep: '#b9b9c0', side: '#ebebed', view: '#ffffff', fg: '#1f1f23', dim: '#5c5c62', border: '#dadade', btn: '#e3e3e6', track: '#d4d4d8', folder: '#5294e2', scheme: 'light' };
+    // Aktiver Tab in der Farbe der Adresszeile und unten bündig: gehört sichtbar zu ihr, wie im Windows-Explorer
+    const tab = (name, d, active, iconColor, sep) => ({
+      name, d, iconColor,
+      bg: active ? c.head : 'transparent',
+      h: active ? '35px' : '30px',
+      mb: active ? '0px' : '4px',
+      radius: active ? '8px 8px 0 0' : '6px',
+      weight: active ? 600 : 400,
+      sep: sep ? c.sep : 'transparent',
+    });
+    const F = 'M3 6h6l2 2h10v11H3z';
+    const N = 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01';
+    // Trennstrich nur zwischen zwei Tabs, die beide nicht aktiv sind
+    const list = (names, on) => names.map((n, i) => tab(n, n.startsWith('NAS') ? N : F, i === on, i === on ? '#5294e2' : c.dim, i !== on && i + 1 !== on && i + 1 < names.length));
+    const b = (label, d, off) => ({ label, d, color: off ? c.dim : c.fg });
+    const navAll = [
+      b('Seitenleiste (F9)', 'M3 4h18v16H3zM9 4v16'),
+      b('Zurück (Alt+Links)', 'M15 18l-6-6 6-6'),
+      b('Vor (Alt+Rechts)', 'M9 6l6 6-6 6', true),
+      b('Übergeordneter Ordner (Alt+Hoch)', 'M12 19V5M5 12l7-7 7 7'),
+      b('Neu laden (F5)', 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7'),
+    ];
+    const crumbs = names => names.map((name, i, a) => ({
+      name, weight: i === a.length - 1 ? 600 : 400, color: i === a.length - 1 ? c.fg : c.dim, sepColor: c.dim,
+    }));
+    const winctl = [
+      { label: 'Minimieren', d: 'M6 12h12' },
+      { label: 'Maximieren', d: 'M6 6h12v12H6z' },
+      { label: 'Schließen', d: 'M6 6l12 12M18 6L6 18' },
+    ];
+    const rows = [
+      {
+        title: 'Ein einzelner Tab',
+        text: 'Das „+“ steht direkt neben dem letzten Tab und wandert mit. Die freie Fläche rechts davon verschiebt das Fenster, Doppelklick maximiert.',
+        width: '1342px', tabs: list(['Verein'], 0), nav: navAll, single: true, split: '',
+        crumbs: crumbs(['Persönlicher Ordner', 'Dokumente', 'Verein']), search: '290px', hint: 'In „Verein“ suchen (Strg+F)',
+      },
+      {
+        title: 'Viele Tabs',
+        text: 'Alle Tabs werden gleichmäßig schmaler. „+“, Fensterknöpfe und ein Stück freie Fläche zum Verschieben bleiben immer sichtbar.',
+        width: '1342px',
+        tabs: list(['Persönlicher Ordner', 'Downloads', 'Verein', 'Sommerfest 2026', 'Rechnungen', 'NAS · Fotos', 'Projekte', 'Protokolle', 'NAS · Sicherung'], 2),
+        nav: navAll, single: true, split: '',
+        crumbs: crumbs(['Persönlicher Ordner', 'Dokumente', 'Verein']), search: '290px', hint: 'In „Verein“ suchen (Strg+F)',
+      },
+      {
+        title: 'Geteilte Ansicht',
+        text: 'Wie bisher: Jeder Bereich hat darunter seine eigene Pfadleiste, in der Adresszeile steht dafür, was nebeneinander liegt.',
+        width: '1342px', tabs: list(['Sommerfest 2026', 'Downloads', 'NAS · Fotos'], 0), nav: navAll.slice(0, 3), single: false, split: 'Sommerfest 2026 ⇄ NAS · Fotos',
+        crumbs: [], search: '290px', hint: 'Im aktiven Bereich suchen (Strg+F)',
+      },
+      {
+        title: 'Schmales Fenster (680 Pixel)',
+        text: 'Die Fensterknöpfe stehen jetzt in der Tab-Zeile, dadurch bleibt der Adresse mehr Platz als heute.',
+        width: '680px', tabs: list(['Verein', 'Downloads', 'NAS · Fotos'], 0), nav: navAll, single: true, split: '',
+        crumbs: crumbs(['Dokumente', 'Verein']), search: '190px', hint: 'In „Verein“ suchen',
+      },
+    ];
+    return { c, rows, winctl };
+  }
+}
+</script>
+</body>
+</html>

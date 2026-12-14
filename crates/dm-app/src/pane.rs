@@ -474,8 +474,8 @@ impl Pane {
         // Reihenfolge und Breiten wie im Entwurf
         // Nur im Papierkorb (7.1)
         self.text_column(&tr!("field-origin"), 170, 0.0, SortColumn::Origin, format::origin);
-        self.text_column(&tr!("field-deleted"), 150, 0.0, SortColumn::Deleted, format::deleted);
-        self.text_column(&tr!("field-modified"), 150, 0.0, SortColumn::Modified, |e| format::modified(e.mtime));
+        self.text_column(&tr!("field-deleted"), format::modified_width(), 0.0, SortColumn::Deleted, format::deleted);
+        self.text_column(&tr!("field-modified"), format::modified_width(), 0.0, SortColumn::Modified, |e| format::modified(e.mtime));
         self.text_column(&tr!("field-size"), 100, 1.0, SortColumn::Size, format::size);
         self.text_column(&tr!("field-type"), 180, 0.0, SortColumn::Type, format::kind);
 

@@ -6,6 +6,17 @@ settings-tab-search = Suche
 
 ## Allgemein
 
+settings-language = Sprache
+# „Language“ bleibt stehen, damit auch jemand die Auswahl findet, der kein Deutsch liest
+settings-language-sub = Language · Menüs und Meldungen
+settings-language-restart-sub = Gilt nach einem Neustart · Takes effect after a restart
+settings-language-restart = Neu starten
+# $name: die Sprache des Systems
+settings-language-system = Wie das System ({ $name })
+settings-language-german = Deutsch
+settings-language-english = Englisch
+# $error: Meldung des Systems
+settings-language-restart-failed = openfileman ließ sich nicht neu starten: { $error }
 settings-group-start = Start
 settings-start = Neue Fenster öffnen mit
 settings-start-sub = Auch: zuletzt geöffneter Ordner oder ein eigener

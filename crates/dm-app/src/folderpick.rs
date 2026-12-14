@@ -425,7 +425,7 @@ impl Picker {
                 .collect(),
         );
         let n = names.clone();
-        let initial = ops::unique_with("Neuer Ordner", move |x| n.iter().any(|y| y == x));
+        let initial = ops::unique_with(&tr!("name-folder"), move |x| n.iter().any(|y| y == x));
         let w = Rc::downgrade(self);
         crate::fileops::name_popover(
             self.new.upcast_ref(),

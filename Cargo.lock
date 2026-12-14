@@ -204,6 +204,7 @@ dependencies = [
  "flate2",
  "gio",
  "kamadak-exif",
+ "libc",
  "lzma-rust2",
  "memchr",
  "pulldown-cmark",

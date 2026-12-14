@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use crate::listing::Source;
-use crate::sort::natural_cmp;
+use crate::sort::order;
 
 #[derive(Clone, Debug)]
 pub struct DirNode {
@@ -23,10 +23,7 @@ pub fn list_dirs(source: &Source, show_hidden: bool) -> Result<Vec<DirNode>, Str
         Source::Local(dir) => local(dir, show_hidden)?,
         Source::Uri(uri) => remote(uri, show_hidden)?,
     };
-    out.sort_by(|a, b| {
-        natural_cmp(a.display.to_lowercase().as_bytes(), b.display.to_lowercase().as_bytes())
-            .then_with(|| a.display.cmp(&b.display))
-    });
+    out.sort_by_cached_key(|d| (order(&d.display), d.display.clone()));
     Ok(out)
 }
 

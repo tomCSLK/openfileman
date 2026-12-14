@@ -107,7 +107,7 @@ pub fn start() {
                     false
                 } else {
                     s.found.push(f);
-                    s.found.sort_by_key(|f| (f.name.to_lowercase(), f.scheme.clone()));
+                    s.found.sort_by_cached_key(|f| (dm_core::sort::order(&f.name), f.scheme.clone()));
                     true
                 }
             });

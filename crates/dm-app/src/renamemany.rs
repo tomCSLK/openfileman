@@ -89,7 +89,7 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
 
     let d = adw::Dialog::builder()
         .title(tr!("many-title", n = items.len()))
-        .content_width(560)
+        .content_width(crate::access::scaled(560))
         .build();
     let cancel = gtk::Button::with_label(&tr!("action-cancel"));
     let go = gtk::Button::with_label(&tr!("action-rename"));
@@ -98,8 +98,9 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
     header.pack_start(&cancel);
     header.pack_end(&go);
 
-    // Regeln als drei Seiten
-    let stack = gtk::Stack::builder().vhomogeneous(false).transition_type(gtk::StackTransitionType::Crossfade).build();
+    // Regeln als vier Seiten. Nur die gezeigte zählt: für die Höhe der einen gemessen bräuchten die Hinweise der anderen viel
+    // Breite, der Dialog ragte aus einem schmalen Fenster
+    let stack = gtk::Stack::builder().hhomogeneous(false).vhomogeneous(false).transition_type(gtk::StackTransitionType::Crossfade).build();
     let find = adw::EntryRow::builder().title(tr!("many-find")).build();
     let with = adw::EntryRow::builder().title(tr!("many-with")).build();
     let exact = adw::SwitchRow::builder().title(tr!("many-exact")).build();
@@ -109,7 +110,7 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
     let folder = pane.location().basename().map(|b| b.to_string_lossy().into_owned()).unwrap_or_default();
     let template = adw::EntryRow::builder()
         .title(tr!("many-template"))
-        .text(if folder.is_empty() || folder == "/" { "Datei ##".to_string() } else { format!("{folder} ##") })
+        .text(if folder.is_empty() || folder == "/" { format!("{} ##", tr!("name-numbered")) } else { format!("{folder} ##") })
         .build();
     let start = adw::SpinRow::with_range(0.0, 999_999.0, 1.0);
     start.set_title(&tr!("many-start"));

@@ -77,7 +77,7 @@ pub fn places(net: bool) -> Vec<(String, &'static str, gio::File)> {
     }
     out.push((tr!("side-system"), DRIVE, gio::File::for_path("/")));
     let mut mounts: Vec<gio::Mount> = gio::VolumeMonitor::get().mounts().into_iter().filter(|m| !m.is_shadowed()).collect();
-    mounts.sort_by_key(|m| (!m.root().is_native(), m.name().to_lowercase()));
+    mounts.sort_by_cached_key(|m| (!m.root().is_native(), dm_core::sort::order(&m.name())));
     for m in mounts {
         let root = m.root();
         if root.is_native() {
@@ -1718,7 +1718,7 @@ impl Sidebar {
     fn rebuild_mounts(self: &Rc<Self>) {
         let mut items = vec![self.drive_node(&tr!("side-system"), gio::File::for_path("/"))];
         let mut mounts: Vec<gio::Mount> = self.volumes.mounts().into_iter().filter(|m| !m.is_shadowed()).collect();
-        mounts.sort_by_key(|m| m.name().to_lowercase());
+        mounts.sort_by_cached_key(|m| dm_core::sort::order(&m.name()));
         let mut net = Vec::new();
         let mut net_roots = Vec::new();
         for m in &mounts {
@@ -1744,7 +1744,7 @@ impl Sidebar {
         // Nicht eingebundene Datenträger und Online-Konten: Klick bindet ein
         let mut volumes: Vec<gio::Volume> =
             self.volumes.volumes().into_iter().filter(|v| v.get_mount().is_none() && v.can_mount()).collect();
-        volumes.sort_by_key(|v| v.name().to_lowercase());
+        volumes.sort_by_cached_key(|v| dm_core::sort::order(&v.name()));
         for v in volumes {
             let root = v.activation_root();
             let scheme = root.as_ref().and_then(|r| r.uri_scheme()).map(|s| s.to_string()).unwrap_or_default();

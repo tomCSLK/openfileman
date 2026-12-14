@@ -176,6 +176,20 @@ pub fn repaint_all() {
     }
 }
 
+/// Ordner aller Tabs als URI, für einen Neustart: das benutzte Fenster zuerst und darin der gezeigte Tab.
+pub fn open_places() -> Vec<String> {
+    let mut open: Vec<Rc<Win>> = WINDOWS.with(|w| w.borrow().clone());
+    open.sort_by_key(|w| !w.window.is_active());
+    let mut out: Vec<String> = Vec::new();
+    for w in open {
+        let first = w.active.get();
+        let tabs = w.tabs.borrow();
+        let order = tabs.get(first).into_iter().chain(tabs.iter().enumerate().filter(|(i, _)| *i != first).map(|(_, t)| t));
+        out.extend(order.map(|t| t.active_panel().pane.location().uri().to_string()));
+    }
+    out
+}
+
 /// Neues Fenster; jede Angabe wird ein Tab (ohne Angabe der eingestellte Ordner, 6.3).
 pub fn open(app: &adw::Application, start: &[gio::File]) {
     open_window(app, start, "");
@@ -2208,8 +2222,16 @@ fn snapshot_and_quit(window: &adw::ApplicationWindow, path: std::path::PathBuf) 
             println!("Fenster {}×{}", target.width(), target.height());
             if let Some(c) = w.content() {
                 let (min, ..) = c.measure(gtk::Orientation::Horizontal, -1);
-                if min > target.width() {
+                if min > w.width() {
                     println!("ZU BREIT: braucht {min}");
+                }
+                print_min_widths(&c, 0);
+            }
+            // Ein offener Dialog wird nicht schmaler als sein Inhalt und ragt dann aus dem Fenster
+            if let Some(c) = w.visible_dialog().and_then(|d| d.child()) {
+                let (min, ..) = c.measure(gtk::Orientation::Horizontal, -1);
+                if min > w.width() || c.width() > w.width() {
+                    println!("DIALOG ZU BREIT: braucht {min}, ist {}", c.width());
                 }
                 print_min_widths(&c, 0);
             }

@@ -525,7 +525,7 @@ fn link(sources: &[String], dest: &str, r: &mut Report) {
             continue;
         };
         let same = src.parent().is_some_and(|p| p.equal(&dir));
-        let wanted = if same { format!("Verknüpfung mit {name}") } else { name.clone() };
+        let wanted = if same { tr!("name-link", name = name.as_str()) } else { name.clone() };
         let l = dir.child(unique_name(&dir, &wanted));
         match l.make_symbolic_link(&target, None::<&gio::Cancellable>) {
             Ok(()) => {

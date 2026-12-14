@@ -224,6 +224,18 @@ fn after_change(app: &adw::Application) -> glib::ControlFlow {
     glib::ControlFlow::Break
 }
 
+/// Neu starten (nach der Wahl einer Sprache) mit denselben Ordnern. Kehrt nur bei einem Fehler zurück.
+pub fn restart() -> String {
+    use std::os::unix::process::CommandExt;
+    let Some(exe) = exe() else { return tr!("settings-autostart-no-path") };
+    let places = crate::window::open_places();
+    crate::settings::flush();
+    crate::fileops::shutdown();
+    let mut cmd = std::process::Command::new(exe);
+    crate::language::restore(&mut cmd);
+    cmd.args(places).exec().to_string()
+}
+
 fn show_folders(app: &adw::Application, files: Vec<gio::File>, id: &str) {
     let mut dirs: Vec<gio::File> = Vec::new();
     for f in files {
@@ -272,7 +284,8 @@ fn autostart_file() -> PathBuf {
 
 fn autostart_text(exe: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=openfileman\nComment=Dateimanager im Hintergrund bereithalten\n\
+        "[Desktop Entry]\nType=Application\nName=openfileman\nComment=Keep the file manager ready in the background\n\
+Comment[de]=Dateimanager im Hintergrund bereithalten\n\
 Exec=\"{exe}\" {SERVICE_ARG}\nTryExec={exe}\nIcon={}\nTerminal=false\n\
 X-GNOME-Autostart-enabled=true\n",
         crate::APP_ID

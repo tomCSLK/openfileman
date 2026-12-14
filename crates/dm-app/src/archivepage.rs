@@ -71,7 +71,7 @@ impl ArchivePage {
             let expander = gtk::TreeExpander::builder().child(&inner).hexpand(true).build();
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 16);
             row.append(&expander);
-            row.append(&column(150, 0.0));
+            row.append(&column(crate::format::modified_width(), 0.0));
             row.append(&column(90, 1.0));
             item.set_child(Some(&row));
         });
@@ -109,7 +109,7 @@ impl ArchivePage {
         head.add_css_class("dm-archive-head");
         let name = gtk::Label::builder().label(tr!("field-name")).xalign(0.0).hexpand(true).build();
         head.append(&name);
-        for (text, width, align) in [(tr!("field-modified"), 150, 0.0), (tr!("field-size"), 90, 1.0)] {
+        for (text, width, align) in [(tr!("field-modified"), crate::format::modified_width(), 0.0), (tr!("field-size"), 90, 1.0)] {
             let l = column(width, align);
             l.set_text(&text);
             head.append(&l);

@@ -356,3 +356,12 @@ error-trash-unreadable = Trash cannot be read: { $error }
 error-compress-target = Compressing only works with local folders as destination
 error-extract-target = Extracting only works into local folders.
 error-read-folder = Thread not started: { $error }
+
+# Suggested names for new items; these end up as file names (no “/”)
+name-folder = New folder
+name-file = New file
+name-archive = Archive
+# Rename several: “File 01”, “File 02”, …
+name-numbered = File
+# Link next to its target
+name-link = Link to { $name }

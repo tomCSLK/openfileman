@@ -73,7 +73,7 @@ fn groups(ct: &str) -> Vec<(Group, gio::AppInfo)> {
         fitting.iter().map(|a| (if is_default(a) { Group::Default } else { Group::Fitting }, a.clone())).collect();
     let mut rest: Vec<gio::AppInfo> =
         gio::AppInfo::all().into_iter().filter(|a| a.should_show() && !fitting.iter().any(|b| b.equal(a))).collect();
-    rest.sort_by_key(|a| a.display_name().to_lowercase());
+    rest.sort_by_cached_key(|a| dm_core::sort::order(&a.display_name()));
     list.extend(rest.into_iter().map(|a| (Group::All, a)));
     list
 }

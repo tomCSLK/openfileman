@@ -356,3 +356,12 @@ error-trash-unreadable = Papierkorb nicht lesbar: { $error }
 error-compress-target = Komprimieren geht nur mit lokalen Ordnern als Ziel
 error-extract-target = Entpacken geht nur in lokale Ordner.
 error-read-folder = Thread nicht gestartet: { $error }
+
+# Vorgeschlagene Namen für Neues, hier wird daraus ein Name im Dateisystem (kein „/“)
+name-folder = Neuer Ordner
+name-file = Neue Datei
+name-archive = Archiv
+# Mehrere umbenennen: „Datei 01“, „Datei 02“, …
+name-numbered = Datei
+# Verknüpfung neben dem Ziel
+name-link = Verknüpfung mit { $name }

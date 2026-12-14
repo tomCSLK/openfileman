@@ -78,13 +78,28 @@ impl Lang {
         Self::ALL.into_iter().find(|l| l.id().eq_ignore_ascii_case(short))
     }
 
-    /// Trennzeichen für Tausender und Nachkommastellen
-    fn separators(self) -> (char, char) {
+    /// Trennzeichen für Tausender und Nachkommastellen, solange [`set_region`] keine anderen nennt
+    fn separators(self) -> Separators {
         match self {
-            Self::De => ('.', ','),
-            Self::En => (',', '.'),
+            Self::De => (".".into(), ",".into()),
+            Self::En => (",".into(), ".".into()),
         }
     }
+}
+
+type Separators = (String, String);
+
+static REGION: OnceLock<Separators> = OnceLock::new();
+
+/// Trennzeichen der Region des Systems (`LC_NUMERIC`). Zahlen richten sich wie Datum und Größen nach der Region, nicht nach der
+/// Sprache: wer das Programm auf Englisch stellt, behält sonst zwei Schreibweisen nebeneinander (1,234 und 1,2 MB).
+/// `thousands` darf leer sein, dann wird nicht gegliedert.
+pub fn set_region(thousands: &str, decimal: &str) {
+    let _ = REGION.set((thousands.into(), if decimal.is_empty() { "." } else { decimal }.into()));
+}
+
+fn separators(lang: Lang) -> Separators {
+    REGION.get().cloned().unwrap_or_else(|| lang.separators())
 }
 
 /// Welche Sprache gilt: die gewünschte, sonst die erste bekannte des Systems, sonst Englisch.
@@ -139,10 +154,11 @@ fn number(v: &FluentValue, lang: Lang) -> Option<String> {
 
 fn group(n: i64, lang: Lang) -> String {
     let digits = n.unsigned_abs().to_string();
+    let (thousands, _) = separators(lang);
     let mut out = if n < 0 { "-".to_string() } else { String::new() };
     for (i, c) in digits.chars().enumerate() {
         if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(lang.separators().0);
+            out.push_str(&thousands);
         }
         out.push(c);
     }
@@ -156,7 +172,7 @@ pub fn integer(n: usize) -> String {
 
 /// „1,2“ bzw. „1.2“
 pub fn decimal(value: f64, digits: usize) -> String {
-    format!("{value:.digits$}").replace('.', &lang().separators().1.to_string())
+    format!("{value:.digits$}").replace('.', &separators(lang()).1)
 }
 
 fn lookup(lang: Lang, key: &str, args: &[(&'static str, FluentValue)]) -> Option<String> {
@@ -171,7 +187,38 @@ fn lookup(lang: Lang, key: &str, args: &[(&'static str, FluentValue)]) -> Option
 
 /// Für [`tr!`]. Fehlt ein Text, kommt der deutsche, zuletzt sein Name.
 pub fn text(key: &str, args: &[(&'static str, FluentValue)]) -> String {
-    lookup(lang(), key, args).or_else(|| lookup(Lang::De, key, args)).unwrap_or_else(|| key.to_string())
+    let text = lookup(lang(), key, args).or_else(|| lookup(Lang::De, key, args)).unwrap_or_else(|| key.to_string());
+    // Die Kürzel der Suche müssen bleiben, wie sie sind
+    if STRETCHED.get().is_some() && !key.starts_with("find-token-") { stretch(&text) } else { text }
+}
+
+static STRETCHED: OnceLock<()> = OnceLock::new();
+
+/// Prüfhilfe: alle Texte etwa 40 % länger zeigen, so lang wie in anderen Sprachen. Passt die Oberfläche dann noch?
+pub fn stretch_all() {
+    let _ = STRETCHED.set(());
+}
+
+/// Verdoppelt Selbstlaute, außer in Auszeichnungen (`<b>`, `&amp;`).
+fn stretch(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 3 / 2);
+    let mut inside = None;
+    for c in text.chars() {
+        out.push(c);
+        match (inside, c) {
+            (None, '<') => inside = Some('>'),
+            (None, '&') => inside = Some(';'),
+            (Some(end), c) if c == end || end == ';' && c == ' ' => inside = None,
+            (None, 'a' | 'e' | 'i' | 'o' | 'u' | 'ä' | 'ö' | 'ü') => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Text ohne Werte in einer bestimmten Sprache, für Prüfungen über alle Sprachen.
+pub fn text_in(lang: Lang, key: &str) -> String {
+    lookup(lang, key, &[]).unwrap_or_default()
 }
 
 /// Text in der Sprache der Oberfläche. Der Name muss als fester Text dastehen, sonst finden ihn die Tests nicht.
@@ -351,6 +398,11 @@ mod tests {
         assert_eq!((integer(1_234), integer(999), decimal(1.25, 1)), ("1.234".into(), "999".into(), "1,2".into()));
         // Eingesetzter Text bleibt, wie er ist
         assert_eq!(lookup(Lang::En, "settings-manager-back", &[("name", "1000 {x}".into())]).unwrap(), "Back to “1000 {x}”");
+    }
+
+    #[test]
+    fn laengere_texte() {
+        assert_eq!(stretch("<b>Rename</b> &amp; more"), "<b>Reenaamee</b> &amp; mooree");
     }
 
     #[test]

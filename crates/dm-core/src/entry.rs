@@ -4,6 +4,8 @@ use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
+use crate::sort::{Order, order};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Dir,
@@ -18,8 +20,10 @@ pub struct Entry {
     pub name: OsString,
     /// Anzeigename
     pub display: String,
-    /// Anzeigename in Kleinbuchstaben, für Sortieren und Filtern
+    /// Anzeigename in Kleinbuchstaben, zum Filtern
     pub key: String,
+    /// Für das Sortieren nach Namen, siehe [`crate::sort::order`]
+    pub order: Order,
     pub kind: Kind,
     /// Symbolischer Link (Art, Größe und Zeit sind die des Ziels)
     pub symlink: bool,
@@ -73,6 +77,7 @@ impl Entry {
             Kind::File => gio::content_type_guess(Some(Path::new(&name)), None).0.to_string(),
         });
         Self {
+            order: order(&display),
             key: display.to_lowercase(),
             display,
             name,
@@ -90,6 +95,7 @@ impl Entry {
     /// Anderer Anzeigename als der Name im Dateisystem (GIO `standard::display-name`).
     pub fn with_display(mut self, display: String) -> Self {
         self.hidden = self.hidden || display.starts_with('.') || display.ends_with('~');
+        self.order = order(&display);
         self.key = display.to_lowercase();
         self.display = display;
         self

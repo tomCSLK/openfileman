@@ -4,7 +4,7 @@
 //! Gespeichert wird in `settings.rs`; den Standard-Dateimanager und den Hintergrundbetrieb regelt `service.rs`, den
 //! Suchindex `search.rs`.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -180,6 +180,66 @@ fn select(
 
 // ─── Allgemein ─────────────────────────────────────────────────────────────────────────────────────
 
+/// Sprache der Oberfläche (8.4), Entwurf „EinstellungenSprache“. Sie gilt erst nach einem Neustart; im Hintergrundbetrieb hieße das
+/// sonst nach der nächsten Anmeldung, deshalb der Knopf.
+fn language(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notify) -> adw::ActionRow {
+    use dm_i18n::Lang;
+    // Nach jeder Auswahl: braucht es einen Neustart?
+    let check: Rc<OnceCell<Box<dyn Fn()>>> = Rc::default();
+    let chosen = check.clone();
+    let restart = gtk::Button::builder().label(tr!("settings-language-restart")).valign(gtk::Align::Center).build();
+    restart.add_css_class("suggested-action");
+    let r = select(
+        tr!("settings-language"),
+        tr!("settings-language-sub"),
+        || {
+            let system = match crate::language::system() {
+                Lang::De => tr!("settings-language-german"),
+                Lang::En => tr!("settings-language-english"),
+            };
+            let mut list = vec![(String::new(), tr!("settings-language-system", name = system))];
+            list.extend(Lang::ALL.map(|l| (l.id().to_string(), l.own_name().to_string())));
+            list
+        },
+        // Ein Wert aus einer neueren Fassung, die mehr Sprachen kann, gilt hier wie „Wie das System“
+        || Lang::from_tag(&settings::get().language).map_or_else(String::new, |l| l.id().to_string()),
+        move |id, _| {
+            settings::update(|s| s.language = id.to_string());
+            if let Some(f) = chosen.get() {
+                f();
+            }
+        },
+    );
+    // Links neben der Auswahl
+    if let Some(choice) = r.activatable_widget()
+        && let Some(parent) = choice.parent()
+    {
+        restart.insert_before(&parent, Some(&choice));
+        let (row, button) = (r.downgrade(), restart.downgrade());
+        let show = move || {
+            let (Some(row), Some(button)) = (row.upgrade(), button.upgrade()) else { return };
+            let due = crate::language::wanted() != dm_i18n::lang();
+            button.set_visible(due);
+            row.set_subtitle(&if due { tr!("settings-language-restart-sub") } else { tr!("settings-language-sub") });
+        };
+        show();
+        let _ = check.set(Box::new(show));
+    }
+    let (win, dialog, notify) = (window.downgrade(), dialog.downgrade(), notify.clone());
+    restart.connect_clicked(move |_| {
+        let Some(win) = win.upgrade() else { return };
+        let (dialog, notify) = (dialog.clone(), notify.clone());
+        crate::fileops::confirm_quit(&win, move || {
+            let e = service::restart();
+            if let Some(d) = dialog.upgrade() {
+                d.close();
+            }
+            notify(&tr!("settings-language-restart-failed", error = e));
+        });
+    });
+    r
+}
+
 fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notify) -> gtk::Box {
     let win = window.downgrade();
     let start = select(
@@ -306,6 +366,7 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
     });
 
     page(&[
+        group(tr!("settings-language"), &[&language(dialog, window, notify)]),
         group(tr!("settings-group-start"), &[&start]),
         group(tr!("settings-group-open"), &[&click]),
         group(tr!("settings-group-transfers"), &[&progress]),

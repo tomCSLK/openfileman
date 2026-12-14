@@ -815,7 +815,7 @@ pub fn compress(ctx: &Ctx, pane: &Rc<Pane>) {
     let base = match entries.as_slice() {
         [one] if one.is_dir() => one.display.clone(),
         [one] => ops::split_ext(&one.display).0.to_string(),
-        _ => "Archiv".to_string(),
+        _ => tr!("name-archive"),
     };
     // Gibt es das Archiv schon, gleich einen freien Namen vorschlagen („Fotos (2)“)
     let ext = ArchiveFormat::ALL[(LAST_FORMAT.with(Cell::get) as usize).min(ArchiveFormat::ALL.len() - 1)].ext();
@@ -1059,8 +1059,8 @@ pub enum New {
 pub fn create(ctx: &Ctx, pane: &Rc<Pane>, anchor: &gtk::Widget, new: New) {
     let folder = matches!(new, New::Folder);
     let (title, wanted) = match &new {
-        New::Folder => (tr!("create-folder"), "Neuer Ordner".to_string()),
-        New::File => (tr!("create-file"), "Neue Datei.txt".to_string()),
+        New::Folder => (tr!("create-folder"), tr!("name-folder")),
+        New::File => (tr!("create-file"), format!("{}.txt", tr!("name-file"))),
         New::Template(p) => {
             let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
             (tr!("create-template", name = name.as_str()), name)

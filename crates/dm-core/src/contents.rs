@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use gio::glib;
 
 use crate::sandbox;
-use crate::sort::natural_cmp;
+use crate::sort::order;
 
 pub const MAX_ITEMS: usize = 20_000;
 /// Gepackte TAR-Archive muss man ganz durchlesen; nach dieser Zeit bleibt es beim Anfang.
@@ -373,7 +373,7 @@ fn finish(children: HashMap<String, Building>, files: &mut usize, dirs: &mut usi
             Node { name, size, dir, mtime: item.mtime, children }
         })
         .collect();
-    nodes.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| natural_cmp(a.name.as_bytes(), b.name.as_bytes())));
+    nodes.sort_by_cached_key(|n| (!n.dir, order(&n.name)));
     nodes
 }
 

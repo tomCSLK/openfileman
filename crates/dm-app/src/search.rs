@@ -23,7 +23,7 @@ use dm_i18n::tr;
 use dm_core::content::{self, Batch, Found};
 use dm_core::extract::TextCache;
 use dm_core::index::{Index, Options, Periods, Results, Scope};
-use dm_core::query::{self, Query, TypeGroup};
+use dm_core::query::{self, DATE_KEYS, LARGER_KEYS, Query, TYPE_KEYS, TypeGroup, When, larger_token, type_token};
 use gtk::{gio, glib};
 
 use crate::fileops::test_env;
@@ -669,22 +669,6 @@ fn display_path(p: &Path, home: &Path) -> String {
 fn tag_of(p: &Path) -> &'static str {
     if p.starts_with("/media") || p.starts_with("/run/media") { "USB" } else { "" }
 }
-
-fn type_token(g: TypeGroup) -> &'static str {
-    match g {
-        TypeGroup::Folder => "ordner",
-        TypeGroup::Image => "bilder",
-        TypeGroup::Document => "dokumente",
-        TypeGroup::Video => "videos",
-        TypeGroup::Audio => "audio",
-        TypeGroup::Archive => "archive",
-        TypeGroup::Code => "code",
-        TypeGroup::Other => "andere",
-    }
-}
-
-const TYPE_KEYS: &[&str] = &["typ", "type", "art"];
-const DATE_KEYS: &[&str] = &["geaendert", "modified", "datum", "date"];
 
 /// Eine Zeile der Trefferliste.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1755,20 +1739,20 @@ impl SearchView {
         pop.add_css_class("dm-context");
         let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let size = |s: &str| tr!("find-larger", size = s);
-        let groups: [&[(String, &str, &[&str])]; 3] = [
+        let groups: [&[(String, String, &[&str])]; 3] = [
             &[
-                (tr!("kind-images"), "typ:bilder", TYPE_KEYS),
-                (tr!("kind-documents"), "typ:dokumente", TYPE_KEYS),
-                (tr!("kind-video"), "typ:videos", TYPE_KEYS),
-                (tr!("kind-audio"), "typ:audio", TYPE_KEYS),
-                (tr!("kind-folders"), "typ:ordner", TYPE_KEYS),
-                (tr!("find-only-files"), "typ:dateien", TYPE_KEYS),
+                (tr!("kind-images"), type_token(TypeGroup::Image), TYPE_KEYS),
+                (tr!("kind-documents"), type_token(TypeGroup::Document), TYPE_KEYS),
+                (tr!("kind-video"), type_token(TypeGroup::Video), TYPE_KEYS),
+                (tr!("kind-audio"), type_token(TypeGroup::Audio), TYPE_KEYS),
+                (tr!("kind-folders"), type_token(TypeGroup::Folder), TYPE_KEYS),
+                (tr!("find-only-files"), query::files_token(), TYPE_KEYS),
             ],
-            &[(size("1 MB"), "größer:1M", &["groesser"]), (size("100 MB"), "größer:100M", &["groesser"])],
+            &[(size("1 MB"), larger_token("1M"), LARGER_KEYS), (size("100 MB"), larger_token("100M"), LARGER_KEYS)],
             &[
-                (tr!("find-changed-today"), "geändert:heute", DATE_KEYS),
-                (tr!("find-changed-week"), "geändert:woche", DATE_KEYS),
-                (tr!("find-changed-year"), "geändert:jahr", DATE_KEYS),
+                (tr!("find-changed-today"), When::Today.token(), DATE_KEYS),
+                (tr!("find-changed-week"), When::Week.token(), DATE_KEYS),
+                (tr!("find-changed-year"), When::Year.token(), DATE_KEYS),
             ],
         ];
         for (i, g) in groups.iter().enumerate() {
@@ -1777,7 +1761,7 @@ impl SearchView {
             }
             for (label, token, keys) in g.iter() {
                 let item = crate::contextmenu::item("", label, token);
-                let (w, token, keys) = (Rc::downgrade(self), token.to_string(), *keys);
+                let (w, token, keys) = (Rc::downgrade(self), token.clone(), *keys);
                 let p = pop.downgrade();
                 item.connect_clicked(move |_| {
                     if let Some(p) = p.upgrade() {
@@ -1835,13 +1819,12 @@ impl SearchView {
         }
         let text = self.text.text().to_string();
         // Typ
-        let current = query::key_value(&text, TYPE_KEYS);
+        let current = query::key_value(&text, TYPE_KEYS).and_then(|v| query::single_type(&v));
         let g = self.facet_group(&tr!("field-type"));
         for &(t, n) in &r.facets.types {
-            let token = type_token(t);
-            let on = current.as_deref() == Some(token) || q.types == [t];
+            let on = current == Some(t) || q.types == [t];
             self.facet_item(&g, &t.label(), Some(n), on, move |s| {
-                let new = if on { None } else { Some(format!("typ:{token}")) };
+                let new = if on { None } else { Some(type_token(t)) };
                 s.set_text(&query::replace_key(&s.text.text(), TYPE_KEYS, new.as_deref()));
             });
         }
@@ -1869,18 +1852,17 @@ impl SearchView {
         }
         // Geändert
         let g = self.facet_group(&tr!("field-modified"));
-        let current = query::key_value(&text, DATE_KEYS);
+        let current = query::key_value(&text, DATE_KEYS).and_then(|v| When::from_word(&v));
         let f = &r.facets;
-        for (label, token, n) in [
-            (tr!("find-today"), "heute", f.today),
-            (tr!("find-week"), "woche", f.week),
-            (tr!("find-year"), "jahr", f.year),
-            (tr!("find-older"), "aelter", f.older),
+        for (label, when, n) in [
+            (tr!("find-today"), When::Today, f.today),
+            (tr!("find-week"), When::Week, f.week),
+            (tr!("find-year"), When::Year, f.year),
+            (tr!("find-older"), When::Older, f.older),
         ] {
-            let on = current.as_deref() == Some(token);
-            let word = if token == "aelter" { "älter" } else { token };
+            let on = current == Some(when);
             self.facet_item(&g, &label, (n > 0).then_some(n), on, move |s| {
-                let new = if on { None } else { Some(format!("geändert:{word}")) };
+                let new = if on { None } else { Some(when.token()) };
                 s.set_text(&query::replace_key(&s.text.text(), DATE_KEYS, new.as_deref()));
             });
         }
@@ -2015,7 +1997,7 @@ impl SearchView {
         });
         self.list.append_column(&size);
         self.size_col.replace(Some(size));
-        self.list.append_column(&text_col(&tr!("field-modified"), 150, false, |r| crate::format::modified(r.mtime)));
+        self.list.append_column(&text_col(&tr!("field-modified"), crate::format::modified_width(), false, |r| crate::format::modified(r.mtime)));
     }
 
     /// Treffer öffnen: Ordner im aktiven Bereich, Datei mit ihrem Programm; `folder`: den Ordner, in dem er

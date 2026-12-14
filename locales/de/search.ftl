@@ -137,3 +137,22 @@ find-key-mode = Name/Inhalt
 find-key-open = öffnen
 find-key-folder = Ordner öffnen
 find-key-close = Suche schließen
+
+# Kurzsyntax, die die Filter ins Suchfeld schreiben. Schlüssel und Wort müssen in query.rs stehen (der Test prüft es), ohne Leerzeichen.
+find-token-folders = typ:ordner
+find-token-images = typ:bilder
+find-token-documents = typ:dokumente
+find-token-videos = typ:videos
+find-token-audio = typ:audio
+find-token-archives = typ:archive
+find-token-code = typ:code
+find-token-other = typ:andere
+find-token-files = typ:dateien
+find-token-today = geändert:heute
+find-token-yesterday = geändert:gestern
+find-token-week = geändert:woche
+find-token-month = geändert:monat
+find-token-year = geändert:jahr
+find-token-older = geändert:älter
+# $size: 1M, 100M
+find-token-larger = größer:{ $size }

@@ -11,6 +11,7 @@ dm-i18n.workspace = true
 # Nur für MIME-Typen und Nicht-lokale Orte (smb://, sftp://); kein GTK im Kern
 gio.workspace = true
 async-channel.workspace = true
+libc.workspace = true
 zip.workspace = true
 tar.workspace = true
 flate2.workspace = true

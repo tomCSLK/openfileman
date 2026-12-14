@@ -6,6 +6,16 @@ settings-tab-search = Search
 
 ## General
 
+settings-language = Language
+settings-language-sub = Menus and messages
+settings-language-restart-sub = Takes effect after a restart
+settings-language-restart = Restart
+# $name: the language of the system
+settings-language-system = Same as system ({ $name })
+settings-language-german = German
+settings-language-english = English
+# $error: message from the system
+settings-language-restart-failed = openfileman could not be restarted: { $error }
 settings-group-start = Start
 settings-start = Open new windows with
 settings-start-sub = Also: the last opened folder or one of your own

@@ -24,13 +24,13 @@ pub fn when(mtime: i64) -> Option<(Day, String)> {
     }
     let (Ok(t), Ok(now)) = (glib::DateTime::from_unix_local(mtime), glib::DateTime::now_local()) else { return None };
     let day = |d: &glib::DateTime| d.ymd();
-    let time = t.format("%H:%M").map(|s| s.to_string()).unwrap_or_default();
+    let time = dm_core::region::time(&t);
     let day = if day(&t) == day(&now) {
         Day::Today
     } else if now.add_days(-1).is_ok_and(|y| day(&y) == day(&t)) {
         Day::Yesterday
     } else {
-        Day::Date(t.format("%d.%m.%Y").map(|s| s.to_string()).unwrap_or_default())
+        Day::Date(dm_core::region::date(&t))
     };
     Some((day, time))
 }
@@ -43,6 +43,17 @@ pub fn modified(mtime: i64) -> String {
         Some((Day::Date(date), time)) => format!("{date} {time}"),
         None => String::new(),
     }
+}
+
+/// Breite einer Spalte für [`modified`]: so viel Platz, wie Datum und Uhrzeit in der Schreibweise der Region brauchen
+/// („12/28/2026 10:58 PM“ ist länger als „28.12.2026 22:58“).
+pub fn modified_width() -> i32 {
+    static WIDTH: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+    *WIDTH.get_or_init(|| {
+        let chars = glib::DateTime::from_local(2026, 12, 28, 22, 58, 0.0)
+            .map_or(0, |t| dm_core::region::date(&t).chars().count() + 1 + dm_core::region::time(&t).chars().count());
+        150 + 8 * (chars as i32 - 16).max(0)
+    })
 }
 
 /// Papierkorb: Ordner, aus dem ein Eintrag stammt („~/Dokumente/Verein“, „USB-Stick/Belege“).

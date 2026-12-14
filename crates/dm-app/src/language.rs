@@ -6,33 +6,45 @@ use std::ffi::OsString;
 use std::process::Command;
 use std::sync::OnceLock;
 
+use dm_i18n::Lang;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-
-/// Solange der englische Katalog nicht vollständig ist (bis 8.4), bleibt die Oberfläche bei allen deutsch. Englisch
-/// zeigt dann nur die Prüfhilfe `DM_SPRACHE=en`.
-const ENGLISH_READY: bool = false;
 
 const VARIABLE: &str = "LANGUAGE";
 
 /// `LANGUAGE` vor der Umstellung; leer, solange nichts umgestellt ist
 static BEFORE: OnceLock<Option<OsString>> = OnceLock::new();
 
+/// Sprache des Systems, vor der Umstellung ermittelt
+static SYSTEM: OnceLock<Lang> = OnceLock::new();
+
 /// Als Erstes im Programm aufrufen, solange es nur einen Faden gibt.
 pub fn start() {
-    let wish = match std::env::var("DM_SPRACHE") {
-        Ok(w) => w,
-        Err(_) if ENGLISH_READY => crate::settings::get().language,
-        Err(_) => return,
-    };
-    let system: Vec<String> = glib::language_names().iter().map(|n| n.to_string()).collect();
-    let lang = dm_i18n::choose(&wish, system.iter().map(String::as_str));
+    dm_core::region::init();
+    let wish = std::env::var("DM_SPRACHE").unwrap_or_else(|_| crate::settings::get().language);
+    let names = glib::language_names();
+    let system: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+    let _ = SYSTEM.set(dm_i18n::choose("", system.iter().copied()));
+    let lang = dm_i18n::choose(&wish, system.iter().copied());
     dm_i18n::init(lang);
-    if system.first().and_then(|n| dm_i18n::Lang::from_tag(n)) != Some(lang) {
+    if std::env::var_os("DM_LANGE_TEXTE").is_some() {
+        dm_i18n::stretch_all();
+    }
+    if system.first().and_then(|n| Lang::from_tag(n)) != Some(lang) {
         let _ = BEFORE.set(std::env::var_os(VARIABLE));
         // Sicher: steht am Anfang von main, es läuft noch kein zweiter Faden
         unsafe { std::env::set_var(VARIABLE, lang.id()) };
     }
+}
+
+/// Gewünschte Sprache laut Einstellungen; gilt erst nach einem Neustart.
+pub fn wanted() -> Lang {
+    Lang::from_tag(&crate::settings::get().language).unwrap_or_else(system)
+}
+
+/// Sprache ohne eigene Auswahl („Wie das System (Deutsch)“).
+pub fn system() -> Lang {
+    SYSTEM.get().copied().unwrap_or(Lang::En)
 }
 
 /// Umgebung eines Programms, das openfileman startet, zurückstellen.

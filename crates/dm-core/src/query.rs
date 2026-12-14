@@ -190,29 +190,104 @@ fn local(y: i32, m: i32, d: i32) -> Option<i64> {
 pub fn parse_period(s: &str, p: Periods) -> Option<(Option<i64>, Option<i64>, String)> {
     let s = s.trim().to_lowercase();
     let now = glib::DateTime::now_local().ok()?;
-    Some(match s.as_str() {
-        "heute" | "today" => (Some(p.today), None, tr!("find-when-today")),
-        "gestern" | "yesterday" => (Some(p.today - 86_400), Some(p.today), tr!("find-when-yesterday")),
-        "woche" | "week" => (Some(p.week), None, tr!("find-when-week")),
-        "monat" | "month" => (local(now.year(), now.month(), 1), None, tr!("find-when-month")),
-        "jahr" | "year" => (Some(p.year), None, tr!("find-when-year")),
-        "älter" | "aelter" | "older" => (None, Some(p.year), tr!("find-when-older")),
-        _ => {
-            let parts: Vec<i32> = s.split('-').map(|x| x.parse().ok()).collect::<Option<Vec<_>>>()?;
-            match parts.as_slice() {
-                [y] if (1970..=2200).contains(y) => (local(*y, 1, 1), local(y + 1, 1, 1), y.to_string()),
-                [y, m] if (1..=12).contains(m) => {
-                    let (ny, nm) = if *m == 12 { (y + 1, 1) } else { (*y, m + 1) };
-                    (local(*y, *m, 1), local(ny, nm, 1), format!("{m:02}/{y}"))
-                }
-                [y, m, d] => {
-                    let start = local(*y, *m, *d)?;
-                    (Some(start), Some(start + 86_400), format!("{d:02}.{m:02}.{y}"))
-                }
-                _ => return None,
-            }
+    if let Some(w) = When::from_word(&s) {
+        return Some(match w {
+            When::Today => (Some(p.today), None, tr!("find-when-today")),
+            When::Yesterday => (Some(p.today - 86_400), Some(p.today), tr!("find-when-yesterday")),
+            When::Week => (Some(p.week), None, tr!("find-when-week")),
+            When::Month => (local(now.year(), now.month(), 1), None, tr!("find-when-month")),
+            When::Year => (Some(p.year), None, tr!("find-when-year")),
+            When::Older => (None, Some(p.year), tr!("find-when-older")),
+        });
+    }
+    let parts: Vec<i32> = s.split('-').map(|x| x.parse().ok()).collect::<Option<Vec<_>>>()?;
+    Some(match parts.as_slice() {
+        [y] if (1970..=2200).contains(y) => (local(*y, 1, 1), local(y + 1, 1, 1), y.to_string()),
+        [y, m] if (1..=12).contains(m) => {
+            let (ny, nm) = if *m == 12 { (y + 1, 1) } else { (*y, m + 1) };
+            (local(*y, *m, 1), local(ny, nm, 1), format!("{m:02}/{y}"))
         }
+        [y, m, d] => {
+            let start = local(*y, *m, *d)?;
+            (Some(start), Some(start + 86_400), crate::region::date(&glib::DateTime::from_unix_local(start).ok()?))
+        }
+        _ => return None,
     })
+}
+
+/// Schlüssel der Kurzsyntax, wie [`key_of`] sie schreibt. Deutsch und Englisch gelten immer, egal in welcher Sprache die
+/// Oberfläche ist; die Filter schreiben sie in deren Sprache ([`type_token`] und die folgenden).
+pub const TYPE_KEYS: &[&str] = &["typ", "type", "art"];
+pub const DATE_KEYS: &[&str] = &["geaendert", "modified", "datum", "date"];
+pub const LARGER_KEYS: &[&str] = &["groesser", "larger", "bigger"];
+
+/// Zeitraum mit eigenem Wort
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum When {
+    Today,
+    Yesterday,
+    Week,
+    Month,
+    Year,
+    Older,
+}
+
+impl When {
+    pub fn from_word(word: &str) -> Option<Self> {
+        Some(match key_of(word).as_str() {
+            "heute" | "today" => Self::Today,
+            "gestern" | "yesterday" => Self::Yesterday,
+            "woche" | "week" => Self::Week,
+            "monat" | "month" => Self::Month,
+            "jahr" | "year" => Self::Year,
+            "aelter" | "older" => Self::Older,
+            _ => return None,
+        })
+    }
+
+    /// „geändert:heute“
+    pub fn token(self) -> String {
+        match self {
+            Self::Today => tr!("find-token-today"),
+            Self::Yesterday => tr!("find-token-yesterday"),
+            Self::Week => tr!("find-token-week"),
+            Self::Month => tr!("find-token-month"),
+            Self::Year => tr!("find-token-year"),
+            Self::Older => tr!("find-token-older"),
+        }
+    }
+}
+
+/// „typ:bilder“
+pub fn type_token(g: TypeGroup) -> String {
+    match g {
+        TypeGroup::Folder => tr!("find-token-folders"),
+        TypeGroup::Image => tr!("find-token-images"),
+        TypeGroup::Document => tr!("find-token-documents"),
+        TypeGroup::Video => tr!("find-token-videos"),
+        TypeGroup::Audio => tr!("find-token-audio"),
+        TypeGroup::Archive => tr!("find-token-archives"),
+        TypeGroup::Code => tr!("find-token-code"),
+        TypeGroup::Other => tr!("find-token-other"),
+    }
+}
+
+/// „typ:dateien“
+pub fn files_token() -> String {
+    tr!("find-token-files")
+}
+
+/// „größer:1M“
+pub fn larger_token(size: &str) -> String {
+    tr!("find-token-larger", size = size)
+}
+
+/// Einzige Art hinter `typ:`, für den Haken in „Eingrenzen“.
+pub fn single_type(value: &str) -> Option<TypeGroup> {
+    match parse_types(value)? {
+        (t, false) if t.len() == 1 => Some(t[0]),
+        _ => None,
+    }
 }
 
 fn parse_types(s: &str) -> Option<(Vec<TypeGroup>, bool)> {
@@ -313,7 +388,7 @@ impl Query {
                 },
             };
             let handled = match key.as_str() {
-                "groesser" | "larger" | "bigger" | "size>" | "groesse>" => parse_size(&value).map(|v| {
+                k if LARGER_KEYS.contains(&k) || matches!(k, "size>" | "groesse>") => parse_size(&value).map(|v| {
                     q.min_size = Some(v);
                     q.chips.push(Chip { text: tr!("find-chip-larger", size = short_size(v)), token: tok.clone() });
                 }),
@@ -321,12 +396,12 @@ impl Query {
                     q.max_size = Some(v);
                     q.chips.push(Chip { text: tr!("find-chip-smaller", size = short_size(v)), token: tok.clone() });
                 }),
-                "geaendert" | "modified" | "datum" | "date" => parse_period(&value, p).map(|(a, b, t)| {
+                k if DATE_KEYS.contains(&k) => parse_period(&value, p).map(|(a, b, t)| {
                     q.after = a;
                     q.before = b;
                     q.chips.push(Chip { text: tr!("find-chip-modified", when = t), token: tok.clone() });
                 }),
-                "typ" | "type" | "art" => parse_types(&value).map(|(t, files)| {
+                k if TYPE_KEYS.contains(&k) => parse_types(&value).map(|(t, files)| {
                     let mut text: Vec<String> = t.iter().map(|g| g.label()).collect();
                     if files {
                         text.push(tr!("kind-files"));
@@ -522,6 +597,41 @@ mod tests {
         assert!(glob_match("ab*", "abc") && glob_match("*fest*", "sommerfest 1") && !glob_match("x*", "ax"));
         assert!(glob_match("b?hne.*", "bühne.jpg"), "? steht für ein Zeichen, auch ü");
         assert!(glob_match("a*b*c", "axxbyyc") && !glob_match("a*b*c", "axxbyy"));
+    }
+
+    #[test]
+    fn kuerzel_der_filter_gelten_in_jeder_sprache() {
+        let p = Periods::now();
+        for lang in dm_i18n::Lang::ALL {
+            let t = |key: &str| dm_i18n::text_in(lang, key);
+            for (key, want) in [
+                ("find-token-folders", TypeGroup::Folder),
+                ("find-token-images", TypeGroup::Image),
+                ("find-token-documents", TypeGroup::Document),
+                ("find-token-videos", TypeGroup::Video),
+                ("find-token-audio", TypeGroup::Audio),
+                ("find-token-archives", TypeGroup::Archive),
+                ("find-token-code", TypeGroup::Code),
+                ("find-token-other", TypeGroup::Other),
+            ] {
+                assert_eq!(Query::parse(&t(key), p).types, [want], "{lang:?} {key}");
+                assert_eq!(single_type(&key_value(&t(key), TYPE_KEYS).unwrap()), Some(want), "{lang:?} {key}");
+            }
+            assert!(Query::parse(&t("find-token-files"), p).files_only, "{lang:?}");
+            for (key, want) in [
+                ("find-token-today", When::Today),
+                ("find-token-yesterday", When::Yesterday),
+                ("find-token-week", When::Week),
+                ("find-token-month", When::Month),
+                ("find-token-year", When::Year),
+                ("find-token-older", When::Older),
+            ] {
+                assert_eq!(When::from_word(&key_value(&t(key), DATE_KEYS).unwrap()), Some(want), "{lang:?} {key}");
+            }
+        }
+        assert_eq!(Query::parse(&larger_token("1M"), p).min_size, Some(1_000_000));
+        assert_eq!(Query::parse("larger:1M", p).min_size, Some(1_000_000));
+        assert_eq!(replace_key("x larger:1M", LARGER_KEYS, Some("größer:100M")), "x größer:100M");
     }
 
     #[test]

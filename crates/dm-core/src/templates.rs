@@ -50,7 +50,7 @@ fn read(dir: &Path, depth: usize, left: &mut usize) -> Vec<Template> {
             (m.is_dir() || m.is_file()).then_some((m.is_dir(), n, p))
         })
         .collect();
-    items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| crate::natural_cmp(a.1.as_bytes(), b.1.as_bytes())));
+    items.sort_by_cached_key(|(dir, name, _)| (!dir, crate::sort::order(name)));
     let mut out = Vec::new();
     for (is_dir, _, path) in items {
         if *left == 0 {

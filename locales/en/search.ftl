@@ -137,3 +137,22 @@ find-key-mode = Name/content
 find-key-open = open
 find-key-folder = open folder
 find-key-close = close search
+
+# Short syntax that the filters write into the search field. Key and word must be known to query.rs (a test checks this), no spaces.
+find-token-folders = type:folders
+find-token-images = type:images
+find-token-documents = type:documents
+find-token-videos = type:videos
+find-token-audio = type:audio
+find-token-archives = type:archives
+find-token-code = type:code
+find-token-other = type:other
+find-token-files = type:files
+find-token-today = modified:today
+find-token-yesterday = modified:yesterday
+find-token-week = modified:week
+find-token-month = modified:month
+find-token-year = modified:year
+find-token-older = modified:older
+# $size: 1M, 100M
+find-token-larger = larger:{ $size }

@@ -57,8 +57,8 @@ pub fn restore(cmd: &mut Command) {
 }
 
 /// Wie `app_launch_context` der Anzeige, mit der Sprache des Nutzers.
-pub fn launch_context(widget: &impl IsA<gtk::Widget>) -> gdk::AppLaunchContext {
-    let ctx = WidgetExt::display(widget).app_launch_context();
+pub fn launch_context(display: &gdk::Display) -> gdk::AppLaunchContext {
+    let ctx = display.app_launch_context();
     match BEFORE.get() {
         Some(Some(v)) => ctx.setenv(VARIABLE, v),
         Some(None) => ctx.unsetenv(VARIABLE),

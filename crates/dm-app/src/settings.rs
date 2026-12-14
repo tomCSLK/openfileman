@@ -107,6 +107,8 @@ pub struct Settings {
     pub language: String,
     /// Standard-Dateimanager vor der Umstellung (Kennung der Anwendung), für „Zurück zu …“ (6.4)
     pub previous_manager: String,
+    /// Suche im Startmenü (10.2): die von „Dateien“ war schon vorher aus und bleibt es auch danach
+    pub files_search_off: bool,
     /// Auswahldialog (10.1): Größe, Ansicht für Dateien und, wenn Bilder verlangt sind, Vorschau, Sortierung, zuletzt
     /// benutzter Ordner (URI)
     pub choose_width: i32,
@@ -145,6 +147,7 @@ impl Default for Settings {
             progress_details: true,
             language: String::new(),
             previous_manager: String::new(),
+            files_search_off: false,
             choose_width: 980,
             choose_height: 640,
             choose_view: ViewMode::Details,
@@ -315,6 +318,7 @@ fn load() -> Settings {
     }
     s.language = text("sprache").unwrap_or_default();
     s.previous_manager = text("standard_vorher").unwrap_or_default();
+    s.files_search_off = boolean("dateien_suche_aus").unwrap_or(false);
     if let Some(v) = int("auswahl_breite").filter(|v| *v >= 400) {
         s.choose_width = v;
     }
@@ -367,6 +371,7 @@ fn save() {
     kf.set_boolean(GROUP, "fortschritt_einzelheiten", s.progress_details);
     kf.set_string(GROUP, "sprache", &s.language);
     kf.set_string(GROUP, "standard_vorher", &s.previous_manager);
+    kf.set_boolean(GROUP, "dateien_suche_aus", s.files_search_off);
     kf.set_integer(GROUP, "auswahl_breite", s.choose_width);
     kf.set_integer(GROUP, "auswahl_hoehe", s.choose_height);
     kf.set_string(GROUP, "auswahl_ansicht", s.choose_view.id());

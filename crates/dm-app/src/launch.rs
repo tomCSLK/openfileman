@@ -112,7 +112,7 @@ pub fn apps_for(content_type: &str) -> (Option<gio::AppInfo>, Vec<gio::AppInfo>)
 
 /// Dateien mit einer bestimmten Anwendung öffnen.
 pub fn launch(app: &gio::AppInfo, files: &[gio::File], widget: &impl IsA<gtk::Widget>) -> Result<(), String> {
-    let ctx = crate::language::launch_context(widget);
+    let ctx = crate::language::launch_context(&widget.display());
     app.launch(files, Some(&ctx)).map_err(|e| tr!("launch-failed", name = app.display_name().as_str(), error = e.message()))
 }
 

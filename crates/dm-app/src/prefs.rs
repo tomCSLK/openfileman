@@ -313,13 +313,22 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
         choose.set_subtitle(&tr!("settings-manager-no-package"));
         choose_on.set_sensitive(false);
     }
+    // Dateisuche im Startmenü und in der Übersicht (10.2)
+    let (shell, shell_on) = switch(tr!("settings-shell"), tr!("settings-shell-sub"), crate::shellsearch::is_on());
+    if !crate::shellsearch::installed() {
+        shell.set_subtitle(&if crate::portal::installed() { tr!("settings-shell-none") } else { tr!("settings-manager-no-package") });
+        shell_on.set_sensitive(false);
+    }
     let own = Rc::new(Cell::new(false));
     let refresh: Rc<dyn Fn()> = {
         let (manager, button, toggle, own) = (manager.downgrade(), button.downgrade(), toggle.downgrade(), own.clone());
-        let choose_on = choose_on.downgrade();
+        let (choose_on, shell_on) = (choose_on.downgrade(), shell_on.downgrade());
         Rc::new(move || {
             if let Some(c) = choose_on.upgrade() {
                 c.set_active(crate::portal::is_on());
+            }
+            if let Some(s) = shell_on.upgrade() {
+                s.set_active(crate::shellsearch::is_on());
             }
             let (Some(manager), Some(button), Some(toggle)) = (manager.upgrade(), button.upgrade(), toggle.upgrade()) else {
                 return;
@@ -373,6 +382,13 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
             r();
         }
     });
+    let (f, r) = (failed.clone(), refresh.clone());
+    shell_on.connect_active_notify(move |t| {
+        if t.is_active() != crate::shellsearch::is_on() {
+            f(crate::shellsearch::set(t.is_active()));
+            r();
+        }
+    });
     toggle.connect_active_notify(move |t| {
         if let Some(a) = &app
             && t.is_active() != settings::get().background
@@ -387,7 +403,7 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
         group(tr!("settings-group-start"), &[&start]),
         group(tr!("settings-group-open"), &[&click]),
         group(tr!("settings-group-transfers"), &[&progress]),
-        group(tr!("settings-group-manager"), &[&manager, &choose, &background]),
+        group(tr!("settings-group-manager"), &[&manager, &choose, &shell, &background]),
     ])
 }
 

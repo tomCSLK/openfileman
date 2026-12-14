@@ -36,6 +36,7 @@ mod renamemany;
 mod search;
 mod service;
 mod settings;
+mod shellsearch;
 mod shortcuts;
 mod sidebar;
 mod split;
@@ -71,6 +72,8 @@ fn main() -> glib::ExitCode {
         service::start(app);
         // Auswahldialog für andere Programme (10.1)
         portal::start(app);
+        // Dateisuche im Startmenü und in der Übersicht (10.2)
+        shellsearch::start(app);
         window::watch(app);
         // Strg+Q: alle Fenster schließen
         let quit = gio::SimpleAction::new("quit", None);

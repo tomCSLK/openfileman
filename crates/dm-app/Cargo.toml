@@ -60,6 +60,8 @@ assets = [
     ["../../packaging/linux/icons/hicolor/symbolic/apps/io.github.tomcslk.openfileman-symbolic.svg", "usr/share/icons/hicolor/symbolic/apps/", "644"],
     ["../../packaging/linux/openfileman.portal", "usr/share/xdg-desktop-portal/portals/", "644"],
     ["../../packaging/linux/org.freedesktop.impl.portal.desktop.openfileman.service", "usr/share/dbus-1/services/", "644"],
+    ["../../packaging/linux/io.github.tomcslk.openfileman.search-provider.ini", "usr/share/gnome-shell/search-providers/", "644"],
+    ["../../packaging/linux/io.github.tomcslk.openfileman.SearchProvider.service", "usr/share/dbus-1/services/", "644"],
     ["../../packaging/linux/openfileman.1", "usr/share/man/man1/", "644"],
     ["../../README.md", "usr/share/doc/openfileman/", "644"],
     ["../../CHANGELOG.md", "usr/share/doc/openfileman/", "644"],

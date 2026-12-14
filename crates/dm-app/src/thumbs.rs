@@ -333,6 +333,13 @@ fn root() -> PathBuf {
     glib::user_cache_dir().join("thumbnails")
 }
 
+/// Schon vorhandenes Vorschaubild einer Datei als PNG, ohne eines zu erzeugen. Im Hintergrund aufrufen.
+pub fn stored(path: &Path, mtime: i64, px: u32) -> Option<PathBuf> {
+    let uri = gio::File::for_path(path).uri().to_string();
+    let key = Key { uri, mtime, size: 0, space: (px as i32, px as i32), paper: false };
+    store::candidates(&root(), &key.uri, px).into_iter().find(|c| read_valid(c, &key).is_some())
+}
+
 fn look_up(key: &Key, path: Option<&Path>) -> Found {
     let root = root();
     // Im Ordner der Vorschaubilder selbst: nicht davon wieder Vorschaubilder anlegen

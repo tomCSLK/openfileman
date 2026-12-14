@@ -14,6 +14,10 @@ before it were test packages.
   look (space bar), and it lists the folders that are open in openfileman. When saving, it says at once if the file already exists and offers
   a free name. Turn it on in Settings > General ("File chooser for the whole system"); making openfileman the default file manager turns it
   on as well. Programs that bring their own dialog are not affected.
+- openfileman can find the files in the GNOME overview and in the start menu of Zorin OS, in place of "Files". Results come from the search
+  index: your own files first, then other drives, no system folders. Folders open in openfileman, files with their application, programs are
+  only shown in their folder, and "more results" opens the search with the same text. Turn it on in Settings > General ("Search in the start
+  menu"); making openfileman the default file manager turns it on as well.
 
 ### Changed
 

@@ -49,6 +49,8 @@ settings-background = Im Hintergrund bereit
 settings-background-sub = „Im Ordner anzeigen“ aus Browser und anderen Programmen öffnet openfileman. Startet mit der Anmeldung, braucht ohne Fenster etwa 50 MB, mit Suchindex 170 MB Speicher.
 settings-choose = Auswahldialog im ganzen System
 settings-choose-sub = Browser und andere Programme zeigen zum Auswählen und Speichern von Dateien das Fenster von openfileman, sonst das des Systems
+settings-shell = Suche im Startmenü
+settings-shell-sub = Dateien im Startmenü und in der Übersicht findet und öffnet openfileman, sonst „Dateien“. Braucht den Suchindex.
 
 ## Meldungen, wenn das Umstellen scheitert ($error: Meldung des Systems)
 
@@ -56,6 +58,8 @@ settings-manager-failed = Standard ließ sich nicht eintragen: { $error }
 settings-manager-not-installed = openfileman ist nicht als Paket installiert
 settings-manager-none = Kein anderer Dateimanager gefunden
 settings-choose-failed = Auswahldialog ließ sich nicht umstellen: { $error }
+settings-shell-none = Diese Oberfläche hat keine Suche nach Art von GNOME
+settings-shell-failed = Suche im Startmenü ließ sich nicht umstellen: { $error }
 settings-autostart-failed = Autostart ({ $file }): { $error }
 settings-autostart-no-path = Programmpfad unbekannt
 

@@ -167,6 +167,11 @@ pub fn show_places(app: &adw::Application, places: Vec<Place>, id: &str) {
     }
 }
 
+/// Sofortsuche mit diesem Text in einem neuen Fenster („Weitere Treffer“ im Startmenü, 10.2).
+pub fn search(app: &adw::Application, text: &str) {
+    open_window(app, &[], "").open_search(Some(text));
+}
+
 /// Alle Listen neu zeichnen (Einstellung „Vorschaubilder erzeugen“).
 pub fn repaint_all() {
     let open: Vec<Rc<Win>> = WINDOWS.with(|w| w.borrow().clone());

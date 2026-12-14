@@ -218,6 +218,11 @@ fn after_change(app: &adw::Application) -> glib::ControlFlow {
         let e = cmd.arg(SERVICE_ARG).exec();
         eprintln!("Neue Fassung ließ sich nicht starten: {e}");
     } else {
+        // Entfernt: die Suche im Startmenü wieder „Dateien“ überlassen, GNOME täte das nicht von selbst
+        if crate::shellsearch::registered() {
+            let _ = crate::shellsearch::set(false);
+            crate::settings::flush();
+        }
         withdraw();
         HOLD.with(|h| h.take());
     }
@@ -248,7 +253,7 @@ fn show_folders(app: &adw::Application, files: Vec<gio::File>, id: &str) {
 }
 
 /// Ordner der Dateien öffnen und die Dateien darin markieren.
-fn show_items(app: &adw::Application, files: Vec<gio::File>, id: &str) {
+pub(crate) fn show_items(app: &adw::Application, files: Vec<gio::File>, id: &str) {
     let (app, id) = (app.clone(), id.to_string());
     glib::spawn_future_local(async move {
         let mut places: Vec<crate::window::Place> = Vec::new();
@@ -382,6 +387,10 @@ pub fn set_manager(app: &adw::Application, own: bool) -> Result<(), String> {
     // Der Auswahldialog für andere Programme gehört dazu (10.1), lässt sich danach aber einzeln umstellen
     if crate::portal::installed() && crate::portal::is_on() != own {
         crate::portal::set(own)?;
+    }
+    // Ebenso die Dateisuche im Startmenü (10.2)
+    if crate::shellsearch::installed() && crate::shellsearch::is_on() != own {
+        crate::shellsearch::set(own)?;
     }
     set_background(app, own)
 }

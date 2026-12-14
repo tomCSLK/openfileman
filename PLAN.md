@@ -1166,7 +1166,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      `.portal`-Datei (`org.freedesktop.impl.portal.FileChooser`: OpenFile, SaveFile, SaveFiles) und `portals.conf`; die des Nutzers in `~/.config/xdg-desktop-portal/`
      ersetzt die des Systems ganz, muss also `default=gnome;gtk;` und `Secret` mitführen. Fest auf `nautilus`: Rechtsklick auf den Startknopf (`zorin-taskbar`,
      `zorin-menu`), „Dateien öffnen“ beim USB-Symbol (`drive-menu`, über `org.gnome.Nautilus.desktop`), Suche im Startmenü (Suchanbieter), Leertaste auf dem
-     Desktop (`org.gnome.NautilusPreviewer`), Kopieren und Löschen auf dem Desktop (`org.gnome.Nautilus`, nicht ersetzbar). LibreOffice hat einen eigenen GTK3-Dialog.
+     Desktop (`org.gnome.NautilusPreviewer`), Kopieren und Löschen auf dem Desktop (`org.gnome.Nautilus`; doch ersetzbar, siehe 10.3). LibreOffice hat einen eigenen GTK3-Dialog.
    - 10.1 **Auswahldialog**: Entwurf 2026-12-14 auf der Leinwand (`Auswahl`, `AuswahlSpeichern`, `AuswahlDunkel`, `AuswahlFaelle`, `Auswahlfenster`), am selben Tag
      abgenommen mit dem Zusatz „ausklappbare Ordner in der Seitenleiste“; **umgesetzt 2026-12-14, Test durch den Nutzer offen** (Testpaket `0.5.3~test1-1`; wirkt erst mit installiertem Paket).
      - *Aufbau:* `chooser.rs` (Fenster), `portal.rs` (Dienst `org.freedesktop.impl.portal.desktop.openfileman`), `choose.rs` (Dateitypen, Namen), `portals.rs`
@@ -1185,7 +1185,33 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
        Dateityp wechseln, Ordner, SaveFiles, Zusatzfelder, Schließen von außen, kein Schreibrecht), Chrome (hochladen, herunterladen), Schalter in den
        Einstellungen, dunkel, hoher Kontrast, Schrift 150 %, Englisch, 660 × 440. *Nicht geprüft:* Brave, Firefox, Flatpak-Programme, Netzlaufwerke im Dialog,
        Vorlesen, Neustart des Portals über systemd, „für PROGRAMM“ im Titel (in der Prüfsitzung kennt das Portal den Namen des Browsers nicht).
-   - 10.2 Suche im Startmenü und in der Übersicht. 10.3 Restliche Stellen (USB-Symbol, Startknopf, Vorschau auf dem Desktop).
+   - 10.2 **Suche im Startmenü und in der Übersicht**: **umgesetzt 2026-12-14, Test durch den Nutzer offen** (wirkt erst mit installiertem Paket).
+     - *Aufbau:* `shellsearch.rs`, D-Bus-Dienst `io.github.tomcslk.openfileman.SearchProvider` (`org.gnome.Shell.SearchProvider2`). Das Zorin-Menü fragt dieselben
+       Anbieter wie die Übersicht. Das Paket bringt die Beschreibung (`….search-provider.ini`, ab Werk aus: `DefaultDisabled`) und die D-Bus-Datei mit; läuft openfileman
+       nicht, startet D-Bus es ohne Fenster, nach 60 s endet es wieder.
+     - *Einschalten:* Einstellungen › Allgemein › „Suche im Startmenü“; „openfileman verwenden“ und „Zurück zu …“ schalten mit um. Ändert in gsettings
+       `org.gnome.desktop.search-providers` drei Listen (`enabled`, `disabled`: „Dateien“ heraus, `sort-order`: an dessen Stelle) und stellt sie beim Ausschalten
+       wieder her. Wird das Paket entfernt, während openfileman im Hintergrund läuft, schaltet es die Suche von „Dateien“ wieder ein.
+     - *Treffer:* aus dem Suchindex, ab zwei Zeichen; erst der Persönliche Ordner, dann andere Laufwerke, keine Ordner des Systems (`/usr`, `/etc` …). Symbole wie in
+       openfileman, für Bilder und Videos das Vorschaubild, wenn es schon eines gibt. Ohne Index keine Treffer.
+     - *Öffnen:* Ordner in openfileman (ist er schon offen, kommt das Fenster nach vorn), Dateien mit ihrer Anwendung, **Programme nur im Ordner zeigen** (kein
+       Ausführen durch ein versehentliches Enter), „Weitere Treffer“ öffnet die Sofortsuche mit dem Text.
+     - *Geprüft* in der abgeschotteten Sitzung mit Zorin-Menü und Übersicht: Start aus dem Stand (0,7 s, danach rund 20 ms), Treffer, Öffnen, Sonderzeichen, gelöschte
+       Dateien, Schalter einzeln und mit dem Standard zusammen, „Dateien“ vorher schon abgeschaltet, Index aus, Ende nach 60 s. *Nicht geprüft:* Netzlaufwerke,
+       Entfernen des Pakets im Betrieb, englische Texte im Bild, Menü im dunklen Zorin-Design.
+   - 10.3 **Restliche Stellen**: **Machbarkeit geprüft 2026-12-14, geht; Umsetzung erst nach „go“.** Probe mit einer Attrappe (Python) in der abgeschotteten Sitzung.
+     - *Kern:* Fast alles hängt an dem D-Bus-Namen `org.gnome.Nautilus`. Hält ihn openfileman, landen auch der Befehl `nautilus` (Startknopf) und „Dateien“ in
+       der Leiste hier, weil sich das echte Programm dann nur als zweite Instanz meldet. Nötig: eigene Startdateien in `~/.local/share/dbus-1/services/` für
+       `org.gnome.Nautilus`, `org.gnome.NautilusPreviewer` und `org.freedesktop.FileManager1` (gehen denen des Systems vor) und ein eigener Menüeintrag
+       `org.gnome.Nautilus.desktop` in `~/.local/share/applications/` (`NoDisplay`, startet openfileman; für das USB-Symbol, „Dateien“ fehlt dann im Menü).
+     - *Bestätigt:* Startknopf, Symbol in der Leiste, USB-Symbol (dessen Aufruf nachgestellt); Schreibtisch: Leertaste (`ShowFile`), Umbenennen, Einfügen, Löschen über
+       `org.gnome.Nautilus.FileOperations2`, dazu Ziehen mit dem echten „Dateien“ (gleicher Weg, `MoveURIs`). Umschalten und zurück gehen im laufenden
+       Betrieb ohne Neuanmeldung (Startdateien schreiben bzw. löschen, `ReloadConfig`, `nautilus -q`).
+     - *Zu beachten:* Objekt `FileOperations2` **vor** dem Namen anmelden, sonst nimmt der Schreibtisch eine alte Schnittstelle an und nichts geht (wie beim
+       Portal: eigener Faden, vor GTK). Der Schreibtisch ruft beim Start `nautilus --version` auf; das kommt als `command-line` mit `version` an und darf kein Fenster
+       öffnen. Konfliktfragen, Papierkorb leeren, endgültig löschen und Fortschritt muss openfileman ohne Hauptfenster zeigen. „Dateien“ lässt sich währenddessen nicht starten.
+       Es bleiben: der Text „Schreibtisch in Dateien anzeigen“ und Komprimieren/Entpacken auf dem Schreibtisch (macht File-Roller).
+     - *Nicht geprüft:* echter USB-Stick, Rückgängig und Papierkorb leeren auf dem Schreibtisch, Reihenfolge bei der Anmeldung in der echten Sitzung, künftige Zorin-Fassungen.
 
 **Vorbereitung auf das öffentliche Repo** (Auftrag des Nutzers 2026-12-13, umgesetzt am selben Tag; Aufbau wie bei den
 Schwesterprojekten): README auf Englisch mit Bildern (`docs/images/`), `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`,

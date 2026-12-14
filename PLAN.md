@@ -1124,7 +1124,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
        Knopf jetzt in einer Gestengruppe), Mittelklick schloss keinen Tab (der Fenstergriff von `adw::ToolbarView` nahm ihn; jetzt schon beim Drücken beansprucht).
      - *Geprüft* in der unsichtbaren GNOME-Sitzung mit echter Maus: Tab ziehen, Mittelklick, „+“, Datei auf einen Tab ablegen, Doppelklick auf die freie Fläche,
        Fenster verschieben; im Bild hell, dunkel, hoher Kontrast, 680 px, Schrift 150 %, längere Texte, zwölf Tabs. README-Bilder neu. Testpaket `0.5.0~test2-1`.
-   - **9.2 Feinschliff der Gestaltung** (Wunsch 2026-12-14, Durchsicht aller Ansichten gegen den Entwurf; **umgesetzt 2026-12-14**, Test durch den Nutzer offen, Testpaket 0.5.1). Befunde vorher:
+   - **9.2 Feinschliff der Gestaltung** (Wunsch 2026-12-14, Durchsicht aller Ansichten gegen den Entwurf; **umgesetzt und angenommen 2026-12-14**, erschienen als v0.5.1). Befunde vorher:
      - *Reihen und Maße:* „+“ und Fensterknöpfe 3 px höher als der aktive Tab, übrige Tabs 2,5 px; Knopf „Seitenleiste“ füllt die ganze Adresszeile (46 statt
        34 px); linke Ränder 8/6/10 px in Tab-, Adress- und Befehlszeile; helle 3-px-Streifen über den Tabs und unter der Befehlsleiste (Polster von
        `adw::ToolbarView`); „Gelesen in …“ rechts 30 statt 14 px; Pfeil und Symbol bei Laufwerken 4 px tiefer als Name und Balken; „SMB“ bei gefundenen Servern eingerückt.
@@ -1168,5 +1168,6 @@ Adressen der Bilder), `README.md` (Dateiname).
 - **v0.4.1** (2026-12-13): Fortschrittsfenster (7.8). Nicht geprüft: Maus im neuen Fenster, Netzlaufwerk, USB-Stick. Test durch den Nutzer offen.
 - **v0.5.0** (2026-12-14): Englisch (Phase 8), Tabs oben (9.1), Tab ziehen und Mittelklick repariert. Nicht geprüft: englische Texte beim Anmelden
   und bei verbundenen Netzlaufwerken/USB-Sticks, RAR, exFAT. Durchsicht der englischen Texte durch den Nutzer offen. README-Hauptbilder mit drei Tabs.
+- **v0.5.1** (2026-12-14): Feinschliff der Gestaltung (9.2), vom Nutzer als Testpaket abgenommen. Nicht geprüft: wie bei 0.5.0.
 
 Danach: Arbeitsbereiche (noch nicht näher beschrieben) und die Einbindung in die eigene Distro.

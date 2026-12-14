@@ -7,6 +7,8 @@ before it were test packages.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-14
+
 ### Changed
 
 - A path that is too long for the address bar now starts with "…" instead of being cut off in the middle of a letter. Clicking "…" shows
@@ -157,7 +159,8 @@ First public release.
 - Views, tabs, split view, folder tree, preview, file operations with queue and undo, batch renaming, folder comparison,
   network folders and instant search.
 
-[Unreleased]: https://github.com/tomCSLK/openfileman/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/tomCSLK/openfileman/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/tomCSLK/openfileman/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/tomCSLK/openfileman/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/tomCSLK/openfileman/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/tomCSLK/openfileman/releases/tag/v0.4.0

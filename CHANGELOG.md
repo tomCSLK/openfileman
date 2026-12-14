@@ -7,6 +7,8 @@ before it were test packages.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-14
+
 ### Added
 
 - Format removable drives: right-click a drive in the sidebar and choose "Format…". FAT32, exFAT, NTFS and ext4 are available; a drive with
@@ -166,7 +168,8 @@ First public release.
 - Views, tabs, split view, folder tree, preview, file operations with queue and undo, batch renaming, folder comparison,
   network folders and instant search.
 
-[Unreleased]: https://github.com/tomCSLK/openfileman/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/tomCSLK/openfileman/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/tomCSLK/openfileman/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/tomCSLK/openfileman/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/tomCSLK/openfileman/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/tomCSLK/openfileman/compare/v0.4.0...v0.4.1

@@ -182,7 +182,7 @@ dependencies = [
 
 [[package]]
 name = "dm-app"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "async-channel",
  "dm-core",
@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "dm-core"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "async-channel",
  "bzip2",
@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "dm-i18n"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",

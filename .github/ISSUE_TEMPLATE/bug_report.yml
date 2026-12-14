@@ -12,7 +12,7 @@ body:
     attributes:
       label: openfileman version
       description: The output of `openfileman --version`, or the commit if you built it yourself.
-      placeholder: "0.4.1"
+      placeholder: "0.5.0"
     validations:
       required: true
   - type: input

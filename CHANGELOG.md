@@ -7,6 +7,8 @@ before it were test packages.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
 ### Added
 
 - The user interface is now available in English as well as German. It follows the language of the system; the settings offer a choice,
@@ -138,6 +140,7 @@ First public release.
 - Views, tabs, split view, folder tree, preview, file operations with queue and undo, batch renaming, folder comparison,
   network folders and instant search.
 
-[Unreleased]: https://github.com/tomCSLK/openfileman/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/tomCSLK/openfileman/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/tomCSLK/openfileman/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/tomCSLK/openfileman/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/tomCSLK/openfileman/releases/tag/v0.4.0

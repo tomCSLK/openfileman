@@ -6,19 +6,20 @@ folders side by side, works entirely from the keyboard and does not freeze when 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/main-dark.png">
-    <img src="docs/images/main-light.png" alt="openfileman: sidebar with folder tree, file list and preview of a picture" width="900">
+    <img src="docs/images/main-light.png" alt="openfileman: tabs at the top, sidebar with folder tree, file list and preview of a picture" width="900">
   </picture>
 </p>
 
 > **Status: early version.** Expect rough edges, keep backups, and please report what you find.
-> The user interface is available in **English and German**; English comes with the next release, version 0.4.1 is in German only.
-> Further languages are welcome, see [Translating](CONTRIBUTING.md#translating).
+> The user interface is available in **English and German**. Further languages are welcome, see
+> [Translating](CONTRIBUTING.md#translating).
 
 ## Features
 
 - **Instant search** (`Ctrl+Shift+F`) across the whole disk while you type, by name or by content (text, PDF, Office),
   with filters for type, size, date and place and a short syntax such as `*.jpg larger:1M modified:2026`.
-- **Split view, tabs and folder comparison:** two folders side by side, differences marked and copied with one click.
+- **Tabs** at the top of the window, to reorder with the mouse; drop files on a tab to put them into its folder.
+- **Split view and folder comparison:** two folders side by side, differences marked and copied with one click.
 - **Quick look** with the space bar: pictures, PDF, text and source code, Markdown, Office files, archives, video, music.
 - **File operations in the background** with a transfer queue, a progress window, conflict questions, undo and redo, batch renaming,
   templates, compressing and extracting.
@@ -43,7 +44,7 @@ which also fetches what it needs:
 
 ```sh
 sha256sum -c SHA256SUMS
-sudo apt install ./openfileman_0.4.1-1_amd64.deb
+sudo apt install ./openfileman_0.5.0-1_amd64.deb
 ```
 
 ### Build it yourself
@@ -80,6 +81,7 @@ region of the system, not the language.
 | `Space` | Quick look |
 | `Ctrl+Shift+F` / `Ctrl+F` | Search everywhere / filter the folder |
 | `Ctrl+L` | Type a path |
+| `Ctrl+T` / `Ctrl+Shift+T` | New tab / reopen the closed tab |
 | `F3` / `Ctrl+F3` | Split view / compare folders |
 | `Shift+F5` / `Shift+F6` | Copy / move to the other side |
 | `Ctrl+1`, `Ctrl+2`, `Ctrl+3` | Details, list, icons |

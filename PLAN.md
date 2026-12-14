@@ -1107,8 +1107,8 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      - *Bleibt:* mit 40 % längeren Texten fehlen der geteilten Ansicht bei 680 px drei Pixel, und die Spalte „Vergleich“ (100 px) schneidet dann ab.
        Erst mit einer weiteren Sprache angehen.
      - *Paket:* Menüeintrag, Beschreibung und Handbuchseite englisch, Menüeintrag und AppStream auch deutsch. README mit englischen Bildern (erfundene
-       Dateien, US-Region), `CONTRIBUTING.md` „Translating“. Die Bildadressen in der AppStream-Datei zeigen bis zum nächsten Release auf v0.4.1.
-     - *Testpaket* `0.5.0~test1-1` (inzwischen test2, siehe 9.1) (`cargo deb -p dm-app --deb-version …`), Versionsnummer im Programm noch 0.4.1. Release auf Ansage.
+       Dateien, US-Region), `CONTRIBUTING.md` „Translating“. Die Bildadressen in der AppStream-Datei zeigen immer auf das letzte Release.
+     - *Testpaket* `0.5.0~test1-1` (inzwischen test2, siehe 9.1) (`cargo deb -p dm-app --deb-version …`), erschienen als v0.5.0.
    **Entschieden (Nutzer, 2026-12-13):** Start mit Deutsch und Englisch, weitere Sprachen auf Anfrage. Vorerst bleibt es bei der Planung; in der
    README vermerkt. Nicht enthalten: Doku und Code-Kommentare bleiben deutsch.
 9. **Bedienbarkeit** (vom Nutzer am 2026-12-14 angekündigt; vor Release 0.5.0 vorgeschlagen). Je Wunsch ein Schritt, Umsetzung jeweils nach „go“.
@@ -1145,5 +1145,7 @@ Adressen der Bilder), `README.md` (Dateiname).
 - **v0.4.0** (2026-12-13): erstes Release; neu gegenüber 0.3.3: Schritt 7.7a, 7.7b, Speicher-Korrektur, `--version`, Handbuchseite.
   Nicht geprüft: RAR entpacken, exFAT umbenennen. Test durch den Nutzer (Rest der Prüfliste) läuft.
 - **v0.4.1** (2026-12-13): Fortschrittsfenster (7.8). Nicht geprüft: Maus im neuen Fenster, Netzlaufwerk, USB-Stick. Test durch den Nutzer offen.
+- **v0.5.0** (2026-12-14): Englisch (Phase 8), Tabs oben (9.1), Tab ziehen und Mittelklick repariert. Nicht geprüft: englische Texte beim Anmelden
+  und bei verbundenen Netzlaufwerken/USB-Sticks, RAR, exFAT. Durchsicht der englischen Texte durch den Nutzer offen. README-Hauptbilder mit drei Tabs.
 
 Danach: Arbeitsbereiche (noch nicht näher beschrieben) und die Einbindung in die eigene Distro.

@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use adw::prelude::*;
 use dm_core::ops::{Conflict, ConflictAction, JobId, Progress, Resolution, Update};
 use dm_core::tempo::Tempo;
+use dm_i18n::tr;
 use gtk::glib;
 
 /// Ab dieser Laufzeit erscheint ein Auftrag im Knopf.
@@ -378,6 +379,7 @@ pub struct Panel {
     popover: gtk::Popover,
     list: gtk::Box,
     pause_all: gtk::Button,
+    to_window: gtk::Button,
     empty: gtk::Label,
     rows: RefCell<HashMap<JobId, Row>>,
     window: glib::WeakRef<gtk::Window>,
@@ -399,7 +401,12 @@ impl Panel {
         title.add_css_class("heading");
         let pause_all = gtk::Button::with_label("Alle pausieren");
         pause_all.add_css_class("dm-small");
+        // Nicht im Entwurf der Karte: holt das Fortschrittsfenster nach „Im Hintergrund“ zurück (Notiz zu 7.8)
+        let to_window = gtk::Button::with_label(&tr!("transfers-show-window"));
+        to_window.set_tooltip_text(Some(&tr!("transfers-show-window-tip")));
+        to_window.add_css_class("dm-small");
         head.append(&title);
+        head.append(&to_window);
         head.append(&pause_all);
         content.append(&head);
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -417,6 +424,7 @@ impl Panel {
             popover: popover.clone(),
             list,
             pause_all: pause_all.clone(),
+            to_window: to_window.clone(),
             empty,
             rows: RefCell::new(HashMap::new()),
             window: window.upcast_ref::<gtk::Window>().downgrade(),
@@ -427,6 +435,14 @@ impl Panel {
             crate::fileops::with_queue(|q| q.pause_all(on));
             MODEL.with(|m| m.borrow_mut().iter_mut().for_each(|t| t.tempo.rest()));
             notify(false);
+        });
+        let w = Rc::downgrade(&panel);
+        to_window.connect_clicked(move |_| {
+            let Some(p) = w.upgrade() else { return };
+            p.popover.popdown();
+            if let Some(window) = p.window.upgrade().and_downcast::<adw::ApplicationWindow>() {
+                crate::progress::show(&window);
+            }
         });
         let w = Rc::downgrade(&panel);
         popover.connect_visible_notify(move |p| {
@@ -465,6 +481,7 @@ impl Panel {
         let all_paused = crate::fileops::with_queue(|q| q.all_paused());
         self.pause_all.set_label(if all_paused { "Alle fortsetzen" } else { "Alle pausieren" });
         self.pause_all.set_sensitive(active > 0);
+        self.to_window.set_visible(active > 0 && !crate::progress::is_open());
         if !self.open.get() {
             return;
         }

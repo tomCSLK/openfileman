@@ -9,6 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
+use dm_i18n::tr;
 use gtk::{gdk, gio, glib};
 
 use crate::icons;
@@ -67,7 +68,7 @@ impl TabBar {
         plus_box.append(&plus);
         let new_tab = gtk::Button::builder()
             .child(&plus_box)
-            .tooltip_text("Neuer Tab (Strg+T)")
+            .tooltip_text(tr!("tab-new"))
             .action_name("win.new-tab")
             .valign(gtk::Align::Center)
             .build();
@@ -260,7 +261,7 @@ impl TabBar {
         let close_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         close_box.set_halign(gtk::Align::Center);
         close_box.append(&close_image);
-        let close = gtk::Button::builder().child(&close_box).tooltip_text("Tab schließen (Strg+W)").valign(gtk::Align::Center).build();
+        let close = gtk::Button::builder().child(&close_box).tooltip_text(tr!("tab-close")).valign(gtk::Align::Center).build();
         close.add_css_class("flat");
         close.add_css_class("dm-tab-close");
         self.close_images.borrow_mut().push(close_image);

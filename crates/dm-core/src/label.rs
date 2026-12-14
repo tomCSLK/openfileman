@@ -1,29 +1,31 @@
 //! Regeln für Laufwerksbezeichnungen je Dateisystem (7.7). Die Werkzeuge dahinter kürzen oder scheitern sonst mit
 //! englischen Meldungen; hier steht vorher, was geht.
 
+use dm_i18n::tr;
+
 /// In FAT-Bezeichnungen verboten (wie `fatlabel`).
 const FAT_FORBIDDEN: &str = "*?.,;:/\\|+=<>[]\"";
 /// Unter Windows in Bezeichnungen für exFAT und NTFS verboten.
 const WINDOWS_FORBIDDEN: &str = "*?/\\|<>:\"";
 
 /// Anzeigename eines Dateisystems (Typ wie bei UDisks und blkid).
-pub fn fs_name(fs: &str) -> &str {
+pub fn fs_name(fs: &str) -> String {
     match fs {
-        "vfat" => "FAT",
-        "exfat" => "exFAT",
-        "ntfs" => "NTFS",
-        "" => "unbekannt",
-        other => other,
+        "vfat" => "FAT".into(),
+        "exfat" => "exFAT".into(),
+        "ntfs" => "NTFS".into(),
+        "" => tr!("label-fs-unknown"),
+        other => other.into(),
     }
 }
 
 /// Hinweis unter dem Eingabefeld.
 pub fn hint(fs: &str) -> String {
     match fs {
-        "vfat" => "FAT: höchstens 11 Zeichen, ohne Umlaute, immer in Großbuchstaben".into(),
-        "exfat" => "exFAT: höchstens 11 Zeichen".into(),
-        "ntfs" => "NTFS: höchstens 32 Zeichen".into(),
-        _ => format!("{}: höchstens {} Zeichen, Umlaute zählen doppelt", fs_name(fs), max_bytes(fs)),
+        "vfat" => tr!("label-rule-fat"),
+        "exfat" => tr!("label-rule", fs = fs_name(fs), n = 11),
+        "ntfs" => tr!("label-rule", fs = fs_name(fs), n = 32),
+        _ => tr!("label-rule-bytes", fs = fs_name(fs), n = max_bytes(fs)),
     }
 }
 
@@ -41,7 +43,7 @@ fn max_bytes(fs: &str) -> usize {
 pub fn check(fs: &str, text: &str) -> Result<String, String> {
     let text = text.trim();
     if text.chars().any(char::is_control) {
-        return Err("Steuerzeichen sind nicht erlaubt.".into());
+        return Err(tr!("label-control"));
     }
     let forbidden = match fs {
         "vfat" => FAT_FORBIDDEN,
@@ -49,13 +51,13 @@ pub fn check(fs: &str, text: &str) -> Result<String, String> {
         _ => "/",
     };
     if let Some(c) = text.chars().find(|c| forbidden.contains(*c)) {
-        return Err(format!("Das Zeichen „{c}“ ist nicht erlaubt."));
+        return Err(tr!("label-forbidden", c = c.to_string()));
     }
-    let too_long = |n: usize| Err(format!("Höchstens {n} Zeichen."));
+    let too_long = |n: usize| Err(tr!("label-too-long", n = n));
     match fs {
         "vfat" => {
             if let Some(c) = text.chars().find(|c| !c.is_ascii()) {
-                return Err(format!("Das Zeichen „{c}“ geht bei FAT nicht."));
+                return Err(tr!("label-fat-char", c = c.to_string()));
             }
             if text.len() > 11 { too_long(11) } else { Ok(text.to_ascii_uppercase()) }
         }
@@ -64,7 +66,7 @@ pub fn check(fs: &str, text: &str) -> Result<String, String> {
         "ntfs" if text.encode_utf16().count() > 32 => too_long(32),
         "exfat" | "ntfs" => Ok(text.to_string()),
         _ if text.len() > max_bytes(fs) => {
-            Err(format!("Höchstens {} Zeichen, Umlaute zählen doppelt.", max_bytes(fs)))
+            Err(tr!("label-too-long-bytes", n = max_bytes(fs)))
         }
         _ => Ok(text.to_string()),
     }

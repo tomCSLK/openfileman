@@ -7,6 +7,14 @@ before it were test packages.
 
 ## [Unreleased]
 
+### Added
+
+- "Fenster zeigen" in the transfers card brings the progress window back after "Im Hintergrund".
+
+### Changed
+
+- The quick access tiles in the sidebar use its full width.
+
 ## [0.4.1] - 2026-12-13
 
 ### Added

@@ -75,6 +75,18 @@ fn offer(id: JobId) {
     open(&parent);
 }
 
+/// Auf Wunsch wieder zeigen (Karte „Übertragungen“), was „Im Hintergrund“ weitergelaufen ist.
+pub fn show(parent: &adw::ApplicationWindow) {
+    let active = transfers::view(|m| m.iter().filter(|t| !matches!(t.phase, Phase::Done { .. })).map(|t| t.id).collect::<Vec<_>>());
+    if is_open() || active.is_empty() {
+        return;
+    }
+    for id in active {
+        transfers::with_transfer(id, |t| t.background = false);
+    }
+    open(parent);
+}
+
 /// Irgendein Dateifenster (wenn das eigene inzwischen zu ist).
 fn other_window() -> Option<adw::ApplicationWindow> {
     let app = gio::Application::default().and_downcast::<gtk::Application>()?;

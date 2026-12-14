@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use adw::prelude::*;
 use dm_core::{Category, Entry};
+use dm_i18n::tr;
 use gtk::{gdk, gdk_pixbuf, gio, glib};
 
 use crate::thumbs::{IMAGE_MAX_BYTES, Pixels};
@@ -51,19 +52,21 @@ pub(crate) struct Facts {
 }
 
 impl Facts {
-    pub fn rows(&self) -> Vec<(&'static str, &str)> {
+    /// Zeilen mit Inhalt; `kind_and_created`: auch Typ und Erstellt (die Schnellansicht lässt sie weg).
+    pub fn rows(&self, kind_and_created: bool) -> Vec<(String, &str)> {
+        let (kind, created) = if kind_and_created { (self.kind.as_str(), self.created.as_str()) } else { ("", "") };
         [
-            ("Ursprungsort", self.origin.as_str()),
-            ("Gelöscht", self.deleted.as_str()),
-            ("Typ", self.kind.as_str()),
-            ("Größe", self.size.as_str()),
-            ("Inhalt", self.content.as_str()),
-            ("Abmessungen", self.dims.as_str()),
-            ("Geändert", self.modified.as_str()),
-            ("Erstellt", self.created.as_str()),
-            ("Ort", self.place.as_str()),
-            ("Ziel", self.target.as_str()),
-            ("Rechte", self.rights.as_str()),
+            (tr!("field-origin"), self.origin.as_str()),
+            (tr!("field-deleted"), self.deleted.as_str()),
+            (tr!("field-type"), kind),
+            (tr!("field-size"), self.size.as_str()),
+            (tr!("field-content"), self.content.as_str()),
+            (tr!("field-dimensions"), self.dims.as_str()),
+            (tr!("field-modified"), self.modified.as_str()),
+            (tr!("field-created"), created),
+            (tr!("field-place"), self.place.as_str()),
+            (tr!("field-target"), self.target.as_str()),
+            (tr!("field-rights"), self.rights.as_str()),
         ]
         .into_iter()
         .filter(|(_, v)| !v.is_empty())
@@ -80,7 +83,7 @@ impl Facts {
             size: match entry.size {
                 _ if dir => String::new(),
                 n if n < 1000 => glib::format_size(n).to_string(),
-                n => format!("{} ({} Bytes)", glib::format_size(n), grouped(n)),
+                n => tr!("preview-size", size = glib::format_size(n).as_str(), bytes = grouped(n)),
             },
             modified: format::modified(entry.mtime),
             // Die Ablage des Papierkorbs auf der Platte sagt niemandem etwas
@@ -206,11 +209,11 @@ impl Preview {
         head.append(&name);
         head.append(&sub);
 
-        let open = gtk::Button::with_label("Öffnen");
+        let open = gtk::Button::with_label(&tr!("action-open"));
         open.add_css_class("suggested-action");
         open.add_css_class("dm-pv-btn");
         open.set_hexpand(true);
-        let open_with = gtk::MenuButton::builder().label("Öffnen mit").always_show_arrow(true).hexpand(true).build();
+        let open_with = gtk::MenuButton::builder().label(tr!("action-open-with")).always_show_arrow(true).hexpand(true).build();
         open_with.add_css_class("dm-pv-btn");
         let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         buttons.set_homogeneous(true);
@@ -219,12 +222,12 @@ impl Preview {
 
         let inner = gtk::Box::builder().spacing(8).halign(gtk::Align::Center).build();
         inner.append(&icons::widget(icons::draw::RESTORE, 16, 1.8));
-        inner.append(&gtk::Label::new(Some("Wiederherstellen")));
+        inner.append(&gtk::Label::new(Some(&tr!("action-restore"))));
         let restore = gtk::Button::builder().child(&inner).action_name("win.restore").visible(false).build();
         restore.add_css_class("suggested-action");
         restore.add_css_class("dm-pv-btn");
 
-        let caption = gtk::Label::builder().label("Eigenschaften").xalign(0.0).build();
+        let caption = gtk::Label::builder().label(tr!("action-properties")).xalign(0.0).build();
         caption.add_css_class("dm-pv-caption");
         let props = gtk::Grid::builder().row_spacing(8).column_spacing(10).build();
 
@@ -334,7 +337,7 @@ impl Preview {
         };
         if let Selection::Folder { count, .. } = &sel {
             // Die Anzahl wächst beim Laden; dafür nicht alles neu
-            self.sub.set_text(&format!("Ordner · {}", elements(*count)));
+            self.sub.set_text(&tr!("preview-folder", items = elements(*count)));
         }
         if self.shown.borrow().as_deref() == Some(key.as_str()) {
             return;
@@ -353,8 +356,8 @@ impl Preview {
             Selection::Many { count, bytes } => {
                 self.current.replace(None);
                 self.set_icon(Category::Other);
-                self.name.set_text(&format!("{count} Elemente ausgewählt"));
-                self.sub.set_text(&if bytes > 0 { format!("zusammen {}", glib::format_size(bytes)) } else { String::new() });
+                self.name.set_text(&tr!("preview-selected", n = count));
+                self.sub.set_text(&if bytes > 0 { tr!("preview-total", size = glib::format_size(bytes).as_str()) } else { String::new() });
                 self.sub.set_visible(bytes > 0);
                 self.buttons.set_visible(false);
             }
@@ -362,7 +365,7 @@ impl Preview {
                 self.current.replace(None);
                 self.set_icon(Category::Folder);
                 self.name.set_text(&name);
-                self.sub.set_text(&format!("Ordner · {}", elements(count)));
+                self.sub.set_text(&tr!("preview-folder", items = elements(count)));
                 self.sub.set_visible(true);
                 self.buttons.set_visible(false);
                 if !file.has_uri_scheme("trash") {
@@ -380,7 +383,7 @@ impl Preview {
                 self.sub.set_text(&if dir { kind.clone() } else { format!("{kind} · {}", glib::format_size(entry.size)) });
                 self.sub.set_visible(true);
                 self.buttons.set_visible(entry.trashed.is_none());
-                self.open.set_label("Öffnen");
+                self.open.set_label(&tr!("action-open"));
                 if !dir {
                     self.find_program(&file, entry.size, generation);
                 }
@@ -410,7 +413,7 @@ impl Preview {
             self.props.remove(&c);
         }
         let facts = self.facts.borrow();
-        let rows = facts.rows();
+        let rows = facts.rows(true);
         self.caption.set_visible(!rows.is_empty());
         for (i, (k, v)) in rows.into_iter().enumerate() {
             let key = gtk::Label::builder().label(k).xalign(0.0).yalign(0.0).width_request(crate::access::scaled(92)).build();
@@ -450,9 +453,9 @@ impl Preview {
             if s.generation.get() != generation || found != Some(crate::launch::Program::Binary) {
                 return;
             }
-            s.open.set_label("Ausführen");
-            s.sub.set_text(&format!("Programm · {}", glib::format_size(size)));
-            s.facts.borrow_mut().kind = "Programm (ausführbar)".into();
+            s.open.set_label(&tr!("action-run"));
+            s.sub.set_text(&tr!("preview-program", size = glib::format_size(size).as_str()));
+            s.facts.borrow_mut().kind = tr!("preview-program-kind");
             s.render_facts();
         });
     }
@@ -465,7 +468,7 @@ impl Preview {
             let (Some(s), Some(c)) = (w.upgrade().filter(|s| s.generation.get() == generation), counted) else { return };
             let shown = elements(c.files + c.dirs);
             s.facts.borrow_mut().content =
-                if c.hidden == 0 { shown } else { format!("{shown} (dazu {} versteckte)", c.hidden) };
+                if c.hidden == 0 { shown } else { tr!("preview-hidden-too", items = shown, n = c.hidden) };
             s.render_facts();
         });
     }
@@ -513,7 +516,7 @@ impl Preview {
     fn set_image(&self, d: Decoded) {
         let (ow, oh) = d.original;
         self.show_picture(&d.pixels.texture(), (ow, oh));
-        self.facts.borrow_mut().dims = format!("{ow} × {oh} Pixel");
+        self.facts.borrow_mut().dims = tr!("preview-pixels", width = ow.to_string(), height = oh.to_string());
         self.render_facts();
     }
 
@@ -556,7 +559,7 @@ pub(crate) fn apps_popover(
     let recommended = once(gio::AppInfo::recommended_for_type(&mime));
     let others = once(gio::AppInfo::all_for_type(&mime));
     if recommended.is_empty() && others.is_empty() {
-        let l = gtk::Label::new(Some("Keine Anwendung für diesen Typ"));
+        let l = gtk::Label::new(Some(&tr!("preview-no-app")));
         l.add_css_class("dm-pv-dim");
         l.set_margin_start(12);
         l.set_margin_end(12);
@@ -593,7 +596,7 @@ pub(crate) fn apps_popover(
     // Alle Anwendungen, und eine davon als Standard festlegen
     list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     let button = gtk::Button::builder()
-        .child(&gtk::Label::builder().label("Andere Anwendung, Standard ändern …").xalign(0.0).build())
+        .child(&gtk::Label::builder().label(tr!("action-other-app")).xalign(0.0).build())
         .build();
     button.add_css_class("flat");
     let (pop, notify, root) = (popover.downgrade(), notify.clone(), root.upcast_ref::<gtk::Widget>().clone());
@@ -640,7 +643,7 @@ pub(crate) fn decode(uri: &str, space: (i32, i32), cancel: &gio::Cancellable) ->
 }
 
 pub(crate) fn elements(n: u32) -> String {
-    format!("{n} {}", if n == 1 { "Element" } else { "Elemente" })
+    tr!("count-items", n = n)
 }
 
 /// 2516482 → „2 516 482“ (schmale Leerzeichen wie im Entwurf)

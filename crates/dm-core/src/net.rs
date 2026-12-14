@@ -7,6 +7,8 @@ use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use dm_i18n::tr;
+
 /// Zeitlimit für den Verbindungsaufbau (Entwurf).
 pub const CONNECT_TIMEOUT: Duration = Duration::from_millis(800);
 /// Zeitlimit für die Namensauflösung (z. B. „nas“ über mDNS oder den Router).
@@ -63,17 +65,17 @@ impl ProbeError {
     /// Für die Meldung „„nas“ … “.
     pub fn describe(&self) -> String {
         match self {
-            ProbeError::UnknownHost => "nicht gefunden (Name unbekannt)".into(),
-            ProbeError::Refused => "erreichbar, aber der Dienst antwortet nicht (Verbindung abgelehnt)".into(),
-            ProbeError::Timeout(d) => format!("nicht erreichbar – nach {} abgebrochen", seconds(*d)),
-            ProbeError::Other(m) => format!("nicht erreichbar ({m})"),
+            ProbeError::UnknownHost => tr!("net-unknown-host"),
+            ProbeError::Refused => tr!("net-refused"),
+            ProbeError::Timeout(d) => tr!("net-timeout", seconds = seconds(*d)),
+            ProbeError::Other(m) => tr!("net-other", error = m.as_str()),
         }
     }
 }
 
-/// 0,8 s, 1,5 s (deutsch, eine Nachkommastelle)
+/// „0,8“, „1,5“ Sekunden
 pub fn seconds(d: Duration) -> String {
-    format!("{:.1} s", d.as_secs_f64()).replace('.', ",")
+    dm_i18n::decimal(d.as_secs_f64(), 1)
 }
 
 /// Antwortet der Server? Gibt die Zeit bis zur Verbindung zurück. Blockiert höchstens etwa

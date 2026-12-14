@@ -1191,7 +1191,7 @@ impl SearchView {
         let kind = if r.is_dir { dm_core::Kind::Dir } else { dm_core::Kind::File };
         let name = r.path.file_name().map_or_else(|| r.path.clone().into_os_string(), |n| n.to_os_string());
         let entry = dm_core::Entry::new(name, kind, false, r.size, r.mtime, false, None);
-        let position = (format!("{} von {}", thousands(at as usize + 1), thousands(self.store.n_items() as usize)), "Treffern".to_string());
+        let position = (tr!("quick-position", at = at + 1, n = self.store.n_items()), tr!("quick-of-results"));
         Some(Subject { file: gio::File::for_path(&r.path), entry, position })
     }
 

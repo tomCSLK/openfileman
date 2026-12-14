@@ -2,6 +2,7 @@
 //! Wechseldatenträger: für die Platten des Rechners verlangte der Dienst das Systempasswort, und dort soll sich nichts
 //! versehentlich ändern lassen.
 
+use dm_i18n::tr;
 use gtk::glib::variant::{ObjectPath, ToVariant};
 use gtk::{gio, glib};
 
@@ -37,10 +38,10 @@ fn no_options() -> glib::Variant {
 fn text(e: &glib::Error) -> String {
     let m = e.message();
     if m.contains("NotAuthorized") {
-        return "keine Berechtigung".into();
+        return tr!("drive-not-permitted");
     }
     if m.contains("DeviceBusy") {
-        return "es wird noch benutzt".into();
+        return tr!("drive-in-use");
     }
     match m.strip_prefix("GDBus.Error:").and_then(|r| r.split_once(": ")) {
         Some((_, rest)) => rest.trim().to_string(),
@@ -109,7 +110,7 @@ pub fn may_rename(v: &gio::Volume) -> bool {
 
 /// Laufwerk zu einem Gerät wie `/dev/sdb1` ansehen, ohne etwas zu ändern.
 pub async fn inspect(device: &str) -> Result<Disk, Refusal> {
-    let fail = |e: glib::Error| Refusal::Text(format!("Umbenennen geht hier nicht: {}", text(&e)));
+    let fail = |e: glib::Error| Refusal::Text(tr!("drive-not-here", error = text(&e)));
     let bus = gio::bus_get_future(gio::BusType::System).await.map_err(fail)?;
     let spec = glib::VariantDict::new(None);
     spec.insert_value("path", &device.to_variant());
@@ -117,19 +118,19 @@ pub async fn inspect(device: &str) -> Result<Disk, Refusal> {
     let r = call(&bus, MANAGER, "org.freedesktop.UDisks2.Manager", "ResolveDevice", args).await.map_err(fail)?;
     let paths = r.child_value(0);
     if paths.n_children() != 1 {
-        return Err(Refusal::Text("Umbenennen geht hier nicht: Laufwerk nicht gefunden".into()));
+        return Err(Refusal::Text(tr!("drive-not-here", error = tr!("drive-not-found"))));
     }
     let path = paths.child_value(0).get::<ObjectPath>().map(|p| p.as_str().to_string()).unwrap_or_default();
     let block = properties(&bus, &path, BLOCK).await.map_err(fail)?;
     if !removable(&bus, &block).await {
-        return Err(Refusal::Text("Umbenennen geht nur bei Wechseldatenträgern.".into()));
+        return Err(Refusal::Text(tr!("drive-only-removable")));
     }
     if flag(&block, "ReadOnly") {
-        return Err(Refusal::Text("Das Laufwerk ist schreibgeschützt.".into()));
+        return Err(Refusal::Text(tr!("drive-read-only")));
     }
     let (fs, label) = (string(&block, "IdType"), string(&block, "IdLabel"));
     if string(&block, "IdUsage") != "filesystem" {
-        return Err(Refusal::Text("Auf diesem Laufwerk ist kein Dateisystem, das sich umbenennen lässt.".into()));
+        return Err(Refusal::Text(tr!("drive-no-filesystem")));
     }
     // Das Werkzeug zum Umbenennen steckt im selben Paket wie das zum Anlegen
     let r = call(&bus, MANAGER, "org.freedesktop.UDisks2.Manager", "CanFormat", (fs.as_str(),).to_variant()).await;
@@ -146,11 +147,10 @@ pub async fn inspect(device: &str) -> Result<Disk, Refusal> {
                 "udf" => "udftools",
                 _ => "e2fsprogs",
             };
-            Err(Refusal::Package(dm_core::label::fs_name(&fs).to_string(), package))
+            Err(Refusal::Package(dm_core::label::fs_name(&fs), package))
         }
         None => {
-            let name = dm_core::label::fs_name(&fs);
-            Err(Refusal::Text(format!("Bei Laufwerken mit {name} lässt sich die Bezeichnung nicht ändern.")))
+            Err(Refusal::Text(tr!("drive-fs-unsupported", fs = dm_core::label::fs_name(&fs))))
         }
     }
 }

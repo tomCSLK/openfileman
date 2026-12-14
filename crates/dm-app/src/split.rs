@@ -7,6 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
+use dm_i18n::tr;
 use gtk::gio;
 
 use crate::pane::Pane;
@@ -29,12 +30,12 @@ pub struct Panel {
 
 impl Panel {
     pub fn new(pane: Rc<Pane>) -> Rc<Self> {
-        let up = crate::window::head_button(crate::icons::draw::UP, "Übergeordneter Ordner (Alt+Hoch)");
+        let up = crate::window::head_button(crate::icons::draw::UP, &tr!("head-up-pane"));
         up.add_css_class("flat");
         up.set_valign(gtk::Align::Center);
         let pathbar = PathBar::new();
         pathbar.set_compact();
-        let badge = gtk::Label::new(Some("AKTIV"));
+        let badge = gtk::Label::new(Some(&tr!("split-active")));
         badge.add_css_class("dm-active-badge");
         let head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         head.add_css_class("dm-panel-head");

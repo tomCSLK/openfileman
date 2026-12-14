@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use adw::prelude::*;
 use dm_core::extract::{self, Source};
 use dm_core::{Category, Entry, contents, pdf};
+use dm_i18n::tr;
 use gtk::{gdk, gio, glib};
 
 use crate::archivepage::ArchivePage;
@@ -523,7 +524,7 @@ impl QuickLook {
 
         self.title.set_text(&entry.display);
         self.big_title.set_text(&entry.display);
-        self.open.set_label("Öffnen");
+        self.open.set_label(&tr!("action-open"));
         self.set_sub(&if entry.is_dir() {
             format::kind(&entry)
         } else {
@@ -645,8 +646,7 @@ impl QuickLook {
         }
         let facts = self.facts.borrow();
         // Typ steht schon unter dem Namen; „Erstellt“ zeigt der Entwurf hier nicht
-        let rows = facts.rows().into_iter().filter(|(k, _)| !matches!(*k, "Typ" | "Erstellt"));
-        for (i, (k, v)) in rows.enumerate() {
+        for (i, (k, v)) in facts.rows(false).into_iter().enumerate() {
             let key = gtk::Label::builder().label(k).xalign(0.0).yalign(0.0).width_request(crate::access::scaled(110)).build();
             key.add_css_class("dm-pv-dim");
             let value = gtk::Label::builder().label(v).xalign(0.0).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).hexpand(true).build();
@@ -671,14 +671,14 @@ impl QuickLook {
             if entry.is_dir() {
                 let Some(c) = preview::count_children(&file).await else { return };
                 let Some(s) = w.upgrade().filter(|s| s.is_current(generation)) else { return };
-                s.set_sub(&format!("Ordner · {}", preview::elements(c.files + c.dirs)));
+                s.set_sub(&tr!("preview-folder", items = preview::elements(c.files + c.dirs)));
                 s.facts.borrow_mut().content = contents(c);
                 s.render_facts();
             } else if launch::detect(&file).await == Some(launch::Program::Binary)
                 && let Some(s) = w.upgrade().filter(|s| s.is_current(generation))
             {
-                s.open.set_label("Ausführen");
-                s.set_sub(&format!("Programm · {}", glib::format_size(entry.size)));
+                s.open.set_label(&tr!("action-run"));
+                s.set_sub(&tr!("preview-program", size = glib::format_size(entry.size).as_str()));
             }
         });
     }

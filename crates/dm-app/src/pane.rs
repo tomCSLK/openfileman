@@ -14,6 +14,7 @@ use std::time::Duration;
 use adw::prelude::*;
 use dm_core::compare::Mark;
 use dm_core::{Category, Cancel, Event, KindFilter, SortColumn, Source, sort};
+use dm_i18n::tr;
 use gtk::{gdk, gio, glib};
 
 use crate::format;
@@ -45,19 +46,19 @@ fn paint_badge(badge: &gtk::Label, cmp: Option<&CompareMarks>, name: &std::ffi::
     let mark = cmp.and_then(|c| c.marks.get(name).copied());
     let tile = badge.widget_name() == BADGE_TILE;
     let (text, class) = match mark {
-        Some(Mark::Same) if !tile => ("gleich", "same"),
-        Some(Mark::Only) if cmp.is_some_and(|c| c.right) => ("nur rechts", "only-r"),
-        Some(Mark::Only) => ("nur links", "only-l"),
-        Some(Mark::Newer) => ("neuer", "newer"),
-        Some(Mark::Older) => ("älter", "older"),
-        Some(Mark::Differs) => ("anders", "differs"),
-        Some(Mark::Inside(s)) => (&*format!("{} darin", s.differences()), "newer"),
-        Some(Mark::Unclear) => ("unklar", "older"),
-        _ => ("", ""),
+        Some(Mark::Same) if !tile => (tr!("mark-same"), "same"),
+        Some(Mark::Only) if cmp.is_some_and(|c| c.right) => (tr!("mark-only-right"), "only-r"),
+        Some(Mark::Only) => (tr!("mark-only-left"), "only-l"),
+        Some(Mark::Newer) => (tr!("mark-newer"), "newer"),
+        Some(Mark::Older) => (tr!("mark-older"), "older"),
+        Some(Mark::Differs) => (tr!("mark-differs"), "differs"),
+        Some(Mark::Inside(s)) => (tr!("mark-inside", n = s.differences()), "newer"),
+        Some(Mark::Unclear) => (tr!("mark-unclear"), "older"),
+        _ => (String::new(), ""),
     };
     badge.set_tooltip_text(match mark {
-        Some(Mark::Inside(s)) => Some(format!("Unterschiede in diesem Ordner: {}", crate::compare::counts(&s))),
-        Some(Mark::Unclear) => Some("In diesem Ordner ließ sich nicht alles lesen, sonst ist er auf beiden Seiten gleich".into()),
+        Some(Mark::Inside(s)) => Some(tr!("mark-inside-tip", counts = crate::compare::counts(&s))),
+        Some(Mark::Unclear) => Some(tr!("mark-unclear-tip")),
         _ => None,
     }
     .as_deref());
@@ -66,7 +67,7 @@ fn paint_badge(badge: &gtk::Label, cmp: Option<&CompareMarks>, name: &std::ffi::
     }
     badge.set_visible(!text.is_empty());
     if !text.is_empty() {
-        badge.set_text(text);
+        badge.set_text(&text);
         badge.add_css_class(class);
     }
 }
@@ -338,9 +339,9 @@ impl Pane {
         icon_grid.add_css_class("dm-grid");
         icon_grid.add_css_class("dm-icons");
 
-        crate::access::name_columns(&view, "Dateien");
-        crate::access::name(&list_grid, "Dateien");
-        crate::access::name(&icon_grid, "Dateien");
+        crate::access::name_columns(&view, &tr!("list-name"));
+        crate::access::name(&list_grid, &tr!("list-name"));
+        crate::access::name(&icon_grid, &tr!("list-name"));
         let root = gtk::ScrolledWindow::builder().child(&view).vexpand(true).hexpand(true).build();
 
         let pane = Rc::new(Self {
@@ -449,9 +450,9 @@ impl Pane {
                 row.remove_css_class("dim-label");
             }
             let tip = if e.trashed.is_some() {
-                Some(format!("{}\naus {}", e.display, format::origin(&e)))
+                Some(format!("{}\n{}", e.display, tr!("list-from", place = format::origin(&e))))
             } else {
-                e.symlink.then(|| format!("{} (Verknüpfung)", e.display))
+                e.symlink.then(|| tr!("list-link", name = e.display.as_str()))
             };
             row.set_tooltip_text(tip.as_deref());
             drop(e);
@@ -463,7 +464,7 @@ impl Pane {
                 item.clear_widget(&w);
             }
         });
-        let col = gtk::ColumnViewColumn::new(Some("Name"), Some(factory));
+        let col = gtk::ColumnViewColumn::new(Some(&tr!("field-name")), Some(factory));
         col.set_expand(true);
         col.set_resizable(true);
         col.set_sorter(Some(&column_sorter(SortColumn::Name)));
@@ -472,11 +473,11 @@ impl Pane {
 
         // Reihenfolge und Breiten wie im Entwurf
         // Nur im Papierkorb (7.1)
-        self.text_column("Ursprungsort", 170, 0.0, SortColumn::Origin, format::origin);
-        self.text_column("Gelöscht", 150, 0.0, SortColumn::Deleted, format::deleted);
-        self.text_column("Geändert", 150, 0.0, SortColumn::Modified, |e| format::modified(e.mtime));
-        self.text_column("Größe", 100, 1.0, SortColumn::Size, format::size);
-        self.text_column("Typ", 180, 0.0, SortColumn::Type, format::kind);
+        self.text_column(&tr!("field-origin"), 170, 0.0, SortColumn::Origin, format::origin);
+        self.text_column(&tr!("field-deleted"), 150, 0.0, SortColumn::Deleted, format::deleted);
+        self.text_column(&tr!("field-modified"), 150, 0.0, SortColumn::Modified, |e| format::modified(e.mtime));
+        self.text_column(&tr!("field-size"), 100, 1.0, SortColumn::Size, format::size);
+        self.text_column(&tr!("field-type"), 180, 0.0, SortColumn::Type, format::kind);
 
         // „Vergleich“ (2.6): nur im Ordnervergleich sichtbar
         let factory = gtk::SignalListItemFactory::new();
@@ -498,7 +499,7 @@ impl Pane {
                 paint_badge(&b, p.compare.borrow().as_ref(), &item.entry().name);
             }
         });
-        let col = gtk::ColumnViewColumn::new(Some("Vergleich"), Some(factory));
+        let col = gtk::ColumnViewColumn::new(Some(&tr!("field-compare")), Some(factory));
         crate::access::on_text_scale(&col, |c| c.set_fixed_width(crate::access::scaled(100)));
         col.set_visible(false);
         self.view.append_column(&col);
@@ -590,8 +591,8 @@ impl Pane {
                 item.set_widget(&cell);
                 // Voller Name als Hinweis (in den Ansichten oft gekürzt)
                 let tip = if e.trashed.is_some() {
-                    format!("{}\naus {}", e.display, format::origin(&e))
-                } else if e.symlink { format!("{} (Verknüpfung)", e.display) } else { e.display.clone() };
+                    format!("{}\n{}", e.display, tr!("list-from", place = format::origin(&e)))
+                } else if e.symlink { tr!("list-link", name = e.display.as_str()) } else { e.display.clone() };
                 cell.set_tooltip_text(Some(&tip));
             });
             factory.connect_unbind(|_, obj| {
@@ -1149,7 +1150,7 @@ impl Pane {
                     return;
                 }
                 Err(_) => {
-                    pane.net_failed(&target, "nicht erreichbar");
+                    pane.net_failed(&target, &tr!("net-unreachable"));
                     return;
                 }
             };
@@ -1174,9 +1175,9 @@ impl Pane {
                     // Schon eingebunden (z. B. gleichzeitig von anderswo) ist kein Fehler
                     if !e.matches(gio::IOErrorEnum::AlreadyMounted) {
                         let text = if crate::login::quiet(&e) {
-                            "Verbinden abgebrochen".to_string()
+                            tr!("net-cancelled")
                         } else {
-                            format!("Verbinden mit „{}“ ging nicht: {}", target.host, e.message())
+                            tr!("net-failed", host = target.host.as_str(), error = e.message())
                         };
                         pane.fail(&text, false);
                         return;
@@ -1195,7 +1196,7 @@ impl Pane {
                 let st = p.state.borrow();
                 if st.generation == generation && st.loading && p.store.n_items() == 0 {
                     drop(st);
-                    let text = format!("„{}“ antwortet nicht (seit {})", target.host, dm_core::net::seconds(NET_STALL));
+                    let text = tr!("net-stalled", host = target.host.as_str(), seconds = dm_core::net::seconds(NET_STALL));
                     let cb = p.on_offline.borrow().clone();
                     if let Some(cb) = cb {
                         cb(&text);
@@ -1207,7 +1208,7 @@ impl Pane {
 
     fn net_failed(self: &Rc<Self>, target: &dm_core::net::Target, why: &str) {
         self.state.borrow_mut().net = Some((target.scheme.clone(), false));
-        self.fail(&format!("„{}“ {why}", target.host), true);
+        self.fail(&tr!("net-state", host = target.host.as_str(), why = why), true);
     }
 
     /// Laden gescheitert: Zustand, Statuszeile, Hinweis (bei Netzorten mit „Erneut versuchen“).
@@ -1279,7 +1280,7 @@ impl Pane {
                         pane.schedule_live(generation);
                     }
                     Event::Failed(msg) => {
-                        let text = format!("Kann {} nicht öffnen: {msg}", loc.parse_name());
+                        let text = tr!("list-open-failed", place = loc.parse_name().as_str(), error = msg);
                         // Netzort: mit „Erneut versuchen“ (Verbindung kann abgerissen sein)
                         let net = dm_core::net::target_of(&loc.uri()).is_some();
                         pane.fail(&text, net);
@@ -1362,7 +1363,7 @@ impl Pane {
                     self.reload();
                 }
                 (E::Deleted | E::MovedOut, _) => {
-                    (self.notify)(&format!("„{}“ gibt es nicht mehr", location.parse_name()));
+                    (self.notify)(&tr!("list-gone", place = location.parse_name().as_str()));
                     if let Some(parent) = location.parent() {
                         self.navigate(parent);
                     }

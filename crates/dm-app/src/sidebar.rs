@@ -14,6 +14,7 @@ use std::time::Duration;
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use dm_core::listing::Source;
+use dm_i18n::tr;
 use gtk::{gio, glib};
 
 use crate::icons;
@@ -34,7 +35,6 @@ const RADAR: &str = "M12 12l6-6M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5";
 const NET_SCHEMES: [&str; 9] = ["smb", "sftp", "ssh", "ftp", "ftps", "dav", "davs", "afp", "nfs"];
 
 struct Tile {
-    label: &'static str,
     dir: glib::UserDirectory,
     path: &'static str,
     color: &'static str,
@@ -42,27 +42,40 @@ struct Tile {
 }
 
 const TILES: [Tile; 6] = [
-    Tile { label: "Schreibtisch", dir: glib::UserDirectory::Desktop, path: "M3 4h18v12H3zM8 20h8M12 16v4", color: "#3584e4", color_dark: "#3584e4" },
-    Tile { label: "Downloads", dir: glib::UserDirectory::Downloads, path: "M12 4v12M6 10l6 6 6-6M4 20h16", color: "#2ec27e", color_dark: "#2ec27e" },
-    Tile { label: "Dokumente", dir: glib::UserDirectory::Documents, path: "M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h6", color: "#5e81ac", color_dark: "#5e81ac" },
-    Tile { label: "Bilder", dir: glib::UserDirectory::Pictures, path: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01", color: "#c061cb", color_dark: "#c061cb" },
-    Tile { label: "Musik", dir: glib::UserDirectory::Music, path: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", color: "#e66100", color_dark: "#e66100" },
-    Tile { label: "Videos", dir: glib::UserDirectory::Videos, path: "M4 6h12v12H4zM16 10l5-3v10l-5-3", color: "#e01b24", color_dark: "#e01b24" },
+    Tile { dir: glib::UserDirectory::Desktop, path: "M3 4h18v12H3zM8 20h8M12 16v4", color: "#3584e4", color_dark: "#3584e4" },
+    Tile { dir: glib::UserDirectory::Downloads, path: "M12 4v12M6 10l6 6 6-6M4 20h16", color: "#2ec27e", color_dark: "#2ec27e" },
+    Tile { dir: glib::UserDirectory::Documents, path: "M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h6", color: "#5e81ac", color_dark: "#5e81ac" },
+    Tile { dir: glib::UserDirectory::Pictures, path: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01", color: "#c061cb", color_dark: "#c061cb" },
+    Tile { dir: glib::UserDirectory::Music, path: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", color: "#e66100", color_dark: "#e66100" },
+    Tile { dir: glib::UserDirectory::Videos, path: "M4 6h12v12H4zM16 10l5-3v10l-5-3", color: "#e01b24", color_dark: "#e01b24" },
 ];
+
+impl Tile {
+    fn label(&self) -> String {
+        match self.dir {
+            glib::UserDirectory::Desktop => tr!("side-desktop"),
+            glib::UserDirectory::Downloads => tr!("side-downloads"),
+            glib::UserDirectory::Documents => tr!("side-documents"),
+            glib::UserDirectory::Pictures => tr!("side-pictures"),
+            glib::UserDirectory::Music => tr!("side-music"),
+            _ => tr!("side-videos"),
+        }
+    }
+}
 
 const FOLDER: &str = "M3 6h6l2 2h10v11H3z";
 
 /// Orte für „Ordner wählen“: persönlicher Ordner, Benutzerordner, Laufwerke, mit `net` auch verbundene Netzorte.
 pub fn places(net: bool) -> Vec<(String, &'static str, gio::File)> {
     let home = glib::home_dir();
-    let mut out = vec![("Persönlicher Ordner".to_string(), HOME, gio::File::for_path(&home))];
+    let mut out = vec![(tr!("place-home"), HOME, gio::File::for_path(&home))];
     for t in &TILES {
         // Nicht eingerichtete Benutzerordner zeigen auf den persönlichen
         if let Some(p) = glib::user_special_dir(t.dir).filter(|p| *p != home && p.is_dir()) {
-            out.push((t.label.to_string(), t.path, gio::File::for_path(p)));
+            out.push((t.label(), t.path, gio::File::for_path(p)));
         }
     }
-    out.push(("System".into(), DRIVE, gio::File::for_path("/")));
+    out.push((tr!("side-system"), DRIVE, gio::File::for_path("/")));
     let mut mounts: Vec<gio::Mount> = gio::VolumeMonitor::get().mounts().into_iter().filter(|m| !m.is_shadowed()).collect();
     mounts.sort_by_key(|m| (!m.root().is_native(), m.name().to_lowercase()));
     for m in mounts {
@@ -335,7 +348,7 @@ const DYNAMIC_START: u32 = 5;
 /// Zeile für Vorleseprogramme, z. B. „Daten, 12 GB frei“ oder „Fotos, offline“.
 fn spoken(d: &Data) -> String {
     let mut t = match d.kind {
-        Kind::Tiles => "Schnellzugriff".to_string(),
+        Kind::Tiles => tr!("side-quick"),
         _ => d.label.clone(),
     };
     if !d.extra.is_empty() {
@@ -343,11 +356,13 @@ fn spoken(d: &Data) -> String {
         t.push_str(&d.extra);
     }
     // Den Punkt sieht nur, wer die Farbe sieht
-    if d.kind == Kind::Net && !d.extra.contains("offline") {
-        t.push_str(if d.reachable.unwrap_or(d.connected) { ", erreichbar" } else { ", nicht erreichbar" });
+    if d.kind == Kind::Net && d.reachable != Some(false) {
+        t.push_str(", ");
+        t.push_str(&if d.reachable.unwrap_or(d.connected) { tr!("side-spoken-reachable") } else { tr!("net-unreachable") });
     }
     if d.kind == Kind::Scan && d.connected {
-        t.push_str(", läuft");
+        t.push_str(", ");
+        t.push_str(&tr!("side-spoken-running"));
     }
     t
 }
@@ -357,20 +372,20 @@ impl Sidebar {
         let home_dir = glib::home_dir();
         let home = SideNode::new(Data {
             kind: Kind::Place,
-            label: "Persönlicher Ordner".into(),
+            label: tr!("place-home"),
             icon: HOME,
             file: Some(gio::File::for_path(&home_dir)),
             expandable: true,
             ..Default::default()
         });
-        let trash = node(Kind::Place, "Papierkorb", TRASH, Some(gio::File::for_uri("trash:///")));
+        let trash = node(Kind::Place, &tr!("place-trash"), TRASH, Some(gio::File::for_uri("trash:///")));
         let roots = gio::ListStore::new::<SideNode>();
         roots.extend_from_slice(&[
             node(Kind::Tiles, "", "", None),
             home.clone(),
-            node(Kind::Place, "Zuletzt verwendet", RECENT, Some(gio::File::for_uri("recent:///"))),
+            node(Kind::Place, &tr!("place-recent"), RECENT, Some(gio::File::for_uri("recent:///"))),
             trash.clone(),
-            node(Kind::Caption, "Laufwerke", "", None),
+            node(Kind::Caption, &tr!("side-drives"), "", None),
         ]);
 
         let this = Rc::new_cyclic(|weak: &Weak<Self>| {
@@ -393,9 +408,10 @@ impl Sidebar {
             selection.set_selected(gtk::INVALID_LIST_POSITION);
             let view = gtk::ListView::new(Some(selection.clone()), None::<gtk::ListItemFactory>);
             view.add_css_class("dm-tree");
-            crate::access::name(&view, "Orte");
+            crate::access::name(&view, &tr!("side-name"));
 
-            let tiles = gtk::Grid::builder().column_spacing(4).row_spacing(4).column_homogeneous(true).build();
+            // Drei gleich breite Spalten über die ganze Breite (Entwurf), auch bei kurzen Namen
+            let tiles = gtk::Grid::builder().column_spacing(4).row_spacing(4).column_homogeneous(true).hexpand(true).build();
 
             let scroller = gtk::ScrolledWindow::builder()
                 .child(&view)
@@ -434,10 +450,10 @@ impl Sidebar {
                 trash_monitor: RefCell::new(None),
                 bookmarks: RefCell::new(Vec::new()),
                 net_nodes: RefCell::new(Vec::new()),
-                found_caption: node(Kind::Caption, "Im Netz gefunden", "", None),
+                found_caption: node(Kind::Caption, &tr!("side-found"), "", None),
                 found_nodes: RefCell::new(Vec::new()),
-                found_empty: node(Kind::Empty, "Nichts gefunden", "", None),
-                scan: node(Kind::Scan, "Netz absuchen", RADAR, None),
+                found_empty: node(Kind::Empty, &tr!("side-found-none"), "", None),
+                scan: node(Kind::Scan, &tr!("side-scan"), RADAR, None),
             }
         });
 
@@ -575,7 +591,7 @@ impl Sidebar {
                     }
                 }
                 Err(e) if crate::login::quiet(&e) => {}
-                Err(e) => s.notify(&format!("„{name}“ ließ sich nicht einbinden: {}", e.message())),
+                Err(e) => s.notify(&tr!("side-mount-failed", name = name, error = e.message())),
             }
         });
     }
@@ -603,14 +619,14 @@ impl Sidebar {
             };
             let Some(s) = w.upgrade() else { return };
             match r {
-                Ok(()) if net => s.notify(&format!("Verbindung zu „{name}“ getrennt")),
-                Ok(()) if eject => s.notify(&format!("„{name}“ kann jetzt entfernt werden")),
-                Ok(()) => s.notify(&format!("„{name}“ ausgehängt")),
+                Ok(()) if net => s.notify(&tr!("side-disconnected", name = name)),
+                Ok(()) if eject => s.notify(&tr!("side-ejected", name = name)),
+                Ok(()) => s.notify(&tr!("side-unmounted", name = name)),
                 Err(e) if e.matches(gio::IOErrorEnum::FailedHandled) || e.matches(gio::IOErrorEnum::Cancelled) => {}
                 Err(e) if e.matches(gio::IOErrorEnum::Busy) => {
-                    s.notify(&format!("„{name}“ wird noch benutzt (ein Programm hat dort Dateien offen)"))
+                    s.notify(&tr!("side-busy", name = name))
                 }
-                Err(e) => s.notify(&format!("„{name}“ ließ sich nicht aushängen: {}", e.message())),
+                Err(e) => s.notify(&tr!("side-unmount-failed", name = name, error = e.message())),
             }
         });
     }
@@ -673,26 +689,26 @@ impl Sidebar {
         let net = d.kind == Kind::Net;
         if let Some(v) = unmounted.clone() {
             let (w2, v2) = (w.clone(), v.clone());
-            add(&menu, &mut items, if net { draw::SERVER } else { draw::DISK }, if net { "Verbinden" } else { "Einbinden" }, Box::new(move || {
+            add(&menu, &mut items, if net { draw::SERVER } else { draw::DISK }, &if net { tr!("action-connect") } else { tr!("side-mount") }, Box::new(move || {
                 if let Some(s) = w2.upgrade() {
                     s.mount_volume(v2.clone(), false);
                 }
             }));
             let w = w.clone();
-            add(&menu, &mut items, draw::TAB, "In neuem Tab öffnen", Box::new(move || {
+            add(&menu, &mut items, draw::TAB, &tr!("action-open-tab"), Box::new(move || {
                 if let Some(s) = w.upgrade() {
                     s.mount_volume(v.clone(), true);
                 }
             }));
         } else if let Some(f) = d.file.clone() {
             let (w2, f2) = (w.clone(), f.clone());
-            add(&menu, &mut items, draw::FOLDER, "Öffnen", Box::new(move || {
+            add(&menu, &mut items, draw::FOLDER, &tr!("action-open"), Box::new(move || {
                 if let Some(s) = w2.upgrade() {
                     s.navigate(f2.clone());
                 }
             }));
             let w2 = w.clone();
-            add(&menu, &mut items, draw::TAB, "In neuem Tab öffnen", Box::new(move || {
+            add(&menu, &mut items, draw::TAB, &tr!("action-open-tab"), Box::new(move || {
                 if let Some(s) = w2.upgrade() {
                     s.open_tab(f.clone());
                 }
@@ -701,7 +717,7 @@ impl Sidebar {
         if d.file.as_ref().is_some_and(|f| f.uri() == dm_core::trash::ROOT) {
             menu.append(&separator());
             let w2 = w.clone();
-            add(&menu, &mut items, draw::TRASH, "Papierkorb leeren …", Box::new(move || {
+            add(&menu, &mut items, draw::TRASH, &tr!("action-empty-trash"), Box::new(move || {
                 if let Some(s) = w2.upgrade() {
                     let _ = s.root.activate_action("win.empty-trash", None);
                 }
@@ -713,9 +729,9 @@ impl Sidebar {
         }
         if let Some(m) = d.mount.clone().filter(|m| m.can_eject() || m.can_unmount()) {
             menu.append(&separator());
-            let label = if net { "Trennen" } else if m.can_eject() { "Auswerfen" } else { "Aushängen" };
+            let label = release_label(net, &m);
             let (w2, label2) = (w.clone(), d.label.clone());
-            add(&menu, &mut items, draw::EJECT, label, Box::new(move || {
+            add(&menu, &mut items, draw::EJECT, &label, Box::new(move || {
                 if let Some(s) = w2.upgrade() {
                     s.unmount(m.clone(), label2.clone());
                 }
@@ -727,7 +743,7 @@ impl Sidebar {
         {
             menu.append(&separator());
             let w2 = w.clone();
-            add(&menu, &mut items, draw::RENAME, "Umbenennen …", Box::new(move || {
+            add(&menu, &mut items, draw::RENAME, &tr!("action-rename-more"), Box::new(move || {
                 if let Some(s) = w2.upgrade() {
                     s.rename_drive(v.clone());
                 }
@@ -738,7 +754,7 @@ impl Sidebar {
         {
             menu.append(&separator());
             let (w2, label) = (w.clone(), d.label.clone());
-            add(&menu, &mut items, draw::PLUS, "In der Seitenleiste merken", Box::new(move || {
+            add(&menu, &mut items, draw::PLUS, &tr!("action-keep"), Box::new(move || {
                 if let Some(s) = w2.upgrade() {
                     s.keep_found(&f, &label);
                 }
@@ -749,13 +765,13 @@ impl Sidebar {
                 Some(uri) => {
                     menu.append(&separator());
                     let (w2, u, l) = (w.clone(), uri.clone(), d.label.clone());
-                    add(&menu, &mut items, draw::RENAME, "Umbenennen …", Box::new(move || {
+                    add(&menu, &mut items, draw::RENAME, &tr!("action-rename-more"), Box::new(move || {
                         if let Some(s) = w2.upgrade() {
                             s.rename_bookmark(&u, &l);
                         }
                     }));
                     let w2 = w.clone();
-                    add(&menu, &mut items, draw::MINUS, "Aus der Seitenleiste entfernen", Box::new(move || {
+                    add(&menu, &mut items, draw::MINUS, &tr!("side-forget"), Box::new(move || {
                         let (w2, u) = (w2.clone(), uri.clone());
                         glib::spawn_future_local(async move {
                             if let Err(e) = crate::connect::change_bookmarks(move |t| dm_core::net::remove_bookmark(t, &u)).await
@@ -770,7 +786,7 @@ impl Sidebar {
                     if let Some(f) = d.file.clone().filter(|f| f.uri_scheme().is_some_and(|x| NET_SCHEMES.contains(&x.as_str()))) {
                         menu.append(&separator());
                         let (w2, label) = (w.clone(), d.label.clone());
-                        add(&menu, &mut items, draw::PLUS, "In der Seitenleiste merken", Box::new(move || {
+                        add(&menu, &mut items, draw::PLUS, &tr!("action-keep"), Box::new(move || {
                             let (w2, u, l) = (w2.clone(), f.uri().to_string(), label.clone());
                             glib::spawn_future_local(async move {
                                 if let Err(e) = crate::connect::change_bookmarks(move |t| dm_core::net::add_bookmark(t, &u, Some(&l))).await
@@ -808,12 +824,10 @@ impl Sidebar {
                 Ok(disk) => s.ask_label(v, disk),
                 Err(Refusal::Text(t)) => s.notify(&t),
                 Err(Refusal::Package(fs, package)) => {
-                    let body = format!(
-                        "Zum Umbenennen von Laufwerken mit {fs} braucht das System das Paket „{package}“. \
-                         Im Terminal installieren mit:\n\nsudo apt install {package}"
-                    );
-                    let d = adw::AlertDialog::new(Some("Ein Paket fehlt"), Some(&body));
-                    d.add_response("close", "Schließen");
+                    let body = tr!("drive-package-body", fs = fs, package = package);
+                    let body = format!("{body}\n\nsudo apt install {package}");
+                    let d = adw::AlertDialog::new(Some(&tr!("drive-package")), Some(&body));
+                    d.add_response("close", &tr!("action-dismiss"));
                     d.present(Some(&s.root));
                 }
             }
@@ -821,10 +835,10 @@ impl Sidebar {
     }
 
     fn ask_label(self: &Rc<Self>, v: gio::Volume, disk: crate::drives::Disk) {
-        let body = v.get_mount().map(|_| "Das Laufwerk wird dafür kurz ausgehängt und gleich wieder eingehängt.");
-        let d = adw::AlertDialog::new(Some("Laufwerk umbenennen"), body);
-        let entry = gtk::Entry::builder().text(&disk.label).placeholder_text("ohne Bezeichnung").activates_default(true).build();
-        crate::access::name(&entry, "Neue Bezeichnung");
+        let body = v.get_mount().map(|_| tr!("drive-rename-body"));
+        let d = adw::AlertDialog::new(Some(&tr!("drive-rename")), body.as_deref());
+        let entry = gtk::Entry::builder().text(&disk.label).placeholder_text(tr!("drive-no-label")).activates_default(true).build();
+        crate::access::name(&entry, &tr!("drive-new-label"));
         let rule = dm_core::label::hint(&disk.fs);
         let hint = gtk::Label::builder().label(&rule).xalign(0.0).wrap(true).max_width_chars(36).build();
         hint.add_css_class("caption");
@@ -832,7 +846,7 @@ impl Sidebar {
         bx.append(&entry);
         bx.append(&hint);
         d.set_extra_child(Some(&bx));
-        d.add_responses(&[("cancel", "Abbrechen"), ("rename", "Umbenennen")]);
+        d.add_responses(&[("cancel", &tr!("action-cancel")), ("rename", &tr!("action-rename"))]);
         d.set_response_appearance("rename", adw::ResponseAppearance::Suggested);
         d.set_default_response(Some("rename"));
         d.set_close_response("cancel");
@@ -897,9 +911,9 @@ impl Sidebar {
                         back(&root);
                     }
                     if e.matches(gio::IOErrorEnum::Busy) {
-                        say(format!("„{name}“ wird noch benutzt (ein Programm hat dort Dateien offen)"));
+                        say(tr!("side-busy", name = name));
                     } else if !e.matches(gio::IOErrorEnum::FailedHandled) && !e.matches(gio::IOErrorEnum::Cancelled) {
-                        say(format!("„{name}“ ließ sich nicht aushängen: {}", e.message()));
+                        say(tr!("side-unmount-failed", name = name, error = e.message()));
                     }
                     return;
                 }
@@ -910,12 +924,12 @@ impl Sidebar {
                 back(root);
             }
             let done = match written {
-                Ok(()) if label.is_empty() => "Bezeichnung entfernt".to_string(),
-                Ok(()) => format!("Das Laufwerk heißt jetzt „{label}“"),
-                Err(e) => format!("„{name}“ ließ sich nicht umbenennen: {e}"),
+                Ok(()) if label.is_empty() => tr!("drive-label-removed"),
+                Ok(()) => tr!("drive-label-set", label = label),
+                Err(e) => tr!("drive-label-failed", name = name, error = e),
             };
             say(match again {
-                Some(Err(e)) => format!("{done}, ließ sich aber nicht wieder einhängen: {e}"),
+                Some(Err(e)) => tr!("drive-not-back", done = done, error = e),
                 _ => done,
             });
         });
@@ -923,10 +937,10 @@ impl Sidebar {
 
     /// Namen eines Netz-Lesezeichens ändern (Datei wie bei Nautilus).
     fn rename_bookmark(self: &Rc<Self>, uri: &str, current: &str) {
-        let d = adw::AlertDialog::new(Some("Lesezeichen umbenennen"), None);
+        let d = adw::AlertDialog::new(Some(&tr!("bookmark-rename")), None);
         let entry = gtk::Entry::builder().text(current).activates_default(true).build();
         d.set_extra_child(Some(&entry));
-        d.add_responses(&[("cancel", "Abbrechen"), ("rename", "Umbenennen")]);
+        d.add_responses(&[("cancel", &tr!("action-cancel")), ("rename", &tr!("action-rename"))]);
         d.set_response_appearance("rename", adw::ResponseAppearance::Suggested);
         d.set_default_response(Some("rename"));
         d.set_close_response("cancel");
@@ -1079,7 +1093,7 @@ impl Sidebar {
                     if !crate::login::quiet(&e)
                         && let Some(s) = w.upgrade()
                     {
-                        s.notify(&format!("„{label}“: {}", e.message()));
+                        s.notify(&tr!("side-found-failed", name = label, error = e.message()));
                     }
                     if let Some(node) = n.upgrade() {
                         node.imp().loaded.set(true);
@@ -1190,7 +1204,7 @@ impl Sidebar {
             let image = self.painter.image(tile.path, Some((tile.color, tile.color_dark)), 22);
             let b = gtk::Box::new(gtk::Orientation::Vertical, 5);
             b.append(&image);
-            let l = gtk::Label::new(Some(tile.label));
+            let l = gtk::Label::new(Some(&tile.label()));
             l.set_ellipsize(gtk::pango::EllipsizeMode::End);
             b.append(&l);
             let button = gtk::Button::builder().child(&b).tooltip_text(path.display().to_string()).build();
@@ -1224,12 +1238,12 @@ impl Sidebar {
         let settings = gtk::Button::new();
         let sb = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         sb.append(&self.painter.image(crate::icons::draw::SLIDERS, None, 16));
-        sb.append(&gtk::Label::new(Some("Einstellungen")));
+        sb.append(&gtk::Label::new(Some(&tr!("settings-title"))));
         settings.set_child(Some(&sb));
         settings.add_css_class("flat");
         settings.add_css_class("dm-row");
         settings.add_css_class("dm-settings");
-        settings.set_tooltip_text(Some("Einstellungen (Strg+Komma)"));
+        settings.set_tooltip_text(Some(&tr!("side-settings")));
         settings.set_action_name(Some("win.settings"));
         content.append(&settings);
 
@@ -1417,7 +1431,7 @@ impl Sidebar {
                 }
                 let b = gtk::Box::new(gtk::Orientation::Vertical, 6);
                 b.add_css_class("dm-quick");
-                b.append(&caption("Schnellzugriff"));
+                b.append(&caption(&tr!("side-quick")));
                 b.append(&self.tiles);
                 b.upcast()
             }
@@ -1437,7 +1451,7 @@ impl Sidebar {
                 b.add_css_class("dm-connect");
                 b.append(&self.painter.image(PLUS, Some(("#1c71d8", "#78aeed")), 16));
                 b.append(&gtk::Label::new(Some(&d.label)));
-                b.set_tooltip_text(Some("SMB-Freigabe, SFTP-, WebDAV- oder FTP-Server öffnen"));
+                b.set_tooltip_text(Some(&tr!("side-connect-tip")));
                 b.upcast()
             }
             Kind::Drive => {
@@ -1456,7 +1470,7 @@ impl Sidebar {
                 col.append(&top);
                 let bar = gtk::ProgressBar::new();
                 bar.add_css_class("dm-usage");
-                crate::access::name(&bar, "Belegung");
+                crate::access::name(&bar, &tr!("side-usage"));
                 col.append(&bar);
                 outer.append(&col);
                 if let Some(b) = d.mount.as_ref().and_then(|m| eject_button(self, m, &d.label)) {
@@ -1531,7 +1545,7 @@ impl Sidebar {
                 keep.add_css_class("flat");
                 keep.add_css_class("dm-keep");
                 keep.set_valign(gtk::Align::Center);
-                keep.set_tooltip_text(Some("In der Seitenleiste merken"));
+                keep.set_tooltip_text(Some(&tr!("action-keep")));
                 if let Some(f) = d.file.clone() {
                     let (w, label) = (Rc::downgrade(self), d.label.clone());
                     keep.connect_clicked(move |_| {
@@ -1702,7 +1716,7 @@ impl Sidebar {
 
     /// Laufwerke (System und eingebundene Datenträger) und Netzwerk neu; der Rest des Baums bleibt.
     fn rebuild_mounts(self: &Rc<Self>) {
-        let mut items = vec![self.drive_node("System", gio::File::for_path("/"))];
+        let mut items = vec![self.drive_node(&tr!("side-system"), gio::File::for_path("/"))];
         let mut mounts: Vec<gio::Mount> = self.volumes.mounts().into_iter().filter(|m| !m.is_shadowed()).collect();
         mounts.sort_by_key(|m| m.name().to_lowercase());
         let mut net = Vec::new();
@@ -1738,7 +1752,7 @@ impl Sidebar {
                 let n = net_node(&v.name(), &scheme, false, root.clone().unwrap_or_else(|| gio::File::for_uri("network:///")));
                 n.update(|d| {
                     d.extra = short_scheme(&scheme);
-                    d.tip = Some("nicht verbunden, Klick verbindet".into());
+                    d.tip = Some(tr!("side-not-connected"));
                     d.volume = Some(v.clone());
                 });
                 net.push(n);
@@ -1747,8 +1761,8 @@ impl Sidebar {
                     kind: Kind::Drive,
                     label: v.name().to_string(),
                     icon: DRIVE,
-                    extra: "nicht eingebunden".into(),
-                    tip: Some("Klick bindet ein".into()),
+                    extra: tr!("side-not-mounted"),
+                    tip: Some(tr!("side-click-mounts")),
                     volume: Some(v),
                     ..Default::default()
                 }));
@@ -1770,9 +1784,9 @@ impl Sidebar {
             n.update(|d| d.bookmark = Some(uri.clone()));
             net.push(n);
         }
-        items.push(node(Kind::Caption, "Netzwerk", "", None));
+        items.push(node(Kind::Caption, &tr!("side-network"), "", None));
         if net.is_empty() {
-            items.push(node(Kind::Empty, "Keine Netzlaufwerke", "", None));
+            items.push(node(Kind::Empty, &tr!("side-network-none"), "", None));
         }
         self.net_nodes.replace(net.clone());
         items.extend(net);
@@ -1785,7 +1799,7 @@ impl Sidebar {
             }
             None => {
                 items.extend(self.found_section());
-                items.push(node(Kind::Connect, "Mit Server verbinden …", "", None));
+                items.push(node(Kind::Connect, &tr!("action-connect-server"), "", None));
                 let n = self.roots.n_items().saturating_sub(DYNAMIC_START);
                 self.roots.splice(DYNAMIC_START, n, &items);
             }
@@ -1815,15 +1829,15 @@ impl Sidebar {
                             d.extra = scheme;
                             let ms = lat.as_millis().max(1);
                             d.tip = Some(if d.connected {
-                                format!("verbunden · {ms} ms")
+                                tr!("side-connected-ms", ms = ms)
                             } else {
-                                format!("erreichbar ({ms} ms), Klick verbindet")
+                                tr!("side-reachable-ms", ms = ms)
                             });
                         }
                         Err(e) => {
                             d.reachable = Some(false);
-                            d.extra = "offline".into();
-                            d.tip = Some(format!("„{}“ {}", target.host, e.describe()));
+                            d.extra = tr!("side-offline");
+                            d.tip = Some(tr!("net-state", host = target.host.as_str(), why = e.describe()));
                         }
                     }
                 });
@@ -1858,8 +1872,8 @@ impl Sidebar {
         self.found_nodes.replace(nodes.clone());
         self.scan.update(|d| {
             d.connected = running;
-            d.label = if running { "Netz wird abgesucht …".into() } else { "Netz absuchen".into() };
-            d.tip = Some("Server suchen, die sich im Netz melden (WS-Discovery wie bei Windows, mDNS)".into());
+            d.label = if running { tr!("side-scanning") } else { tr!("side-scan") };
+            d.tip = Some(tr!("side-scan-tip"));
         });
         let mut items = vec![self.found_caption.clone()];
         items.extend(nodes);
@@ -1946,9 +1960,9 @@ impl Sidebar {
                 return;
             }
             n.update(|d| {
-                d.extra = format!("{} frei", glib::format_size(left));
+                d.extra = tr!("status-free", size = glib::format_size(left).as_str());
                 d.usage = Some(1.0 - left as f64 / size as f64);
-                d.tip = Some(format!("{} von {} belegt", glib::format_size(size - left), glib::format_size(size)));
+                d.tip = Some(tr!("side-used", used = glib::format_size(size - left).as_str(), total = glib::format_size(size).as_str()));
             });
         });
         n
@@ -1964,7 +1978,7 @@ fn net_node(name: &str, scheme: &str, connected: bool, target: gio::File) -> Sid
         expandable: connected,
         extra: scheme.to_uppercase(),
         connected,
-        tip: Some(if connected { "verbunden".into() } else { "nicht verbunden, Klick verbindet".into() }),
+        tip: Some(if connected { tr!("side-connected") } else { tr!("side-not-connected") }),
         ..Default::default()
     })
 }
@@ -1978,7 +1992,7 @@ fn found_node(f: &dm_core::discover::Found) -> SideNode {
         file: Some(gio::File::for_uri(&f.uri())),
         expandable: true,
         extra: short_scheme(&f.scheme),
-        tip: Some(format!("{} · Klick öffnet, ▸ zeigt die Freigaben", f.uri())),
+        tip: Some(tr!("side-found-tip", address = f.uri())),
         ..Default::default()
     })
 }
@@ -2000,6 +2014,15 @@ fn short_scheme(scheme: &str) -> String {
     }
 }
 
+/// Wie das Lösen einer Einbindung heißt.
+fn release_label(net: bool, m: &gio::Mount) -> String {
+    match (net, m.can_eject()) {
+        (true, _) => tr!("side-disconnect"),
+        (false, true) => tr!("side-eject"),
+        (false, false) => tr!("side-unmount"),
+    }
+}
+
 /// Knopf ⏏ rechts in der Zeile eines eingebundenen Orts.
 fn eject_button(s: &Rc<Sidebar>, m: &gio::Mount, name: &str) -> Option<gtk::Button> {
     if !(m.can_eject() || m.can_unmount()) {
@@ -2010,7 +2033,7 @@ fn eject_button(s: &Rc<Sidebar>, m: &gio::Mount, name: &str) -> Option<gtk::Butt
     b.add_css_class("flat");
     b.add_css_class("dm-eject");
     b.set_valign(gtk::Align::Center);
-    b.set_tooltip_text(Some(if net { "Trennen" } else if m.can_eject() { "Auswerfen" } else { "Aushängen" }));
+    b.set_tooltip_text(Some(&release_label(net, m)));
     let (w, m, name) = (Rc::downgrade(s), m.clone(), name.to_string());
     b.connect_clicked(move |_| {
         if let Some(s) = w.upgrade() {

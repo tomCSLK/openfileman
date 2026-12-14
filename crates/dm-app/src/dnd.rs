@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use adw::prelude::*;
+use dm_i18n::tr;
 use gtk::{gdk, gio, glib};
 
 /// Was mit dem Abgelegten geschieht
@@ -80,14 +81,14 @@ fn ask(window: &gtk::Window, widget: &gtk::Widget, (x, y): (f64, f64), uris: Vec
     let native = dest.is_native() && uris.iter().all(|u| gio::File::for_uri(u).is_native());
     let mut first = None;
     for (icon, label, how) in [
-        (draw::COPY, "Hierher kopieren", How::Copy),
-        (draw::FORWARD, "Hierher verschieben", How::Move),
-        (draw::LINK, "Hierher verknüpfen", How::Link),
+        (draw::COPY, tr!("drop-copy"), How::Copy),
+        (draw::FORWARD, tr!("drop-move"), How::Move),
+        (draw::LINK, tr!("drop-link"), How::Link),
     ] {
-        let b = item(icon, label, "");
+        let b = item(icon, &label, "");
         if how == How::Link && !native {
             b.set_sensitive(false);
-            b.set_tooltip_text(Some("Verknüpfungen gehen nur auf lokalen Laufwerken"));
+            b.set_tooltip_text(Some(&tr!("drop-link-local")));
         }
         let (uris, dest, f) = (uris.clone(), dest.clone(), f.clone());
         b.connect_clicked(move |b| {
@@ -98,7 +99,7 @@ fn ask(window: &gtk::Window, widget: &gtk::Widget, (x, y): (f64, f64), uris: Vec
         first.get_or_insert(b);
     }
     menu.append(&separator());
-    let cancel = item(draw::CLOSE, "Abbrechen", "Esc");
+    let cancel = item(draw::CLOSE, &tr!("action-cancel"), "Esc");
     cancel.connect_clicked(close_menu);
     menu.append(&cancel);
     open_at(&content, &gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1), &menu);

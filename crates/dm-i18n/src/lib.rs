@@ -30,6 +30,8 @@ const CATALOGS: [(Lang, &[(&str, &str)]); 2] = [
         &[
             ("common", include_str!("../../../locales/de/common.ftl")),
             ("settings", include_str!("../../../locales/de/settings.ftl")),
+            ("window", include_str!("../../../locales/de/window.ftl")),
+            ("sidebar", include_str!("../../../locales/de/sidebar.ftl")),
         ],
     ),
     (
@@ -37,6 +39,8 @@ const CATALOGS: [(Lang, &[(&str, &str)]); 2] = [
         &[
             ("common", include_str!("../../../locales/en/common.ftl")),
             ("settings", include_str!("../../../locales/en/settings.ftl")),
+            ("window", include_str!("../../../locales/en/window.ftl")),
+            ("sidebar", include_str!("../../../locales/en/sidebar.ftl")),
         ],
     ),
 ];

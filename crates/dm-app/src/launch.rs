@@ -70,7 +70,7 @@ fn exec_args(program: &str) -> &'static [&'static str] {
 
 /// Terminal im Ordner `dir`, mit `command` darin (leer: die übliche Shell).
 fn start_terminal(dir: &Path, command: &[&std::ffi::OsStr]) -> Result<(), String> {
-    let program = terminal().ok_or("Kein Terminal gefunden")?;
+    let program = terminal().ok_or_else(|| tr!("launch-no-terminal"))?;
     let mut cmd = Command::new(&program);
     // „gnome-terminal.wrapper“ (Debian) übersetzt Schalter; direkt gnome-terminal nehmen, wenn es daneben liegt
     let name = program.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -85,7 +85,7 @@ fn start_terminal(dir: &Path, command: &[&std::ffi::OsStr]) -> Result<(), String
         cmd.args(exec_args(&prog)).args(command);
     }
     crate::language::restore(&mut cmd);
-    let mut child = cmd.spawn().map_err(|e| format!("Terminal ließ sich nicht starten: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| tr!("launch-terminal-failed", error = e.to_string()))?;
     // Nicht als Zombie zurücklassen
     std::thread::spawn(move || {
         let _ = child.wait();
@@ -211,23 +211,28 @@ async fn run(path: &Path, window: Option<&gtk::Window>, notify: Rc<dyn Fn(&str)>
     // Scheitert es sofort, kommt nur die Fehlermeldung (Hinweise stehen sonst hintereinander an)
     let started = name.clone();
     let say = notify.clone();
-    let early = glib::timeout_add_local_once(Duration::from_millis(400), move || say(&format!("„{started}“ gestartet")));
+    let early = glib::timeout_add_local_once(Duration::from_millis(400), move || say(&tr!("launch-started", name = started.as_str())));
     if let Ok(status) = rx.recv().await {
         if glib::MainContext::default().find_source_by_id(&early).is_some() {
             early.remove();
         }
-        let why = status.code().map_or_else(|| status.to_string(), |c| format!("Code {c}"));
-        notify(&format!("„{name}“ endete mit Fehler ({why}) – Ausgabe: „Im Terminal ausführen“"));
+        let why = status.code().map_or_else(|| status.to_string(), |c| tr!("launch-code", code = c.to_string()));
+        notify(&tr!("launch-ended", name = name, why = why));
     }
 }
 
-/// Zeigt die Ausgabe und lässt das Terminal offen, bis Enter gedrückt wird.
-const IN_TERMINAL: &str = r#""$0"; code=$?; printf '\n[Beendet mit Code %s. Enter schließt das Fenster.]' "$code"; read -r _"#;
+/// Zeigt die Ausgabe und lässt das Terminal offen, bis Enter gedrückt wird. `$0`: Programm, `$1`: [`end_text`].
+const IN_TERMINAL: &str = r#""$0"; code=$?; printf "\n$1" "$code"; read -r _"#;
+
+/// Schlusszeile im Terminal, mit `%s` für den Rückgabewert
+fn end_text() -> String {
+    tr!("launch-terminal-done", code = "%s")
+}
 
 /// Programm oder Skript in einem Terminal ausführen, in seinem Ordner.
 pub fn run_in_terminal(path: &Path) -> Result<(), String> {
     let dir = path.parent().unwrap_or(Path::new("/"));
-    start_terminal(dir, &["sh".as_ref(), "-c".as_ref(), IN_TERMINAL.as_ref(), path.as_os_str()])
+    start_terminal(dir, &["sh".as_ref(), "-c".as_ref(), IN_TERMINAL.as_ref(), path.as_os_str(), end_text().as_ref()])
 }
 
 #[cfg(test)]
@@ -267,7 +272,7 @@ mod tests {
         let p = d.path().join("mein $(x) 'prog");
         std::fs::write(&p, "#!/bin/sh\necho Hallo\nexit 3\n").unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let out = Command::new("sh").args(["-c", IN_TERMINAL]).arg(&p).stdin(Stdio::null()).output().unwrap();
+        let out = Command::new("sh").args(["-c", IN_TERMINAL]).arg(&p).arg(end_text()).stdin(Stdio::null()).output().unwrap();
         let text = String::from_utf8(out.stdout).unwrap();
         assert!(text.starts_with("Hallo\n") && text.contains("Code 3"), "{text}");
         assert_eq!(exec_args("/usr/bin/gnome-terminal"), ["--"]);

@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use dm_i18n::tr;
 use gtk::{gio, glib};
 
 pub fn size(entry: &dm_core::Entry) -> String {
@@ -37,8 +38,8 @@ pub fn when(mtime: i64) -> Option<(Day, String)> {
 /// „Heute 14:02“, „Gestern 09:15“, sonst „03.11.2026 17:40“ (Ortszeit).
 pub fn modified(mtime: i64) -> String {
     match when(mtime) {
-        Some((Day::Today, time)) => format!("Heute {time}"),
-        Some((Day::Yesterday, time)) => format!("Gestern {time}"),
+        Some((Day::Today, time)) => tr!("date-today", time = time),
+        Some((Day::Yesterday, time)) => tr!("date-yesterday", time = time),
         Some((Day::Date(date), time)) => format!("{date} {time}"),
         None => String::new(),
     }

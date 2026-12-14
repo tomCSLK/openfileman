@@ -12,6 +12,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use dm_core::KindFilter;
 use dm_core::templates::Template;
+use dm_i18n::tr;
 use gtk::{gio, glib};
 
 use crate::fileops::New;
@@ -202,16 +203,16 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
     let sidebar_toggle = gtk::ToggleButton::builder()
         .active(crate::settings::get().sidebar)
         .build();
-    line_button(&sidebar_toggle, draw::SIDEBAR, 16, 2.0, "Seitenleiste (F9)");
+    line_button(&sidebar_toggle, draw::SIDEBAR, 16, 2.0, &tr!("head-sidebar"));
     sidebar_toggle.add_css_class("flat");
     bar.append(&sidebar_toggle);
-    let back = head_button(draw::BACK, "Zurück (Alt+Links)");
+    let back = head_button(draw::BACK, &tr!("head-back"));
     back.set_action_name(Some("win.back"));
-    let forward = head_button(draw::FORWARD, "Vor (Alt+Rechts)");
+    let forward = head_button(draw::FORWARD, &tr!("head-forward"));
     forward.set_action_name(Some("win.forward"));
-    let up = head_button(draw::UP, "Übergeordneter Ordner (Alt+Hoch, Rücktaste)");
+    let up = head_button(draw::UP, &tr!("head-up"));
     up.set_action_name(Some("win.up"));
-    let reload = head_button(draw::RELOAD, "Neu laden (F5)");
+    let reload = head_button(draw::RELOAD, &tr!("head-reload"));
     reload.set_action_name(Some("win.reload"));
     for b in [&back, &forward, &up, &reload] {
         b.add_css_class("flat");
@@ -226,22 +227,22 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
     bar.append(&title);
 
     let menu = gio::Menu::new();
-    menu.append(Some("Neuer Tab"), Some("win.new-tab"));
-    menu.append(Some("Geschlossenen Tab wiederherstellen"), Some("win.restore-tab"));
-    menu.append(Some("Neues Fenster"), Some("win.new-window"));
-    menu.append(Some("Versteckte Dateien anzeigen"), Some("win.hidden"));
-    menu.append(Some("Ordner vergleichen"), Some("win.compare"));
-    menu.append(Some("Überall suchen …"), Some("win.search-everywhere"));
-    menu.append(Some("Mit Server verbinden …"), Some("win.connect-server"));
+    menu.append(Some(&tr!("action-new-tab")), Some("win.new-tab"));
+    menu.append(Some(&tr!("action-restore-tab")), Some("win.restore-tab"));
+    menu.append(Some(&tr!("action-new-window")), Some("win.new-window"));
+    menu.append(Some(&tr!("menu-hidden")), Some("win.hidden"));
+    menu.append(Some(&tr!("action-compare")), Some("win.compare"));
+    menu.append(Some(&tr!("menu-search")), Some("win.search-everywhere"));
+    menu.append(Some(&tr!("action-connect-server")), Some("win.connect-server"));
     let about = gio::Menu::new();
-    about.append(Some("Einstellungen"), Some("win.settings"));
-    about.append(Some("Tastenkürzel"), Some("win.shortcuts"));
-    about.append(Some("Über openfileman"), Some("win.about"));
+    about.append(Some(&tr!("settings-title")), Some("win.settings"));
+    about.append(Some(&tr!("action-shortcuts")), Some("win.shortcuts"));
+    about.append(Some(&tr!("menu-about")), Some("win.about"));
     menu.append_section(None, &about);
     let menu_btn = gtk::MenuButton::builder()
         .child(&icons::widget(draw::MENU, 16, 2.0))
         .menu_model(&menu)
-        .tooltip_text("Hauptmenü (F10)")
+        .tooltip_text(tr!("head-menu-tip"))
         .primary(true)
         .valign(gtk::Align::Center)
         .build();
@@ -250,7 +251,7 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
     if let Some(inner) = menu_btn.first_child() {
         inner.add_css_class("image-button");
     }
-    menu_btn.update_property(&[gtk::accessible::Property::Label("Hauptmenü")]);
+    menu_btn.update_property(&[gtk::accessible::Property::Label(&tr!("head-menu"))]);
     let search = gtk::SearchEntry::builder().width_chars(12).max_width_chars(26).build();
     search.add_css_class("dm-search");
     search.set_valign(gtk::Align::Center);
@@ -283,17 +284,17 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
     let keys = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     keys.set_visible(false);
     for (key, text) in [
-        ("Tab", "anderer Bereich"),
-        ("F3", "geteilt an/aus"),
-        ("Umschalt+F5", "nach drüben kopieren"),
-        ("Umschalt+F6", "nach drüben verschieben"),
+        ("Tab", tr!("hint-other-pane")),
+        ("F3", tr!("hint-split")),
+        ("Shift+F5", tr!("hint-copy-over")),
+        ("Shift+F6", tr!("hint-move-over")),
     ] {
         let b = gtk::Box::new(gtk::Orientation::Horizontal, 5);
-        let k = gtk::Label::new(Some(key));
+        let k = gtk::Label::new(Some(&crate::shortcuts::spell(key)));
         k.add_css_class("dm-kbd");
         k.set_valign(gtk::Align::Center);
         b.append(&k);
-        b.append(&gtk::Label::new(Some(text)));
+        b.append(&gtk::Label::new(Some(&text)));
         keys.append(&b);
     }
     let keys_room = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -886,10 +887,10 @@ impl Win {
         let at = if n > 1 { self.quick_at.get().min(n - 1) } else { 0 };
         let (file, entry, pos) = pane.selected_at(at)?;
         let position = if n > 1 {
-            (format!("{} von {n}", at + 1), "markierten".to_string())
+            (tr!("quick-position", at = at + 1, n = n), tr!("quick-of-selected"))
         } else {
             let place = folder_name(&pane.location());
-            (format!("{} von {}", pos + 1, pane.status().shown), format!("in „{place}“"))
+            (tr!("quick-position", at = pos + 1, n = pane.status().shown), tr!("quick-of-folder", name = place))
         };
         Some(Subject { file, entry, position })
     }
@@ -1027,7 +1028,7 @@ impl Win {
         // Netzort nicht erreichbar (Phase 3): Hinweis wie im Entwurf, mit „Erneut versuchen“
         let (t, p) = (self.toasts.clone(), Rc::downgrade(&pane));
         pane.connect_offline(move |text| {
-            let toast = adw::Toast::builder().title(text).button_label("Erneut versuchen").timeout(10).build();
+            let toast = adw::Toast::builder().title(text).button_label(tr!("action-retry")).timeout(10).build();
             let p = p.clone();
             toast.connect_button_clicked(move |_| {
                 if let Some(p) = p.upgrade() {
@@ -1317,9 +1318,9 @@ impl Win {
         let panes: Vec<Rc<Pane>> = tab.panels().iter().map(|p| p.pane.clone()).collect();
         if split {
             self.title.set_text(&format!("{} ⇄ {}", folder_name(&panes[0].location()), folder_name(&panes[1].location())));
-            self.search.set_placeholder_text(Some("Im aktiven Bereich suchen (Strg+F)"));
+            self.search.set_placeholder_text(Some(&tr!("head-search-split")));
         } else {
-            let hint = if pane.is_trash_root() { "Im Papierkorb suchen (Strg+F)".into() } else { format!("In „{name}“ suchen (Strg+F)") };
+            let hint = if pane.is_trash_root() { tr!("head-search-trash") } else { tr!("head-search", name = name.as_str()) };
             self.search.set_placeholder_text(Some(&hint));
         }
         if let Some(t) = self.search.placeholder_text() {
@@ -1346,8 +1347,8 @@ impl Win {
         if split {
             // Wie im Entwurf: „Links: …“ und „Rechts: …“, der aktive in voller Schrift
             for (i, label) in [&self.status, &self.status2].into_iter().enumerate() {
-                let side = if i == 0 { "Links" } else { "Rechts" };
-                label.set_text(&format!("{side}: {}", status_text(&panes[i])));
+                let status = status_text(&panes[i]);
+                label.set_text(&if i == 0 { tr!("status-left", status = status) } else { tr!("status-right", status = status) });
                 if i == tab.active_index() {
                     label.add_css_class("dm-status-main");
                 } else {
@@ -1363,17 +1364,17 @@ impl Win {
         self.free.set_visible(!split);
         self.timing.set_visible(!split);
         self.free.set_text(&match (pane.trash_bytes(), s.free) {
-            (Some(b), _) if s.total > 0 => format!("{} im Papierkorb", glib::format_size(b)),
-            (None, Some(f)) => format!("{} frei", glib::format_size(f)),
+            (Some(b), _) if s.total > 0 => tr!("status-trash", size = glib::format_size(b).as_str()),
+            (None, Some(f)) => tr!("status-free", size = glib::format_size(f).as_str()),
             _ => String::new(),
         });
         self.timing.set_text(&match (s.loading, s.elapsed) {
-            (true, _) => "lädt …".to_string(),
-            (false, Some(e)) => format!("Gelesen in {} ms", e.as_millis()),
+            (true, _) => tr!("status-loading"),
+            (false, Some(e)) => tr!("status-read", ms = e.as_millis()),
             _ => String::new(),
         });
         let kind = pane.kind_filter();
-        self.filter_label.set_text(if kind == KindFilter::All { "Filter" } else { kind.label() });
+        self.filter_label.set_text(&if kind == KindFilter::All { tr!("bar-filter") } else { kind.label() });
 
         // Vorschau: geteilt nicht (der Entwurf zeigt dort keine; die Bereiche brauchen die Breite)
         let room = self.room.get() == Room::Wide;
@@ -1382,12 +1383,12 @@ impl Win {
             self.preview.set_active(want);
         }
         self.preview_toggle.set_sensitive(!split && room);
-        self.preview_toggle.set_tooltip_text(Some(if split {
-            "Vorschau (Alt+P) – in der geteilten Ansicht aus"
+        self.preview_toggle.set_tooltip_text(Some(&if split {
+            tr!("bar-preview-split")
         } else if !room {
-            "Vorschau (Alt+P) – braucht ein breiteres Fenster; Leertaste zeigt die Schnellansicht"
+            tr!("bar-preview-narrow")
         } else {
-            "Vorschau (Alt+P)"
+            tr!("bar-preview")
         }));
         // Die Schnellansicht liegt darüber: dasselbe Bild nicht zweimal lesen
         if self.quick.is_open() {
@@ -1491,21 +1492,24 @@ fn status_text(pane: &Pane) -> String {
         return err.clone();
     }
     if s.loading && s.total == 0 {
-        return "lädt …".to_string();
+        return tr!("status-loading");
     }
     let mut t = if s.shown == s.total {
-        format!("{} {}", s.shown, if s.shown == 1 { "Element" } else { "Elemente" })
+        tr!("count-items", n = s.shown)
     } else {
-        format!("{} von {} Elementen", s.shown, s.total)
+        tr!("status-filtered", shown = s.shown, total = s.total)
     };
     if s.selected > 0 {
-        t.push_str(&format!(" · {} ausgewählt", s.selected));
-        if s.selected_bytes > 0 {
-            t.push_str(&format!(" ({})", glib::format_size(s.selected_bytes)));
-        }
+        t.push_str(" · ");
+        t.push_str(&if s.selected_bytes > 0 {
+            tr!("status-selected-size", n = s.selected, size = glib::format_size(s.selected_bytes).as_str())
+        } else {
+            tr!("status-selected", n = s.selected)
+        });
     }
     if pane.show_hidden() {
-        t.push_str(" · versteckte sichtbar");
+        t.push_str(" · ");
+        t.push_str(&tr!("status-hidden"));
     }
     t
 }
@@ -1520,17 +1524,17 @@ fn set_state(window: &adw::ApplicationWindow, name: &str, value: glib::Variant) 
 
 pub fn folder_name(f: &gio::File) -> String {
     if f.path().is_some_and(|p| p == glib::home_dir()) {
-        return "Persönlicher Ordner".into();
+        return tr!("place-home");
     }
     if f.parent().is_none()
         && let Some((name, _)) = special_place(f)
     {
-        return name.into();
+        return name;
     }
     f.basename()
         .map(|b| b.to_string_lossy().into_owned())
         .filter(|b| b != "/")
-        .unwrap_or_else(|| if f.has_uri_scheme("file") { "Rechner".into() } else { crate::pathbar::net_root_label(f) })
+        .unwrap_or_else(|| if f.has_uri_scheme("file") { tr!("place-computer") } else { crate::pathbar::net_root_label(f) })
 }
 
 /// Knopf der Kopfleiste (auch der Bereiche der geteilten Ansicht) mit Strichsymbol.
@@ -1577,21 +1581,21 @@ struct CommandBar {
 
 /// Menü „Sortieren“; im Papierkorb mit dessen Spalten.
 fn sort_menu(trash: bool) -> gio::Menu {
-    let columns: &[(&str, &str)] = if trash {
-        &[("Name", "name"), ("Ursprungsort", "origin"), ("Gelöscht", "deleted"), ("Größe", "size")]
+    let columns = if trash {
+        [(tr!("field-name"), "name"), (tr!("field-origin"), "origin"), (tr!("field-deleted"), "deleted"), (tr!("field-size"), "size")]
     } else {
-        &[("Name", "name"), ("Geändert", "modified"), ("Größe", "size"), ("Typ", "type")]
+        [(tr!("field-name"), "name"), (tr!("field-modified"), "modified"), (tr!("field-size"), "size"), (tr!("field-type"), "type")]
     };
     let menu = gio::Menu::new();
     let cols = gio::Menu::new();
     for (label, id) in columns {
-        let item = gio::MenuItem::new(Some(label), None);
+        let item = gio::MenuItem::new(Some(&label), None);
         item.set_action_and_target_value(Some("win.sort-by"), Some(&id.to_variant()));
         cols.append_item(&item);
     }
     menu.append_section(None, &cols);
     let dir = gio::Menu::new();
-    dir.append(Some("Absteigend"), Some("win.sort-desc"));
+    dir.append(Some(&tr!("bar-sort-desc")), Some("win.sort-desc"));
     menu.append_section(None, &dir);
     menu
 }
@@ -1613,10 +1617,10 @@ fn trash_commands(texts: &mut Vec<gtk::Label>) -> gtk::Box {
         }
         b
     };
-    group.append(&button(draw::RESTORE, "Wiederherstellen", "win.restore", "Markiertes an den ursprünglichen Ort zurück", None));
-    group.append(&button(draw::CLOSE, "Endgültig löschen", "win.delete", "Endgültig löschen (Entf)", Some("flat")));
+    group.append(&button(draw::RESTORE, &tr!("action-restore"), "win.restore", &tr!("bar-restore-tip"), None));
+    group.append(&button(draw::CLOSE, &tr!("action-delete-forever"), "win.delete", &tr!("bar-delete-tip"), Some("flat")));
     group.append(&separator());
-    let empty = button(draw::TRASH, "Papierkorb leeren …", "win.empty-trash", "Alles im Papierkorb endgültig löschen", Some("flat"));
+    let empty = button(draw::TRASH, &tr!("action-empty-trash"), "win.empty-trash", &tr!("bar-empty-trash-tip"), Some("flat"));
     empty.add_css_class("dm-danger");
     group.append(&empty);
     group.append(&separator());
@@ -1647,14 +1651,14 @@ fn fill_new_menu(menu: &gio::Menu, templates: &[Template]) {
     }
     menu.remove_all();
     let basic = gio::Menu::new();
-    basic.append(Some("Ordner"), Some("win.new-folder"));
-    basic.append(Some("Leere Datei"), Some("win.new-file"));
+    basic.append(Some(&tr!("new-folder")), Some("win.new-folder"));
+    basic.append(Some(&tr!("new-file")), Some("win.new-file"));
     menu.append_section(None, &basic);
     if dm_core::templates::dir().is_some_and(|d| d.is_dir()) {
         let from = gio::Menu::new();
         add(&from, templates);
-        from.append(Some("Ordner „Vorlagen“ öffnen"), Some("win.open-templates"));
-        menu.append_section(Some("Aus Vorlage"), &from);
+        from.append(Some(&tr!("new-templates-open")), Some("win.open-templates"));
+        menu.append_section(Some(&tr!("new-templates")), &from);
     }
 }
 
@@ -1663,17 +1667,17 @@ fn command_bar() -> CommandBar {
     bar.add_css_class("dm-commandbar");
 
     let mut texts = Vec::new();
-    let (child, text) = labeled(icons::widget(draw::PLUS, 15, 2.0), "Neu");
+    let (child, text) = labeled(icons::widget(draw::PLUS, 15, 2.0), &tr!("bar-new"));
     texts.push(text);
     let new_menu = gio::Menu::new();
     fill_new_menu(&new_menu, &crate::fileops::templates());
     let new_btn = gtk::MenuButton::builder()
         .child(&child)
         .menu_model(&new_menu)
-        .tooltip_text("Neu (Ordner: Strg+Umschalt+N)")
+        .tooltip_text(tr!("bar-new-tip"))
         .build();
     new_btn.add_css_class("dm-new");
-    crate::access::name(&new_btn, "Neu");
+    crate::access::name(&new_btn, &tr!("bar-new"));
     // Vorlagen: einmal gleich, dann bei jedem Öffnen neu lesen (das Menü zieht nach, falls sich etwas geändert hat)
     let reload = move || {
         let menu = new_menu.clone();
@@ -1696,14 +1700,14 @@ fn command_bar() -> CommandBar {
     cmds.append(&separator());
 
     for (icon, tip, action) in [
-        (draw::CUT, "Ausschneiden (Strg+X)", Some("win.cut")),
-        (draw::COPY, "Kopieren (Strg+C)", Some("win.copy")),
-        (draw::PASTE, "Einfügen (Strg+V)", Some("win.paste")),
-        (draw::RENAME, "Umbenennen (F2)", Some("win.rename")),
-        (draw::TRASH, "In den Papierkorb (Entf)", Some("win.trash")),
+        (draw::CUT, tr!("bar-cut"), Some("win.cut")),
+        (draw::COPY, tr!("bar-copy"), Some("win.copy")),
+        (draw::PASTE, tr!("bar-paste"), Some("win.paste")),
+        (draw::RENAME, tr!("bar-rename"), Some("win.rename")),
+        (draw::TRASH, tr!("bar-trash"), Some("win.trash")),
     ] {
         let b = gtk::Button::new();
-        line_button(&b, icon, 17, 1.8, tip);
+        line_button(&b, icon, 17, 1.8, &tip);
         b.add_css_class("flat");
         // Der Fokus bleibt in der Liste, auf die sich der Befehl bezieht
         b.set_focus_on_click(false);
@@ -1718,27 +1722,27 @@ fn command_bar() -> CommandBar {
     let trash_cmds = trash_commands(&mut texts);
     bar.append(&trash_cmds);
 
-    let (child, text) = labeled(icons::widget(draw::SORT, 16, 1.8), "Sortieren");
+    let (child, text) = labeled(icons::widget(draw::SORT, 16, 1.8), &tr!("bar-sort"));
     let sort_label = text;
-    let sort_btn = gtk::MenuButton::builder().child(&child).menu_model(&sort_menu(false)).tooltip_text("Sortieren").build();
-    crate::access::name(&sort_btn, "Sortieren");
+    let sort_btn = gtk::MenuButton::builder().child(&child).menu_model(&sort_menu(false)).tooltip_text(tr!("bar-sort")).build();
+    crate::access::name(&sort_btn, &tr!("bar-sort"));
     sort_btn.add_css_class("flat");
     bar.append(&sort_btn);
 
     let filter_menu = gio::Menu::new();
-    filter_menu.append(Some("Versteckte Dateien anzeigen"), Some("win.hidden"));
+    filter_menu.append(Some(&tr!("menu-hidden")), Some("win.hidden"));
     let kinds = gio::Menu::new();
     for k in KindFilter::ALL {
-        let item = gio::MenuItem::new(Some(k.label()), None);
+        let item = gio::MenuItem::new(Some(&k.label()), None);
         item.set_action_and_target_value(Some("win.kind"), Some(&k.id().to_variant()));
         kinds.append_item(&item);
     }
-    filter_menu.append_section(Some("Dateiart"), &kinds);
-    let (child, filter_label) = labeled(icons::widget(draw::FILTER, 16, 1.8), "Filter");
+    filter_menu.append_section(Some(&tr!("bar-filter-kind")), &kinds);
+    let (child, filter_label) = labeled(icons::widget(draw::FILTER, 16, 1.8), &tr!("bar-filter"));
     let filter_btn = gtk::MenuButton::builder()
         .child(&child)
         .menu_model(&filter_menu)
-        .tooltip_text("Filter: versteckte Dateien (Strg+H), Dateiart")
+        .tooltip_text(tr!("bar-filter-tip"))
         .build();
     filter_btn.add_css_class("flat");
     bar.append(&filter_btn);
@@ -1748,16 +1752,16 @@ fn command_bar() -> CommandBar {
     extract.append(&separator());
     let child = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     child.append(&icons::widget(draw::EXTRACT, 16, 1.8));
-    let text = gtk::Label::new(Some("Entpacken"));
+    let text = gtk::Label::new(Some(&tr!("action-extract")));
     child.append(&text);
     texts.push(text);
     let b = gtk::Button::builder()
         .child(&child)
         .action_name("win.extract")
-        .tooltip_text("Hier entpacken (anderer Ordner: Rechtsklick, „Entpacken nach …“)")
+        .tooltip_text(tr!("bar-extract-tip"))
         .focus_on_click(false)
         .build();
-    crate::access::name(&b, "Entpacken");
+    crate::access::name(&b, &tr!("action-extract"));
     b.add_css_class("flat");
     extract.append(&b);
     extract.set_visible(false);
@@ -1770,12 +1774,12 @@ fn command_bar() -> CommandBar {
     let views = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     views.add_css_class("dm-viewswitch");
     for (icon, tip, id) in [
-        (draw::DETAILS, "Details (Strg+1)", "details"),
-        (draw::LIST, "Liste (Strg+2)", "list"),
-        (draw::APPS, "Symbole (Strg+3)", "icons"),
+        (draw::DETAILS, tr!("bar-details"), "details"),
+        (draw::LIST, tr!("bar-list"), "list"),
+        (draw::APPS, tr!("bar-icons"), "icons"),
     ] {
         let b = gtk::ToggleButton::new();
-        line_button(&b, icon, 16, 1.8, tip);
+        line_button(&b, icon, 16, 1.8, &tip);
         b.set_action_name(Some("win.view"));
         b.set_action_target_value(Some(&id.to_variant()));
         views.append(&b);
@@ -1783,12 +1787,12 @@ fn command_bar() -> CommandBar {
     bar.append(&views);
 
     let preview = gtk::ToggleButton::builder().action_name("win.preview").build();
-    line_button(&preview, draw::PREVIEW, 17, 1.8, "Vorschau (Alt+P)");
+    line_button(&preview, draw::PREVIEW, 17, 1.8, &tr!("bar-preview"));
     preview.add_css_class("flat");
     preview.add_css_class("dm-toggle");
     bar.append(&preview);
     let split = gtk::ToggleButton::builder().action_name("win.split").build();
-    line_button(&split, draw::SPLIT, 17, 1.8, "Geteilte Ansicht (F3)");
+    line_button(&split, draw::SPLIT, 17, 1.8, &tr!("bar-split"));
     split.add_css_class("flat");
     split.add_css_class("dm-toggle");
     bar.append(&split);
@@ -1864,7 +1868,7 @@ fn add_actions(win: &Rc<Win>) {
         adw::AboutDialog::builder()
             .application_name("openfileman")
             .application_icon(crate::APP_ID)
-            .comments("Dateimanager für Zorin OS, GTK4 und libadwaita.")
+            .comments(tr!("about-comments"))
             .version(env!("CARGO_PKG_VERSION"))
             .license_type(gtk::License::Custom)
             .license("MIT OR Apache-2.0")
@@ -2043,7 +2047,7 @@ fn add_actions(win: &Rc<Win>) {
                     w.ops.toast(&e);
                 }
             }
-            None => w.ops.toast("Dieser Ort lässt sich nicht im Terminal öffnen"),
+            None => w.ops.toast(&tr!("toast-no-terminal")),
         }
     });
     // Markiertes Programm oder Skript im Terminal ausführen (Kontextmenü, nur dort angeboten)
@@ -2052,7 +2056,7 @@ fn add_actions(win: &Rc<Win>) {
         let ops = w.ops.clone();
         glib::spawn_future_local(async move {
             if crate::launch::detect(&file).await.is_none() {
-                ops.toast("Diese Datei ist nicht ausführbar");
+                ops.toast(&tr!("toast-not-executable"));
             } else if let Some(p) = file.path()
                 && let Err(e) = crate::launch::run_in_terminal(&p)
             {
@@ -2069,7 +2073,7 @@ fn add_actions(win: &Rc<Win>) {
             sel.iter().map(|(f, _)| f.parse_name().to_string()).collect()
         };
         w.window.clipboard().set_text(&paths.join("\n"));
-        w.ops.toast(&if paths.len() == 1 { "Pfad kopiert".to_string() } else { format!("{} Pfade kopiert", paths.len()) });
+        w.ops.toast(&tr!("toast-path-copied", n = paths.len()));
     });
     add("extract", |w| crate::fileops::extract(&w.ops, &w.pane()));
     add("extract-to", |w| crate::fileops::extract_to(&w.ops, &w.pane()));

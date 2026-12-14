@@ -1026,8 +1026,9 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
        Fehler, mehrere Aufträge, zwei Fenster, Beenden, Schalter aus, Komprimieren, Entpacken; hell, dunkel, hoher Kontrast, Schrift 150 %,
        Namen für Vorleseprogramme. Nicht geprüft: Maus, Netzlaufwerk, USB-Stick.
      - *Prüfhilfe:* `DM_FORTSCHRITT=laeuft|kompakt|pause|frage|mehrere|fehler|zaehlt|umbenennen` zeigt einen Zustand mit erfundenen Angaben.
-     - *Offen, Abweichung vom Entwurf* (erst nach v0.4.1 bemerkt): Laut Notiz auf der Leinwand holt der Knopf „Übertragungen“ das Fenster nach „Im
-       Hintergrund“ zurück. Bisher öffnet er nur die Karte. Vorschlag: Knopf in der Karte, der das Fenster wieder öffnet.
+     - *Fenster zurückholen* (2026-12-13, nach v0.4.1): Laut Notiz auf der Leinwand holt der Knopf „Übertragungen“ das Fenster nach „Im Hintergrund“
+       zurück. Er öffnet weiter die Karte (auch für Rückgängig und Verlauf), dort steht jetzt „Fenster zeigen“, solange etwas läuft und das Fenster zu
+       ist. Der Knopf selbst ist nicht im Entwurf der Karte, dem Nutzer zu melden.
 
 8. **Mehrsprachige Oberfläche** (Wunsch des Nutzers 2026-12-13, nach 7.8 und vor 7.7c; „go“ am selben Tag, schrittweise).
    Anlass: Das Repo ist öffentlich, die Oberfläche gibt es nur auf Deutsch.
@@ -1056,7 +1057,16 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      - *Entwurfsbild „Sprache“* auf der Leinwand (`EinstellungenSprache`), **noch nicht abgenommen:** eigene Gruppe oben in „Allgemein“, Vorgabe „Wie
        das System (Deutsch)“, Knopf „Neu starten“ nach der Auswahl. Ohne den Knopf gälte die Auswahl im Hintergrundbetrieb erst nach der Anmeldung.
    - 8.2 **Hauptfenster:** Kopf- und Befehlsleiste, Seitenleiste, Dateiliste, Kontextmenüs, Vorschau, Statusleiste, Vorlesenamen, Tastenkürzel
-     („Strg“/„Ctrl“).
+     („Strg“/„Ctrl“). **Umgesetzt 2026-12-13**, Test durch den Nutzer offen:
+     - *Kataloge:* `window.ftl` und `sidebar.ftl` neu, gemeinsame Wörter (Aktionen, Orte, Dateiarten, Tasten) in `common.ftl`. Kürzel stehen im
+       Programm sprachneutral („Ctrl+Shift+C“), `shortcuts::spell` macht daraus „Strg+Umschalt+C“; in Hinweistexten stehen sie im Katalog.
+     - *Logik ohne Textvergleiche:* Netzzeilen prüfen die Erreichbarkeit statt des Worts „offline“.
+     - *Schnellzugriff* wie im Entwurf: drei gleich breite Spalten über die ganze Breite. Vorher richtete sich die Breite nach dem längsten Namen,
+       mit kurzen englischen Namen rückte alles nach links; auf Deutsch stehen die Kacheln dadurch etwas weiter auseinander.
+     - *Geprüft:* Deutsch gegen 0.4.1 im Bildvergleich gleich bis auf die Kacheln (davor aufgenommen, einzige Abweichung 5 px am Rollbalken); Englisch
+       angesehen: Ordner, Menüs, Mehrfachauswahl, geteilt, Papierkorb, Tastenkürzel, Schrift 150 %; 680 px passt unter Wayland in beiden Sprachen.
+       Nicht geprüft: Englisch mit verbundenen Netzlaufwerken und USB-Stick.
+     - *Auf Englisch noch deutsch:* Vergleichsleiste, Schnellansicht, Übertragungen, Dialoge, Sofortsuche (8.3), Datum und Dezimalkomma (8.4).
    - 8.3 **Dialoge und Kern:** Dateioperationen, Übertragungen, Umbenennen, Eigenschaften, Vergleich, Schnellansicht, Netz, Sofortsuche,
      Meldungen aus `dm-core` (dort Fehlerarten statt fertiger Sätze, wo das Programm sie auswertet).
    - 8.4 **Formate, Suche, Englisch:** Datum, Uhrzeit, Zahlen und Sortierung nach der Region des Systems. Kurzsyntax der Suche: deutsche und

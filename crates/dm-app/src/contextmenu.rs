@@ -9,19 +9,20 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use dm_core::templates::Template;
+use dm_i18n::tr;
 use gtk::{gdk, gio, glib};
 
 use crate::icons::{self, draw};
 use crate::launch::Program;
 use crate::pane::Pane;
 
-/// Eine Zeile: Symbol (Pfad aus [`draw`], leer: nur Abstand), Text, Kürzel rechts.
+/// Eine Zeile: Symbol (Pfad aus [`draw`], leer: nur Abstand), Text, Kürzel rechts (wie in [`crate::shortcuts::spell`]).
 pub(crate) fn item(icon: &str, label: &str, key: &str) -> gtk::Button {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     b.append(&icons::widget(icon, 16, 1.8));
     b.append(&gtk::Label::builder().label(label).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build());
     if !key.is_empty() {
-        let k = gtk::Label::new(Some(key));
+        let k = gtk::Label::new(Some(&crate::shortcuts::spell(key)));
         k.add_css_class("dm-menu-key");
         b.append(&k);
     }
@@ -132,23 +133,23 @@ fn show(
         // Papierkorb (7.1): nur, was dort geht. In einem Ordner darin lässt sich nur ansehen
         if on_item && !sel.is_empty() {
             let top = if pane.is_trash_root() {
-                action_item(draw::RESTORE, "Wiederherstellen", "", "win.restore")
+                action_item(draw::RESTORE, &tr!("action-restore"), "", "win.restore")
             } else {
-                action_item(draw::OPEN, "Öffnen", "Enter", "win.open")
+                action_item(draw::OPEN, &tr!("action-open"), "Enter", "win.open")
             };
             main.append(&top);
             first = top;
-            main.append(&action_item(draw::EYE, "Schnellansicht", "Leertaste", "win.quick-look"));
+            main.append(&action_item(draw::EYE, &tr!("action-quick-look"), "Space", "win.quick-look"));
             if pane.is_trash_root() {
                 main.append(&separator());
-                let del = action_item(draw::CLOSE, "Endgültig löschen …", "Entf", "win.delete");
+                let del = action_item(draw::CLOSE, &tr!("action-delete-forever-more"), "Del", "win.delete");
                 del.add_css_class("dm-danger");
                 main.append(&del);
             }
             main.append(&separator());
-            main.append(&action_item(draw::INFO, "Eigenschaften", "Alt+Enter", "win.properties"));
+            main.append(&action_item(draw::INFO, &tr!("action-properties"), "Alt+Enter", "win.properties"));
         } else {
-            first = action_item(draw::TRASH, "Papierkorb leeren …", "", "win.empty-trash");
+            first = action_item(draw::TRASH, &tr!("action-empty-trash"), "", "win.empty-trash");
             first.add_css_class("dm-danger");
             main.append(&first);
         }
@@ -157,10 +158,10 @@ fn show(
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         bar.set_homogeneous(true);
         bar.add_css_class("dm-quickbar");
-        bar.append(&quick(draw::CUT, "Ausschneiden", "win.cut"));
-        bar.append(&quick(draw::COPY, "Kopieren", "win.copy"));
-        bar.append(&quick(draw::RENAME, "Umbenennen", "win.rename"));
-        bar.append(&quick(draw::TRASH, "Löschen", "win.trash"));
+        bar.append(&quick(draw::CUT, &tr!("action-cut"), "win.cut"));
+        bar.append(&quick(draw::COPY, &tr!("action-copy"), "win.copy"));
+        bar.append(&quick(draw::RENAME, &tr!("action-rename"), "win.rename"));
+        bar.append(&quick(draw::TRASH, &tr!("action-delete"), "win.trash"));
         main.append(&bar);
 
         let dirs = sel.iter().filter(|(_, e)| e.is_dir()).count();
@@ -169,22 +170,22 @@ fn show(
         let (default, apps) = if same_type { crate::launch::apps_for(&first_type) } else { (None, Vec::new()) };
         // „Öffnen mit „Bildbetrachter““ bzw. bei Ordnern „Öffnen“
         let open_label = match (&default, dirs) {
-            (_, n) if n == sel.len() => "Öffnen".to_string(),
-            (Some(app), _) => format!("Öffnen mit „{}“", app.display_name()),
-            (None, _) => "Öffnen".to_string(),
+            (_, n) if n == sel.len() => tr!("action-open"),
+            (Some(app), _) => tr!("context-open-app", app = app.display_name().as_str()),
+            (None, _) => tr!("action-open"),
         };
         // Programm: Enter führt es aus; ein Skript öffnet Enter im Editor, ausführen geht im Terminal
         let open = match program {
-            Some(Program::Binary) => action_item(draw::PLAY, "Ausführen", "Enter", "win.open"),
+            Some(Program::Binary) => action_item(draw::PLAY, &tr!("action-run"), "Enter", "win.open"),
             _ => action_item(draw::OPEN, &open_label, "Enter", "win.open"),
         };
         main.append(&open);
         first = open.clone();
         if program.is_some() {
-            main.append(&action_item(draw::TERMINAL, "Im Terminal ausführen", "", "win.run-terminal"));
+            main.append(&action_item(draw::TERMINAL, &tr!("action-run-terminal"), "", "win.run-terminal"));
         }
         if !apps.is_empty() {
-            let more = item(draw::APPS, "Öffnen mit …", "›");
+            let more = item(draw::APPS, &tr!("action-open-with-more"), "›");
             main.append(&more);
             let files: Vec<gio::File> = sel.iter().map(|(f, _)| f.clone()).collect();
             let page = apps_page(&main, ctx, apps, default, files);
@@ -193,48 +194,48 @@ fn show(
             apps_box = Some(page);
         } else if dirs == 0 && same_type {
             // noch keine passende Anwendung bekannt: gleich alle zur Wahl
-            main.append(&other_app("Öffnen mit …", ctx, sel.iter().map(|(f, _)| f.clone()).collect()));
+            main.append(&other_app(&tr!("action-open-with-more"), ctx, sel.iter().map(|(f, _)| f.clone()).collect()));
         }
         // Bei Dateien grau (die Aktion gilt nur für Ordner), damit das Menü immer gleich aussieht
-        main.append(&action_item(draw::TAB, "In neuem Tab öffnen", "Mittelklick", "win.open-tab"));
-        main.append(&action_item(draw::TERMINAL, "Im Terminal öffnen", "", "win.terminal"));
+        main.append(&action_item(draw::TAB, &tr!("action-open-tab"), "MiddleClick", "win.open-tab"));
+        main.append(&action_item(draw::TERMINAL, &tr!("action-open-terminal"), "", "win.terminal"));
         main.append(&separator());
-        main.append(&action_item(draw::LINK, "Pfad kopieren", "Strg+Umschalt+C", "win.copy-path"));
-        main.append(&action_item(draw::OTHER_PANE, "In anderen Bereich kopieren", "Umschalt+F5", "win.copy-to-other"));
-        main.append(&action_item(draw::DUPLICATE, "Duplizieren", "Strg+D", "win.duplicate"));
-        main.append(&action_item(draw::SYMLINK, "Verknüpfung erstellen", "Strg+M", "win.link"));
-        main.append(&action_item(draw::COMPRESS, "Komprimieren …", "", "win.compress"));
+        main.append(&action_item(draw::LINK, &tr!("action-copy-path"), "Ctrl+Shift+C", "win.copy-path"));
+        main.append(&action_item(draw::OTHER_PANE, &tr!("action-copy-other"), "Shift+F5", "win.copy-to-other"));
+        main.append(&action_item(draw::DUPLICATE, &tr!("action-duplicate"), "Ctrl+D", "win.duplicate"));
+        main.append(&action_item(draw::SYMLINK, &tr!("action-link"), "Ctrl+M", "win.link"));
+        main.append(&action_item(draw::COMPRESS, &tr!("action-compress"), "", "win.compress"));
         if crate::fileops::all_archives(&sel) {
-            main.append(&action_item(draw::EXTRACT, "Hier entpacken", "", "win.extract"));
-            main.append(&action_item(draw::FOLDER, "Entpacken nach …", "", "win.extract-to"));
+            main.append(&action_item(draw::EXTRACT, &tr!("action-extract-here"), "", "win.extract"));
+            main.append(&action_item(draw::FOLDER, &tr!("action-extract-to"), "", "win.extract-to"));
         }
         main.append(&separator());
-        main.append(&action_item(draw::INFO, "Eigenschaften", "Alt+Enter", "win.properties"));
+        main.append(&action_item(draw::INFO, &tr!("action-properties"), "Alt+Enter", "win.properties"));
     } else {
         // Ins Leere: Menü für den angezeigten Ordner
-        let new_folder = action_item(draw::NEW_FOLDER, "Neuer Ordner …", "Strg+Umschalt+N", "win.new-folder");
+        let new_folder = action_item(draw::NEW_FOLDER, &tr!("context-new-folder"), "Ctrl+Shift+N", "win.new-folder");
         main.append(&new_folder);
         first = new_folder.clone();
-        main.append(&action_item(draw::NEW_FILE, "Neue leere Datei …", "", "win.new-file"));
+        main.append(&action_item(draw::NEW_FILE, &tr!("context-new-file"), "", "win.new-file"));
         let templates = crate::fileops::templates();
         if !templates.is_empty() && !pane.is_virtual() {
-            let more = item(draw::TEMPLATE, "Neu aus Vorlage …", "›");
+            let more = item(draw::TEMPLATE, &tr!("context-new-template-more"), "›");
             main.append(&more);
             let page = templates_page(&main, &templates);
             let pg = page.clone();
             more.connect_clicked(move |b| show_page(b, &pg));
             apps_box = Some(page);
         }
-        main.append(&action_item(draw::PASTE, "Einfügen", "Strg+V", "win.paste"));
+        main.append(&action_item(draw::PASTE, &tr!("action-paste"), "Ctrl+V", "win.paste"));
         main.append(&separator());
-        main.append(&action_item(draw::TERMINAL, "Im Terminal öffnen", "", "win.terminal"));
-        main.append(&action_item(draw::LINK, "Pfad kopieren", "Strg+Umschalt+C", "win.copy-path"));
-        let hidden = gtk::CheckButton::with_label("Versteckte Dateien zeigen");
+        main.append(&action_item(draw::TERMINAL, &tr!("action-open-terminal"), "", "win.terminal"));
+        main.append(&action_item(draw::LINK, &tr!("action-copy-path"), "Ctrl+Shift+C", "win.copy-path"));
+        let hidden = gtk::CheckButton::with_label(&tr!("context-hidden"));
         hidden.set_action_name(Some("win.hidden"));
         hidden.add_css_class("dm-menu-check");
         main.append(&hidden);
         main.append(&separator());
-        main.append(&action_item(draw::INFO, "Eigenschaften", "Alt+Enter", "win.properties"));
+        main.append(&action_item(draw::INFO, &tr!("action-properties"), "Alt+Enter", "win.properties"));
     }
 
     open_at(&root, &rect, &main);
@@ -386,7 +387,7 @@ fn templates_page(main: &gtk::Box, templates: &[Template]) -> gtk::Box {
     add(&list, templates, "");
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
     page.set_width_request(310);
-    page.append(&back_item(main, "Neu aus Vorlage"));
+    page.append(&back_item(main, &tr!("context-new-template")));
     page.append(&separator());
     page.append(&long_list(&list));
     page
@@ -422,7 +423,7 @@ fn apps_page(
     let other = files.clone();
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
     page.set_width_request(310);
-    page.append(&back_item(main, "Öffnen mit"));
+    page.append(&back_item(main, &tr!("action-open-with")));
     page.append(&separator());
     let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
     for app in apps {
@@ -435,7 +436,7 @@ fn apps_page(
         b.append(&icon);
         b.append(&gtk::Label::builder().label(app.display_name()).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build());
         if default.as_ref().is_some_and(|d| d.equal(&app)) {
-            let k = gtk::Label::new(Some("Standard"));
+            let k = gtk::Label::new(Some(&tr!("context-default-app")));
             k.add_css_class("dm-menu-key");
             b.append(&k);
         }
@@ -454,7 +455,7 @@ fn apps_page(
     }
     page.append(&long_list(&list));
     page.append(&separator());
-    page.append(&other_app("Andere Anwendung, Standard ändern …", ctx, other));
+    page.append(&other_app(&tr!("action-other-app"), ctx, other));
     page
 }
 

@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use adw::prelude::*;
+use dm_i18n::tr;
 use gtk::{gio, glib};
 
 use crate::icons::{self, draw};
@@ -42,7 +43,7 @@ impl PathBar {
             let adj = adj.clone();
             glib::idle_add_local_once(move || adj.set_value(adj.upper() - adj.page_size()));
         });
-        let hint = gtk::Label::new(Some("Klick ins Leere: Pfad als Text (Strg+L)"));
+        let hint = gtk::Label::new(Some(&tr!("path-hint")));
         hint.add_css_class("dm-hint");
         hint.add_css_class("dim-label");
 
@@ -54,7 +55,7 @@ impl PathBar {
 
         let entry = gtk::Entry::builder()
             .hexpand(true)
-            .placeholder_text("Pfad oder Adresse, z. B. ~/Dokumente, smb://…, sftp://…")
+            .placeholder_text(tr!("path-placeholder"))
             .build();
         entry.add_css_class("dm-pathentry");
 
@@ -241,7 +242,7 @@ fn segments(file: &gio::File) -> (&'static str, Vec<(String, gio::File)>) {
     let mut icon = if local { draw::DISK } else { draw::SERVER };
     while let Some(f) = cur {
         if local && f.equal(&home) {
-            chain.push(("Persönlicher Ordner".to_string(), f));
+            chain.push((tr!("place-home"), f));
             icon = draw::HOME;
             break;
         }
@@ -249,12 +250,12 @@ fn segments(file: &gio::File) -> (&'static str, Vec<(String, gio::File)>) {
         if parent.is_none()
             && let Some((name, special_icon)) = special_place(&f)
         {
-            chain.push((name.to_string(), f));
+            chain.push((name, f));
             icon = special_icon;
             break;
         }
         let label = match &parent {
-            None if local => "Rechner".to_string(),
+            None if local => tr!("place-computer"),
             None => net_root_label(&f),
             Some(_) => f.basename().map(|b| b.to_string_lossy().into_owned()).unwrap_or_default(),
         };
@@ -289,15 +290,15 @@ pub fn net_root_label(f: &gio::File) -> String {
     let Some(host) = u.host().map(|h| h.to_string()).filter(|h| !h.is_empty()) else { return f.uri().to_string() };
     let path = u.path();
     let share = glib::Uri::unescape_string(path.trim_matches('/'), None::<&str>).map(|s| s.to_string()).unwrap_or_default();
-    if share.is_empty() { host } else { format!("{share} auf {host}") }
+    if share.is_empty() { host } else { tr!("place-share", share = share, host = host) }
 }
 
 /// Besondere Orte ohne Pfad: Beschriftung und Symbol.
-pub fn special_place(file: &gio::File) -> Option<(&'static str, &'static str)> {
+pub fn special_place(file: &gio::File) -> Option<(String, &'static str)> {
     if file.has_uri_scheme("recent") {
-        Some(("Zuletzt verwendet", draw::RECENT))
+        Some((tr!("place-recent"), draw::RECENT))
     } else if file.has_uri_scheme("trash") {
-        Some(("Papierkorb", draw::TRASH))
+        Some((tr!("place-trash"), draw::TRASH))
     } else {
         None
     }

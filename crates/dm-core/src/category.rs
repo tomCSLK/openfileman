@@ -91,15 +91,15 @@ impl KindFilter {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::All => "Alle Dateiarten",
-            Self::Folders => "Ordner",
-            Self::Images => "Bilder",
-            Self::Documents => "Dokumente",
-            Self::Audio => "Audio",
-            Self::Video => "Videos",
-            Self::Archives => "Archive",
+            Self::All => dm_i18n::tr!("kind-all"),
+            Self::Folders => dm_i18n::tr!("kind-folders"),
+            Self::Images => dm_i18n::tr!("kind-images"),
+            Self::Documents => dm_i18n::tr!("kind-documents"),
+            Self::Audio => dm_i18n::tr!("kind-audio"),
+            Self::Video => dm_i18n::tr!("kind-video"),
+            Self::Archives => dm_i18n::tr!("kind-archives"),
         }
     }
 

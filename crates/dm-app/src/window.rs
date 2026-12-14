@@ -561,11 +561,11 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
                 left.push((Rc::downgrade(&p), inside));
             }
         }
-        Box::new(move |root| {
+        Box::new(move |root, keep| {
             for (p, inside) in left {
                 // Wer inzwischen woanders ist, bleibt dort
                 if let Some(p) = p.upgrade().filter(|p| p.location().equal(&home)) {
-                    p.navigate(if inside.as_os_str().is_empty() { root.clone() } else { root.resolve_relative_path(inside) });
+                    p.navigate(if !keep || inside.as_os_str().is_empty() { root.clone() } else { root.resolve_relative_path(inside) });
                 }
             }
         })

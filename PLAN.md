@@ -993,8 +993,24 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
        Geprüft am echten UDisks2, nur mit Abbildern (FAT32, ext4, NTFS; exFAT nur die Meldung). **Nicht im Entwurf.**
      - Paketliste ergänzt (Nutzer, 2026-12-13): empfohlen jetzt auch `7zip-rar`, HEIC/AVIF, WebP, SVG, UDisks2, `dosfstools`,
        `ntfs-3g`. Beim Nutzer fehlten nur `exfatprogs` und `7zip-rar`. **RAR entpacken ist weiter ungeprüft** (kein Testarchiv).
-     - 7.7c **Wechseldatenträger formatieren**, später, eigenes „go“: `Block.Format` über UDisks2, nur Wechseldatenträger, mit deutlicher
-       Rückfrage (Name, Größe, Inhalt geht verloren). Prüfen nur an künstlichen Abbildern, nie an echten Geräten.
+     - 7.7c **Wechseldatenträger formatieren**, „go“ 2026-12-14, umgesetzt am selben Tag (`formatdrive.rs`, `drives.rs`, Entscheidungen in
+       `dm-core/disks.rs`), als Testpaket vom Nutzer angenommen. **Nicht im Entwurf.** Erschienen als v0.5.2.
+       *Bedienung:* „Formatieren …“ (rot) im Kontextmenü der Seitenleiste, nur Wechseldatenträger. Dialog mit Laufwerk, Größe, belegtem Platz,
+       Dateisystem (FAT32, exFAT, NTFS, ext4; vorbelegt das bisherige, sonst FAT32 bis 32 GB, darüber exFAT) und Bezeichnung (Regeln wie 7.7b).
+       Danach eine zweite Frage mit Name, Größe und dem, was verloren geht; vorbelegt ist „Abbrechen“. Während es läuft, steht „nicht abziehen“ da,
+       „Im Hintergrund“ schließt nur den Dialog; Beenden fragt nach. Nur Schnellformatierung, der Dialog sagt, dass alte Daten nicht überschrieben werden.
+       *Ganzer Datenträger:* Schalter, wenn es mehrere Partitionen oder ungenutzten Platz gibt; die Frage nennt alle Teile. Neu angelegt wird eine
+       Partitionstabelle (MBR, ab 2 TiB GPT) mit einer Partition. Bei aufgespielten ISO-Abbildern und leeren Sticks geht nur das.
+       *Dazugekommen:* Leere oder unlesbare Sticks stehen jetzt als „nicht lesbar“ in der Seitenleiste (vorher unsichtbar), Klick öffnet den Dialog.
+       Sonst wäre ein Stick nach einem gescheiterten Formatieren verschwunden.
+       *Sicherungen:* nie feste Platten, CD-Laufwerke, Schreibgeschütztes oder etwas, das außerhalb von `/media`, `/run/media`, `/mnt` eingehängt ist
+       (laufendes System auf USB). Vor dem Aushängen und unmittelbar vor dem Formatieren muss noch derselbe Datenträger stecken (Zeit des Einsteckens,
+       Größe, UUID, alle Partitionen), sonst bricht es ab. Scheitert es vorher, kommt das Laufwerk zurück und die Bereiche in ihren Ordner.
+       Verschlüsselte Sticks (LUKS) werden gesperrt und überschrieben; verschlüsselt anlegen geht nicht.
+       *Geprüft* an einem nachgebildeten UDisks2 (eigener Systembus, eigener Namensraum, `mkfs` auf Abbilddateien, echtes gvfs), mit echter Maus und Tasten:
+       alle vier Dateisysteme, ganzer Datenträger, leer, ISO, LUKS, Stickwechsel an zwei Stellen, belegtes Laufwerk, fehlendes Paket,
+       fehlende Rechte, Fehler in `mkfs` und Tabelle, Schreibschutz, Beenden; 680 px, Schrift 150 %, dunkel, hoher Kontrast, Englisch.
+       Am echten UDisks2 nur gesehen: Eingehängtes lehnt er ab, ohne etwas zu ändern. **Von Claude nicht geprüft: echter Stick, „Trotzdem aushängen“.**
      Beim Prüfen gefunden: GNOME Shell 46 stürzt in der Testsitzung ab, wenn ein Programm mit offenem Menü hart beendet wird (auch
      mit 0.3.2). Strg+Q und Alt+F4 lösen es nicht aus, das offene Menü nimmt sie nicht an. Die Prüfhilfe schließt Menüs jetzt vorher.
    Nicht enthalten, nur auf Wunsch: mehrteilige Archive, Lesezeichen in der Seitenleiste (2026-12-11 nicht gewählt).

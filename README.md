@@ -24,6 +24,7 @@ folders side by side, works entirely from the keyboard and does not freeze when 
 - **File operations in the background** with a transfer queue, a progress window, conflict questions, undo and redo, batch renaming,
   templates, compressing and extracting.
 - **Trash** with restore, original location and deletion date.
+- **Removable drives:** mount, eject, rename and format (FAT32, exFAT, NTFS, ext4). Fixed disks are left alone.
 - **Network folders** via SMB, SFTP, WebDAV and FTP. Servers are probed first, so an offline one fails within seconds
   instead of blocking the window. Servers in the local network are found automatically.
 - **Three views** (details, list, icons) with thumbnails, a folder tree and a preview pane, light and dark.

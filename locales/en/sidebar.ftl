@@ -1,4 +1,4 @@
-# Sidebar: places, drives, network, context menus; renaming drives
+# Sidebar: places, drives, network, context menus; renaming and formatting drives
 
 side-name = Places
 side-quick = Quick access
@@ -89,3 +89,59 @@ label-forbidden = The character “{ $c }” is not allowed.
 label-fat-char = The character “{ $c }” does not work on FAT.
 label-too-long = At most { $n } characters.
 label-too-long-bytes = At most { $n } characters, accented letters count twice.
+
+## Formatting drives
+
+action-format-more = Format…
+# Row in the sidebar: a drive without a readable file system
+side-blank = not readable
+side-blank-tip = There is nothing on it that can be opened. Click to format it.
+format-title = Format drive
+format-go = Format
+# $size: size of the drive
+format-size = { $size }
+# $label: current label
+format-size-label = { $size } · “{ $label }”
+format-used = { $used } used
+format-drive = Removable drive
+format-whole = Set up the whole device again
+# $size: size of the whole device
+format-whole-sub = Not just this part: erase everything and turn it into a single drive with { $size }
+format-system-kind = File system
+format-about-vfat = For almost any device, including cars, TVs and cameras. Single files up to 4 GB.
+format-about-exfat = For Windows, Mac and Linux, large files included.
+format-about-ntfs = Mainly for Windows.
+format-about-ext4 = Linux only. Keeps permissions and owners.
+format-label = Label
+# $fs: file system, $package: Debian package
+format-package = { $fs } needs the package “{ $package }”. Install it in a terminal with: sudo apt install { $package }
+format-note = Formatting deletes all files on the drive. It is quick but does not overwrite the old data: special programs may still be able to read some of it.
+format-ask = Format “{ $name }”?
+# $name: vendor and model, $size: size
+format-ask-drive = { $name }, { $size }
+format-ask-body = All files on it will be lost for good. This cannot be undone.
+format-ask-body-used = All files on it ({ $used }) will be lost for good. This cannot be undone.
+# $parts: list, e.g. “EFI” (4 MB), unnamed (3 GB)
+format-ask-parts = The whole device is set up again, these parts are deleted as well: { $parts }
+format-part = “{ $label }” ({ $size })
+format-part-unnamed = unnamed ({ $size })
+format-running = Formatting “{ $name }”…
+format-running-sub = This takes a while on large drives. Please do not unplug the drive.
+format-already = This drive is being formatted right now.
+format-done = “{ $name }” has been formatted
+format-done-unnamed = The drive has been formatted
+# $error: reason
+format-done-not-mounted = { $done }, but it could not be mounted: { $error }
+format-failed = Formatting did not work
+# $error: technical reason
+format-reason = Reason: { $error }
+format-failed-kept = The drive is unchanged.
+format-failed-lost = The drive is probably not readable now. You can format it again from the sidebar.
+format-not-here = Formatting does not work here: { $error }
+format-only-removable = it is not a removable drive
+format-read-only = the drive is write-protected
+format-system = the running system uses this drive
+format-changed = The drive has been swapped or changed in the meantime. Nothing was formatted.
+quit-format-title = A drive is still being formatted
+quit-format-body = If openfileman quits now, the drive may not be readable afterwards and has to be formatted again.
+quit-format-now = Quit anyway

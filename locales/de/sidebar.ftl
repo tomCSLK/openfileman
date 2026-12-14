@@ -1,4 +1,4 @@
-# Seitenleiste: Orte, Laufwerke, Netz, Kontextmenüs; Laufwerke umbenennen
+# Seitenleiste: Orte, Laufwerke, Netz, Kontextmenüs; Laufwerke umbenennen und formatieren
 
 side-name = Orte
 side-quick = Schnellzugriff
@@ -89,3 +89,59 @@ label-forbidden = Das Zeichen „{ $c }“ ist nicht erlaubt.
 label-fat-char = Das Zeichen „{ $c }“ geht bei FAT nicht.
 label-too-long = Höchstens { $n } Zeichen.
 label-too-long-bytes = Höchstens { $n } Zeichen, Umlaute zählen doppelt.
+
+## Laufwerke formatieren
+
+action-format-more = Formatieren …
+# Zeile in der Seitenleiste: eingestecktes Laufwerk ohne lesbares Dateisystem
+side-blank = nicht lesbar
+side-blank-tip = Darauf ist nichts, was sich öffnen lässt. Klicken zum Formatieren.
+format-title = Laufwerk formatieren
+format-go = Formatieren
+# $size: Größe des Laufwerks
+format-size = { $size }
+# $label: bisherige Bezeichnung
+format-size-label = { $size } · „{ $label }“
+format-used = { $used } belegt
+format-drive = Wechseldatenträger
+format-whole = Ganzen Datenträger neu einrichten
+# $size: Größe des ganzen Datenträgers
+format-whole-sub = Nicht nur diesen Teil: alles löschen und ein einziges Laufwerk mit { $size } daraus machen
+format-system-kind = Dateisystem
+format-about-vfat = Für fast alle Geräte, auch Auto, Fernseher und Kamera. Einzelne Dateien höchstens 4 GB.
+format-about-exfat = Für Windows, Mac und Linux, auch mit großen Dateien.
+format-about-ntfs = Vor allem für Windows.
+format-about-ext4 = Nur für Linux. Merkt sich Rechte und Besitzer.
+format-label = Bezeichnung
+# $fs: Dateisystem, $package: Debian-Paket
+format-package = Für { $fs } fehlt das Paket „{ $package }“. Im Terminal installieren mit: sudo apt install { $package }
+format-note = Formatieren löscht alle Dateien darauf. Es geht schnell, überschreibt die alten Daten aber nicht: Mit Spezialprogrammen lassen sie sich teils noch lesen.
+format-ask = „{ $name }“ formatieren?
+# $name: Hersteller und Modell, $size: Größe
+format-ask-drive = { $name }, { $size }
+format-ask-body = Alle Dateien darauf gehen endgültig verloren. Das lässt sich nicht rückgängig machen.
+format-ask-body-used = Alle Dateien darauf ({ $used }) gehen endgültig verloren. Das lässt sich nicht rückgängig machen.
+# $parts: Aufzählung, z. B. „EFI“ (4 MB), ohne Namen (3 GB)
+format-ask-parts = Der ganze Datenträger wird neu eingerichtet, auch diese Teile werden gelöscht: { $parts }
+format-part = „{ $label }“ ({ $size })
+format-part-unnamed = ohne Namen ({ $size })
+format-running = „{ $name }“ wird formatiert …
+format-running-sub = Bei großen Laufwerken dauert das eine Weile. Das Laufwerk bitte nicht abziehen.
+format-already = Dieses Laufwerk wird gerade formatiert.
+format-done = „{ $name }“ ist formatiert
+format-done-unnamed = Das Laufwerk ist formatiert
+# $error: Grund
+format-done-not-mounted = { $done }, ließ sich aber nicht einhängen: { $error }
+format-failed = Formatieren hat nicht geklappt
+# $error: technischer Grund, teils englisch
+format-reason = Grund: { $error }
+format-failed-kept = Das Laufwerk ist unverändert.
+format-failed-lost = Das Laufwerk ist jetzt vermutlich nicht lesbar. In der Seitenleiste lässt es sich noch einmal formatieren.
+format-not-here = Formatieren geht hier nicht: { $error }
+format-only-removable = es ist kein Wechseldatenträger
+format-read-only = das Laufwerk ist schreibgeschützt
+format-system = das laufende System benutzt dieses Laufwerk
+format-changed = Das Laufwerk wurde inzwischen gewechselt oder verändert. Es wurde nichts formatiert.
+quit-format-title = Ein Laufwerk wird noch formatiert
+quit-format-body = Wird openfileman jetzt beendet, ist das Laufwerk danach vielleicht nicht lesbar und muss noch einmal formatiert werden.
+quit-format-now = Trotzdem beenden

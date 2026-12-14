@@ -381,7 +381,7 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
     form.find.grab_focus();
 }
 
-fn boxed(rows: &[&gtk::Widget]) -> gtk::ListBox {
+pub(crate) fn boxed(rows: &[&gtk::Widget]) -> gtk::ListBox {
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
     list.add_css_class("boxed-list");
     for r in rows {

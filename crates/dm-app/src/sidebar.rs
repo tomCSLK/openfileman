@@ -165,12 +165,16 @@ pub struct Data {
     volume: Option<gio::Volume>,
     /// Netz-Lesezeichen (Adresse wie in der Datei): umbenennen, entfernen (3.2)
     bookmark: Option<String>,
+    /// Eingestecktes Laufwerk ohne lesbares Dateisystem: Gerät, zum Formatieren (7.7c)
+    blank: Option<String>,
 }
 
 type TextFn = Rc<dyn Fn(&str)>;
 type FileFn = Rc<dyn Fn(&gio::File)>;
-/// Schickt die Bereiche unter einem Ort weg und liefert, was sie an den neuen Ort zurückholt.
-type AsideFn = Rc<dyn Fn(&gio::File) -> Box<dyn FnOnce(&gio::File)>>;
+/// Holt Bereiche an den neuen Ort zurück: in ihren Unterordner (`true`) oder in dessen oberste Ebene.
+pub type BackFn = Box<dyn FnOnce(&gio::File, bool)>;
+/// Schickt die Bereiche unter einem Ort weg und liefert, was sie zurückholt.
+pub type AsideFn = Rc<dyn Fn(&gio::File) -> BackFn>;
 
 mod node_imp {
     use super::*;
@@ -463,7 +467,9 @@ impl Sidebar {
         this.connect_keys();
 
         // Laufwerke und Netz: jetzt und bei jeder Änderung
-        for sig in ["mount-added", "mount-removed", "mount-changed", "volume-added", "volume-removed", "volume-changed"] {
+        for sig in ["mount-added", "mount-removed", "mount-changed", "volume-added", "volume-removed", "volume-changed", "drive-connected",
+            "drive-disconnected", "drive-changed"]
+        {
             let w = Rc::downgrade(&this);
             this.volumes.connect_local(sig, false, move |args| {
                 if let Some(s) = w.upgrade() {
@@ -542,7 +548,7 @@ impl Sidebar {
     }
 
     /// Laufwerk kurz aushängen: Bereiche verlassen den Ort und kehren danach zurück.
-    pub fn connect_aside(&self, f: impl Fn(&gio::File) -> Box<dyn FnOnce(&gio::File)> + 'static) {
+    pub fn connect_aside(&self, f: impl Fn(&gio::File) -> BackFn + 'static) {
         *self.on_aside.borrow_mut() = Some(Rc::new(f));
     }
 
@@ -569,6 +575,10 @@ impl Sidebar {
         }
         if let Some(v) = d.volume.filter(|v| v.get_mount().is_none()) {
             self.mount_volume(v, false);
+            return;
+        }
+        if let Some(device) = d.blank {
+            self.format_drive(device);
             return;
         }
         if let Some(f) = d.file {
@@ -738,9 +748,11 @@ impl Sidebar {
             }));
         }
         let volume = d.mount.as_ref().and_then(|m| m.volume()).or_else(|| d.volume.clone());
+        let mut device = d.blank.clone();
         if d.kind == Kind::Drive
-            && let Some(v) = volume.filter(crate::drives::may_rename)
+            && let Some(v) = volume.filter(crate::drives::may_change)
         {
+            device = v.identifier("unix-device").map(|s| s.to_string());
             menu.append(&separator());
             let w2 = w.clone();
             add(&menu, &mut items, draw::RENAME, &tr!("action-rename-more"), Box::new(move || {
@@ -748,6 +760,17 @@ impl Sidebar {
                     s.rename_drive(v.clone());
                 }
             }));
+        }
+        if let Some(device) = device {
+            let w2 = w.clone();
+            add(&menu, &mut items, draw::DISK, &tr!("action-format-more"), Box::new(move || {
+                if let Some(s) = w2.upgrade() {
+                    s.format_drive(device.clone());
+                }
+            }));
+            if let Some((_, b)) = items.last() {
+                b.add_css_class("dm-danger");
+            }
         }
         if d.kind == Kind::Found
             && let Some(f) = d.file.clone()
@@ -810,6 +833,21 @@ impl Sidebar {
             b.grab_focus();
         }
         items
+    }
+
+    /// Wechseldatenträger formatieren (7.7c).
+    fn format_drive(self: &Rc<Self>, device: String) {
+        let w = Rc::downgrade(self);
+        let host = crate::formatdrive::Host {
+            root: self.root.clone().upcast(),
+            notify: Rc::new(move |t| {
+                if let Some(s) = w.upgrade() {
+                    s.notify(t);
+                }
+            }),
+            aside: self.on_aside.borrow().clone(),
+        };
+        crate::formatdrive::open(host, device);
     }
 
     /// Bezeichnung eines Wechseldatenträgers ändern (7.7): erst ansehen, dann fragen.
@@ -908,7 +946,7 @@ impl Sidebar {
                 let op = gtk::MountOperation::new(parent.as_ref());
                 if let Err(e) = m.unmount_with_operation_future(gio::MountUnmountFlags::NONE, Some(&op)).await {
                     if let Some(back) = back {
-                        back(&root);
+                        back(&root, true);
                     }
                     if e.matches(gio::IOErrorEnum::Busy) {
                         say(tr!("side-busy", name = name));
@@ -921,7 +959,7 @@ impl Sidebar {
             let written = disk.set_label(&label).await;
             let again = if mounted.is_some() { Some(disk.mount().await) } else { None };
             if let (Some(Ok(root)), Some(back)) = (&again, back) {
-                back(root);
+                back(root, true);
             }
             let done = match written {
                 Ok(()) if label.is_empty() => tr!("drive-label-removed"),
@@ -1286,7 +1324,10 @@ impl Sidebar {
             // Eigener Winkel wie im Entwurf statt des Dreiecks aus dem Thema; der Expander rückt nur ein
             expander.set_hide_expander(true);
             expander.set_indent_for_icon(false);
-            let navigable = treeish && (node.data().file.is_some() || node.data().volume.is_some());
+            let navigable = treeish && {
+                let d = node.data();
+                d.file.is_some() || d.volume.is_some() || d.blank.is_some()
+            };
             li.set_selectable(navigable);
             li.set_activatable(navigable);
             let button_like = matches!(kind, Kind::Connect | Kind::Scan);
@@ -1476,7 +1517,7 @@ impl Sidebar {
                 if let Some(b) = d.mount.as_ref().and_then(|m| eject_button(self, m, &d.label)) {
                     outer.append(&b);
                 }
-                if d.volume.is_some() {
+                if d.volume.is_some() || d.blank.is_some() {
                     outer.add_css_class("dm-offline");
                 }
                 let apply = {
@@ -1771,6 +1812,20 @@ impl Sidebar {
                     ..Default::default()
                 }));
             }
+        }
+        // Eingesteckt, aber leer oder unlesbar: sonst wäre ein solcher Stick gar nicht zu sehen. CD-Laufwerke nicht
+        for drive in self.volumes.connected_drives() {
+            let device = drive.identifier("unix-device").map(|s| s.to_string()).filter(|d| !d.starts_with("/dev/sr"));
+            let Some(device) = device.filter(|_| drive.is_removable() && drive.has_media() && !drive.has_volumes()) else { continue };
+            items.push(SideNode::new(Data {
+                kind: Kind::Drive,
+                label: drive.name().to_string(),
+                icon: DRIVE,
+                extra: tr!("side-blank"),
+                tip: Some(tr!("side-blank-tip")),
+                blank: Some(device),
+                ..Default::default()
+            }));
         }
         for (uri, label) in self.bookmarks.borrow().iter() {
             let f = gio::File::for_uri(uri);

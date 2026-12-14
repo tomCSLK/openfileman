@@ -7,6 +7,7 @@ pub mod compare;
 pub mod content;
 pub mod contents;
 pub mod discover;
+pub mod disks;
 pub mod entry;
 pub mod extract;
 pub mod index;

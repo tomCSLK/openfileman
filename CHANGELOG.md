@@ -7,6 +7,13 @@ before it were test packages.
 
 ## [Unreleased]
 
+### Added
+
+- Format removable drives: right-click a drive in the sidebar and choose "Format…". FAT32, exFAT, NTFS and ext4 are available; a drive with
+  several partitions can be set up again as a whole. openfileman asks before anything is deleted and checks that the drive has not been
+  swapped in the meantime. Fixed disks are never offered.
+- Removable drives that are empty or not readable now appear in the sidebar, so they can be formatted.
+
 ## [0.5.1] - 2026-12-14
 
 ### Changed

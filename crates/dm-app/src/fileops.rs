@@ -140,9 +140,9 @@ pub(crate) fn run(job: Job, done: impl FnOnce(Report) + 'static) -> JobId {
     })
 }
 
-/// Läuft oder wartet noch ein Auftrag?
+/// Läuft oder wartet noch ein Auftrag, oder wird ein Laufwerk formatiert?
 pub fn busy() -> bool {
-    QUEUE.with(|q| q.get().is_some_and(Queue::busy))
+    crate::formatdrive::running() || QUEUE.with(|q| q.get().is_some_and(Queue::busy))
 }
 
 /// Beim Beenden: Laufendes abbrechen, halb Kopiertes wegräumen lassen (höchstens 3 s warten).
@@ -161,12 +161,15 @@ pub fn confirm_quit(window: &impl IsA<gtk::Widget>, go: impl Fn() + 'static) {
         go();
         return;
     }
-    let d = adw::AlertDialog::new(
-        Some(&tr!("quit-title")),
-        Some(&tr!("quit-body")),
-    );
+    // Ein halb formatiertes Laufwerk wiegt schwerer als eine abgebrochene Übertragung
+    let (title, body, now) = if crate::formatdrive::running() {
+        (tr!("quit-format-title"), tr!("quit-format-body"), tr!("quit-format-now"))
+    } else {
+        (tr!("quit-title"), tr!("quit-body"), tr!("quit-now"))
+    };
+    let d = adw::AlertDialog::new(Some(&title), Some(&body));
     d.add_response("cancel", &tr!("quit-keep"));
-    d.add_response("quit", &tr!("quit-now"));
+    d.add_response("quit", &now);
     d.set_response_appearance("quit", adw::ResponseAppearance::Destructive);
     d.set_default_response(Some("cancel"));
     d.set_close_response("cancel");

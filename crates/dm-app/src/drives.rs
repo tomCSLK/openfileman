@@ -1,7 +1,12 @@
-//! Laufwerksbezeichnung ändern (7.7) über den Systemdienst UDisks2, denselben, der Laufwerke einhängt. Nur für
-//! Wechseldatenträger: für die Platten des Rechners verlangte der Dienst das Systempasswort, und dort soll sich nichts
-//! versehentlich ändern lassen.
+//! Laufwerksbezeichnung ändern und Formatieren (7.7) über den Systemdienst UDisks2, denselben, der Laufwerke einhängt.
+//! Nur für Wechseldatenträger: für die Platten des Rechners verlangte der Dienst das Systempasswort, und dort soll sich
+//! nichts versehentlich ändern lassen. Was sich formatieren lässt, entscheidet `dm_core::disks`.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use dm_core::disks::{self, Plan};
 use dm_i18n::tr;
 use gtk::glib::variant::{ObjectPath, ToVariant};
 use gtk::{gio, glib};
@@ -11,6 +16,9 @@ const MANAGER: &str = "/org/freedesktop/UDisks2/Manager";
 const BLOCK: &str = "org.freedesktop.UDisks2.Block";
 const FILESYSTEM: &str = "org.freedesktop.UDisks2.Filesystem";
 const DRIVE: &str = "org.freedesktop.UDisks2.Drive";
+const PARTITION: &str = "org.freedesktop.UDisks2.Partition";
+const TABLE: &str = "org.freedesktop.UDisks2.PartitionTable";
+const ENCRYPTED: &str = "org.freedesktop.UDisks2.Encrypted";
 
 /// Ein Laufwerk, dessen Bezeichnung sich ändern lässt.
 pub struct Disk {
@@ -98,8 +106,8 @@ async fn removable(bus: &gio::DBusConnection, block: &glib::VariantDict) -> bool
     !flag(&d, "Optical") && (flag(&d, "Removable") || flag(&d, "MediaRemovable") || plugged)
 }
 
-/// Lohnt der Menüeintrag? Schnelle Vorauswahl, genau prüft [`inspect`] nach dem Klick.
-pub fn may_rename(v: &gio::Volume) -> bool {
+/// Lohnen die Menüeinträge? Schnelle Vorauswahl, genau prüfen [`inspect`] und [`plan`] nach dem Klick.
+pub fn may_change(v: &gio::Volume) -> bool {
     use gio::prelude::*;
     v.identifier("unix-device").is_some()
         && match v.drive() {
@@ -137,17 +145,7 @@ pub async fn inspect(device: &str) -> Result<Disk, Refusal> {
     match r.ok().and_then(|r| r.get::<((bool, String),)>()) {
         Some(((true, _),)) => Ok(Disk { bus, path, fs, label }),
         Some(((false, _),)) => {
-            let package = match fs.as_str() {
-                "vfat" => "dosfstools",
-                "exfat" => "exfatprogs",
-                "ntfs" => "ntfs-3g",
-                "btrfs" => "btrfs-progs",
-                "xfs" => "xfsprogs",
-                "f2fs" => "f2fs-tools",
-                "udf" => "udftools",
-                _ => "e2fsprogs",
-            };
-            Err(Refusal::Package(dm_core::label::fs_name(&fs), package))
+            Err(Refusal::Package(dm_core::label::fs_name(&fs), disks::package(&fs)))
         }
         None => {
             Err(Refusal::Text(tr!("drive-fs-unsupported", fs = dm_core::label::fs_name(&fs))))
@@ -164,21 +162,191 @@ impl Disk {
 
     /// Wieder einhängen; liefert den neuen Ort (er heißt meist wie die Bezeichnung).
     pub async fn mount(&self) -> Result<gio::File, String> {
-        let args = glib::Variant::tuple_from_iter([no_options()]);
-        match call(&self.bus, &self.path, FILESYSTEM, "Mount", args).await {
-            Ok(r) => Ok(gio::File::for_path(r.child_value(0).str().unwrap_or_default())),
-            // Die Arbeitsoberfläche war schneller
-            Err(e) => self.mounted_at().await.ok_or_else(|| text(&e)),
+        mount_once(&self.bus, &self.path).await.map_err(|e| text(&e))
+    }
+}
+
+async fn mount_once(bus: &gio::DBusConnection, path: &str) -> Result<gio::File, glib::Error> {
+    let args = glib::Variant::tuple_from_iter([no_options()]);
+    match call(bus, path, FILESYSTEM, "Mount", args).await {
+        Ok(r) => Ok(gio::File::for_path(r.child_value(0).str().unwrap_or_default())),
+        // Die Arbeitsoberfläche war schneller
+        Err(e) => mounted_at(bus, path).await.ok_or(e),
+    }
+}
+
+async fn mounted_at(bus: &gio::DBusConnection, path: &str) -> Option<gio::File> {
+    let d = properties(bus, path, FILESYSTEM).await.ok()?;
+    mount_points(&d).into_iter().next().map(gio::File::for_path)
+}
+
+/// Text als Bytefolge mit Nullzeichen am Ende (so gibt UDisks2 Pfade aus).
+fn bytes(v: &glib::Variant) -> Option<std::ffi::OsString> {
+    use std::os::unix::ffi::OsStringExt;
+    let mut b = v.fixed_array::<u8>().ok()?.to_vec();
+    b.retain(|b| *b != 0);
+    Some(std::ffi::OsString::from_vec(b))
+}
+
+fn mount_points(d: &glib::VariantDict) -> Vec<PathBuf> {
+    let Some(points) = d.lookup_value("MountPoints", None) else { return Vec::new() };
+    points.iter().filter_map(|p| bytes(&p)).map(PathBuf::from).collect()
+}
+
+// ─── Formatieren ────────────────────────────────────────────────────────────
+
+fn number(d: &glib::VariantDict, key: &str) -> u64 {
+    d.lookup::<u64>(key).ok().flatten().unwrap_or(0)
+}
+
+/// Alle Geräte und Laufwerke, wie der Dienst sie gerade kennt.
+async fn snapshot(bus: &gio::DBusConnection) -> Result<(Vec<disks::Block>, Vec<disks::Drive>), glib::Error> {
+    let none = glib::Variant::tuple_from_iter(std::iter::empty::<glib::Variant>());
+    let r = call(bus, "/org/freedesktop/UDisks2", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", none).await?;
+    let (mut blocks, mut drives) = (Vec::new(), Vec::new());
+    for object in r.child_value(0).iter() {
+        let path = object.child_value(0).str().unwrap_or_default().to_string();
+        let has: HashMap<String, glib::VariantDict> = object
+            .child_value(1)
+            .iter()
+            .map(|i| (i.child_value(0).str().unwrap_or_default().to_string(), glib::VariantDict::new(Some(&i.child_value(1)))))
+            .collect();
+        // „/“ heißt: gibt es nicht
+        let link = |d: &glib::VariantDict, key: &str| Some(string(d, key)).filter(|p| p.len() > 1);
+        if let Some(d) = has.get(DRIVE) {
+            let plugged = matches!(string(d, "ConnectionBus").as_str(), "usb" | "sdio" | "ieee1394");
+            drives.push(disks::Drive {
+                path: path.clone(),
+                name: disks::drive_name(&string(d, "Vendor"), &string(d, "Model")),
+                removable: flag(d, "Removable") || flag(d, "MediaRemovable") || plugged,
+                optical: flag(d, "Optical"),
+                detected: (number(d, "TimeDetected"), number(d, "TimeMediaDetected")),
+            });
+        }
+        let Some(b) = has.get(BLOCK) else { continue };
+        let part = has.get(PARTITION);
+        blocks.push(disks::Block {
+            device: b.lookup_value("Device", None).and_then(|v| bytes(&v)).unwrap_or_default().to_string_lossy().into_owned(),
+            drive: link(b, "Drive").unwrap_or_default(),
+            number: number(b, "DeviceNumber"),
+            size: number(b, "Size"),
+            fs: string(b, "IdType"),
+            label: string(b, "IdLabel"),
+            uuid: string(b, "IdUUID"),
+            read_only: flag(b, "ReadOnly"),
+            system: flag(b, "HintSystem"),
+            partitionable: flag(b, "HintPartitionable"),
+            table: part.and_then(|p| link(p, "Table")),
+            container: part.is_some_and(|p| flag(p, "IsContainer")),
+            backing: link(b, "CryptoBackingDevice"),
+            mounts: has.get(FILESYSTEM).map(mount_points).unwrap_or_default(),
+            path,
+        });
+    }
+    Ok((blocks, drives))
+}
+
+async fn system_bus() -> Result<gio::DBusConnection, String> {
+    gio::bus_get_future(gio::BusType::System).await.map_err(|e| text(&e))
+}
+
+/// Was sich an diesem Gerät formatieren lässt; liest nur.
+pub async fn plan(device: &str) -> Result<Plan, String> {
+    let (blocks, drives) = snapshot(&system_bus().await?).await.map_err(|e| text(&e))?;
+    let images = crate::fileops::test_env("DM_ABBILD").is_some();
+    disks::plan(&blocks, &drives, device, images).map_err(|e| match e {
+        disks::Refusal::NotFound => tr!("drive-not-found"),
+        disks::Refusal::NotRemovable => tr!("format-only-removable"),
+        disks::Refusal::ReadOnly => tr!("format-read-only"),
+        disks::Refusal::InUse => tr!("format-system"),
+    })
+}
+
+/// Ist das Werkzeug für dieses Dateisystem da?
+pub async fn can_format(fs: &str) -> bool {
+    let Ok(bus) = system_bus().await else { return false };
+    let r = call(&bus, MANAGER, "org.freedesktop.UDisks2.Manager", "CanFormat", (fs,).to_variant()).await;
+    r.ok().and_then(|r| r.get::<((bool, String),)>()).is_some_and(|((ok, _),)| ok)
+}
+
+/// Noch eingehängte Teile aushängen (die kein Eintrag der Seitenleiste sind) und Verschlüsseltes sperren.
+pub async fn release(plan: &Plan, whole: bool) -> Result<(), String> {
+    let bus = system_bus().await?;
+    for b in plan.touched(whole) {
+        for _ in &b.mounts {
+            let args = glib::Variant::tuple_from_iter([no_options()]);
+            call(&bus, &b.path, FILESYSTEM, "Unmount", args).await.map_err(|e| text(&e))?;
+        }
+        if let Some(locked) = &b.backing {
+            let args = glib::Variant::tuple_from_iter([no_options()]);
+            call(&bus, locked, ENCRYPTED, "Lock", args).await.map_err(|e| text(&e))?;
         }
     }
+    Ok(())
+}
 
-    async fn mounted_at(&self) -> Option<gio::File> {
-        let d = properties(&self.bus, &self.path, FILESYSTEM).await.ok()?;
-        let points = d.lookup_value("MountPoints", None)?;
-        let first = (points.n_children() > 0).then(|| points.child_value(0))?;
-        let mut bytes = first.fixed_array::<u8>().ok()?.to_vec();
-        bytes.retain(|b| *b != 0);
-        use std::os::unix::ffi::OsStringExt;
-        Some(gio::File::for_path(std::ffi::OsString::from_vec(bytes)))
+/// Formatieren. Alles darauf muss ausgehängt sein; der Dienst lehnt sonst ab, ohne etwas zu ändern. Liefert das
+/// Objekt mit dem neuen Dateisystem.
+pub async fn format(plan: &Plan, whole: bool, fs: &str, label: &str) -> Result<String, String> {
+    // Im Prüfmodus niemals ein echtes Laufwerk, auch nicht aus Versehen: nur Abbilder oder der nachgebildete Dienst
+    if crate::fileops::test_env("DM_SCHNAPPSCHUSS").is_some()
+        && plan.drive.is_some()
+        && std::env::var_os("DBUS_SYSTEM_BUS_ADDRESS").is_none()
+    {
+        return Err("Prüfmodus: echtes Laufwerk".into());
+    }
+    let bus = system_bus().await?;
+    let options = glib::VariantDict::new(None);
+    if !label.is_empty() {
+        options.insert("label", label);
+    }
+    if fs == "ext4" {
+        // sonst gehörte das Laufwerk root und niemand sonst könnte etwas darauf ablegen
+        options.insert("take-ownership", true);
+    }
+    let target = plan.target(whole);
+    let table = if plan.part.is_some() && !whole { None } else { plan.new_table() };
+    let Some(table) = table else {
+        if target.table.is_some() {
+            options.insert("update-partition-type", true);
+        }
+        let args = glib::Variant::tuple_from_iter([fs.to_variant(), options.end()]);
+        return call(&bus, &target.path, BLOCK, "Format", args).await.map(|_| target.path.clone()).map_err(|e| text(&e));
+    };
+    let args = glib::Variant::tuple_from_iter([table.to_variant(), no_options()]);
+    call(&bus, &target.path, BLOCK, "Format", args).await.map_err(|e| text(&e))?;
+    // Die neue Tabelle meldet der Dienst manchmal erst kurz danach
+    for _ in 0..20 {
+        if properties(&bus, &target.path, TABLE).await.is_ok_and(|d| string(&d, "Type") == table) {
+            break;
+        }
+        glib::timeout_future(Duration::from_millis(250)).await;
+    }
+    options.insert("update-partition-type", true);
+    let (at, size) = disks::extent(target.size);
+    let args = glib::Variant::tuple_from_iter([
+        at.to_variant(),
+        size.to_variant(),
+        "".to_variant(),
+        "".to_variant(),
+        no_options(),
+        fs.to_variant(),
+        options.end(),
+    ]);
+    let r = call(&bus, &target.path, TABLE, "CreatePartitionAndFormat", args).await.map_err(|e| text(&e))?;
+    Ok(r.child_value(0).str().unwrap_or_default().to_string())
+}
+
+/// Frisch Formatiertes einhängen. Das Dateisystem kennt der Dienst manchmal erst kurz nach dem Anlegen.
+pub async fn mount(path: &str) -> Result<gio::File, String> {
+    let bus = system_bus().await?;
+    let mut tries = 0;
+    loop {
+        match mount_once(&bus, path).await {
+            Ok(f) => return Ok(f),
+            Err(e) if tries == 10 => return Err(text(&e)),
+            Err(_) => tries += 1,
+        }
+        glib::timeout_future(Duration::from_millis(300)).await;
     }
 }

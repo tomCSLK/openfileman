@@ -13,6 +13,7 @@ mod drives;
 mod fileops;
 mod folderpick;
 mod format;
+mod formatdrive;
 mod icons;
 mod item;
 mod language;

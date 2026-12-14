@@ -101,6 +101,7 @@ impl Bar {
         row.append(&title);
         let pills = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         pills.set_halign(gtk::Align::Start);
+        pills.set_valign(gtk::Align::Center);
         // Zähler dürfen bei schmalem Fenster abgeschnitten werden, statt das Fenster zu verbreitern
         let pills_clip = gtk::ScrolledWindow::builder()
             .child(&pills)

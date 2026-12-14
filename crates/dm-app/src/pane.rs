@@ -639,6 +639,9 @@ impl Pane {
         col.set_resizable(true);
         col.set_sorter(Some(&column_sorter(column)));
         self.view.append_column(&col);
+        if xalign > 0.5 {
+            crate::access::numeric_title(&self.view);
+        }
         self.columns.borrow_mut().push((col, column));
     }
 

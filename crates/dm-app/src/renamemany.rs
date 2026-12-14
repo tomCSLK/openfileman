@@ -146,7 +146,11 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
     let g = boxed(&rows.iter().map(|r| r.upcast_ref()).collect::<Vec<_>>());
     stack.add_titled(&g, Some("case"), &tr!("many-tab-case"));
 
-    let combo = |title: String, items: &[&str]| adw::ComboRow::builder().title(title).model(&gtk::StringList::new(items)).build();
+    let combo = |title: String, items: &[&str]| {
+        let row = adw::ComboRow::builder().title(title).model(&gtk::StringList::new(items)).build();
+        crate::access::combo_arrow(&row);
+        row
+    };
     let date_source = combo(tr!("many-date"), &[&tr!("many-date-taken"), &tr!("many-date-modified")]);
     let date_form = combo(tr!("many-date-form"), &["2026-07-04 18.30.05", "2026-07-04", "20260704_183005"]);
     let date_place = combo(

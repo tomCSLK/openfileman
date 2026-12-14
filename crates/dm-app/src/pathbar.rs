@@ -1,7 +1,7 @@
 //! Pfadleiste wie im Entwurf: Brotkrumen (jeder Teil ein Knopf), Klick ins Leere oder Strg+L macht daraus ein
 //! Textfeld (Pfad oder URI, `~` erlaubt), Enter springt hin, Esc oder Verlassen kehrt zu den Brotkrumen zurück.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -16,6 +16,10 @@ pub struct PathBar {
     pub root: gtk::Stack,
     crumbs: gtk::Box,
     scroller: gtk::ScrolledWindow,
+    /// „…“ für Teile des Pfads, die vorn keinen Platz haben
+    more: gtk::Button,
+    /// Platz, für den zuletzt ausgewählt wurde, was zu sehen ist; None: neu auswählen
+    fitted: Cell<Option<i32>>,
     lead: icons::LineIcon,
     hint: gtk::Label,
     entry: gtk::Entry,
@@ -37,12 +41,12 @@ impl PathBar {
             .hexpand(true)
             .propagate_natural_height(true)
             .build();
-        // Wird die Leiste schmaler oder breiter (z. B. geteilte Ansicht), bleibt das Ende sichtbar
-        // (erst danach: mitten in der Größenberechnung von GTK ginge die Verschiebung verloren)
-        scroller.hadjustment().connect_changed(|adj| {
-            let adj = adj.clone();
-            glib::idle_add_local_once(move || adj.set_value(adj.upper() - adj.page_size()));
-        });
+        let more = gtk::Button::with_label("…");
+        more.add_css_class("flat");
+        more.add_css_class("dm-crumb");
+        more.add_css_class("dm-more");
+        more.set_visible(false);
+        crate::access::name(&more, &tr!("path-more"));
         let hint = gtk::Label::new(Some(&tr!("path-hint")));
         hint.add_css_class("dm-hint");
         hint.add_css_class("dim-label");
@@ -50,6 +54,7 @@ impl PathBar {
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         bar.add_css_class("dm-pathbar");
         bar.append(&lead);
+        bar.append(&more);
         bar.append(&scroller);
         bar.append(&hint);
 
@@ -72,6 +77,8 @@ impl PathBar {
             root,
             crumbs,
             scroller,
+            more,
+            fitted: Cell::new(None),
             lead,
             hint,
             entry,
@@ -80,6 +87,22 @@ impl PathBar {
             on_cancel: RefCell::new(None),
         });
 
+        // Wird die Leiste schmaler oder breiter, neu auswählen (erst danach: nicht mitten in der Größenberechnung von GTK)
+        let w = Rc::downgrade(&this);
+        this.scroller.hadjustment().connect_page_size_notify(move |_| {
+            let w = w.clone();
+            glib::idle_add_local_once(move || {
+                if let Some(p) = w.upgrade() {
+                    p.fit();
+                }
+            });
+        });
+        let w = Rc::downgrade(&this);
+        this.more.connect_clicked(move |_| {
+            if let Some(p) = w.upgrade() {
+                p.edit();
+            }
+        });
         // Klick ins Leere (Knöpfe nehmen ihre Klicks selbst)
         let click = gtk::GestureClick::new();
         let w = Rc::downgrade(&this);
@@ -199,6 +222,11 @@ impl PathBar {
             b.add_css_class("dm-crumb");
             if i == last {
                 b.add_css_class("current");
+                // Passt nicht einmal der letzte Teil, wird er gekürzt
+                if let Some(l) = b.child().and_downcast::<gtk::Label>() {
+                    l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                    b.set_tooltip_text(Some(&label));
+                }
             }
             // Ablegen auf einen Teil des Pfads: in diesen Ordner (2.3)
             if i != last {
@@ -223,12 +251,41 @@ impl PathBar {
             });
             self.crumbs.append(&b);
         }
-        // ans Ende scrollen, damit der aktuelle Ordner sichtbar ist
-        let sc = self.scroller.clone();
-        glib::idle_add_local_once(move || {
-            let adj = sc.hadjustment();
-            adj.set_value(adj.upper() - adj.page_size());
-        });
+        self.more.set_tooltip_text(Some(&display_path(file)));
+        self.fitted.set(None);
+        self.fit();
+    }
+
+    /// Vorn ganze Teile weglassen, bis der Rest passt, statt mitten im Buchstaben abzuschneiden.
+    fn fit(&self) {
+        let more_width = |shown: bool| if shown { self.more.width() + 4 } else { 0 };
+        // Platz ohne das „…“
+        let room = self.scroller.width() + more_width(self.more.is_visible());
+        if self.scroller.width() == 0 || self.fitted.replace(Some(room)) == Some(room) {
+            return;
+        }
+        let mut parts = Vec::new();
+        let mut next = self.crumbs.first_child();
+        while let Some(c) = next {
+            next = c.next_sibling();
+            c.set_visible(true);
+            parts.push(c);
+        }
+        self.more.set_visible(true);
+        let want = |w: &gtk::Widget| w.measure(gtk::Orientation::Horizontal, -1).1;
+        // Immer Winkel und Knopf zusammen
+        let widths: Vec<i32> = parts.chunks(2).map(|p| p.iter().map(want).sum()).collect();
+        let more = want(self.more.upcast_ref()) + 4;
+        let mut hidden = 0;
+        let mut total: i32 = widths.iter().sum();
+        while hidden + 1 < widths.len() && total > room - if hidden > 0 { more } else { 0 } {
+            total -= widths[hidden];
+            hidden += 1;
+        }
+        self.more.set_visible(hidden > 0);
+        for c in parts.iter().take(hidden * 2) {
+            c.set_visible(false);
+        }
     }
 }
 

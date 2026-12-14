@@ -15,6 +15,7 @@ head-search = Search in “{ $name }” (Ctrl+F)
 head-search-trash = Search the trash (Ctrl+F)
 head-search-split = Search the active pane (Ctrl+F)
 path-hint = Click empty space: path as text (Ctrl+L)
+path-more = Full path
 path-placeholder = Path or address, e.g. ~/Documents, smb://…, sftp://…
 tab-new = New tab (Ctrl+T)
 tab-close = Close tab (Ctrl+W)

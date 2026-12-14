@@ -18,6 +18,7 @@ mod item;
 mod language;
 mod launch;
 mod login;
+mod masse;
 mod netfind;
 mod openwith;
 mod pane;

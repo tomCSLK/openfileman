@@ -425,7 +425,7 @@ impl TabBar {
 }
 
 /// Fensterknöpfe einer Seite; ohne Knöpfe dort (je nach Einstellung des Systems) auch kein Abstand.
-fn controls(side: gtk::PackType) -> gtk::WindowControls {
+pub(crate) fn controls(side: gtk::PackType) -> gtk::WindowControls {
     let c = gtk::WindowControls::new(side);
     c.bind_property("empty", &c, "visible").invert_boolean().sync_create().build();
     c

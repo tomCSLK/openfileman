@@ -403,6 +403,7 @@ fn build(st: &Rc<State>, user: &str, domain: &str, flags: gio::AskPasswordFlags)
         ]))
         .selected(2)
         .build();
+    crate::access::combo_arrow(&remember);
     let rlist = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
     rlist.add_css_class("boxed-list");
     rlist.append(&remember);

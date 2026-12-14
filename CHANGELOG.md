@@ -7,6 +7,23 @@ before it were test packages.
 
 ## [Unreleased]
 
+### Changed
+
+- A path that is too long for the address bar now starts with "…" instead of being cut off in the middle of a letter. Clicking "…" shows
+  the full path as text.
+- Column headers are easier to read and stand exactly above their values; "Size" is aligned to the right like its numbers.
+- The selected result in the instant search looks like a selected file in the file list.
+- All drop-down arrows look the same.
+
+### Fixed
+
+- Tabs, "+" and window buttons are now on one line, and tab, address and command bar start at the same distance from the edge.
+- Light stripes above the tabs and below the command bar, and a dark stripe next to the folder comparison, are gone.
+- Long file types and dates no longer run over the frame of the selected row.
+- The counters of the folder comparison are flat pills again, and "+ Filter" in the search has its dashed outline and stays in place.
+- Various heights and distances: sidebar button, buttons in the preview, drives and found servers in the sidebar, server dialog, status bar.
+- No more blue spot in the orange progress bar while a question is waiting.
+
 ## [0.5.0] - 2026-12-14
 
 ### Added

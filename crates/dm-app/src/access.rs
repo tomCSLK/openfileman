@@ -6,6 +6,12 @@ use gtk::{gdk, glib};
 /// Stilregeln laden; die für hohen Kontrast nur, solange er eingestellt ist.
 pub fn load_css() {
     let Some(display) = gdk::Display::default() else { return };
+    // Eigene Pfeile für Menüknöpfe und Spalten: die der Themen sehen überall anders aus
+    let icons = glib::Bytes::from_static(include_bytes!(concat!(env!("OUT_DIR"), "/icons.gresource")));
+    if let Ok(r) = gtk::gio::Resource::from_data(&icons) {
+        gtk::gio::resources_register(&r);
+        gtk::IconTheme::for_display(&display).add_resource_path("/io/github/tomcslk/openfileman/icons");
+    }
     let base = gtk::CssProvider::new();
     base.load_from_string(include_str!("style.css"));
     gtk::style_context_add_provider_for_display(&display, &base, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -17,6 +23,38 @@ pub fn load_css() {
     let manager = adw::StyleManager::default();
     apply(&manager);
     manager.connect_high_contrast_notify(apply);
+}
+
+/// Auswahlzeilen von libadwaita setzen ihren Pfeil im Programm, nicht über Stilregeln: gegen unseren tauschen.
+pub fn combo_arrow(row: &adw::ComboRow) {
+    fn swap(w: &gtk::Widget) {
+        if let Some(i) = w.downcast_ref::<gtk::Image>()
+            && i.icon_name().is_some_and(|n| n.ends_with("down-symbolic"))
+        {
+            i.set_icon_name(Some("openfileman-down-symbolic"));
+            i.set_pixel_size(12);
+        }
+        let mut c = w.first_child();
+        while let Some(w) = c {
+            swap(&w);
+            c = w.next_sibling();
+        }
+    }
+    swap(row.upcast_ref());
+}
+
+/// Überschrift der zuletzt angefügten Spalte rechtsbündig wie ihre Zahlen, der Sortierpfeil davor.
+pub fn numeric_title(view: &gtk::ColumnView) {
+    let Some(title) = view.first_child().and_then(|h| h.last_child()) else { return };
+    title.add_css_class("dm-num");
+    if let Some(b) = title.first_child().and_downcast::<gtk::Box>() {
+        b.set_halign(gtk::Align::End);
+        if let (Some(text), Some(arrow)) = (b.first_child(), b.last_child())
+            && text != arrow
+        {
+            b.reorder_child_after(&text, Some(&arrow));
+        }
+    }
 }
 
 /// Wie viel größer als üblich die Schrift eingestellt ist (GNOME: „Große Schrift“ 1,25, mit Optimierungen auch mehr).

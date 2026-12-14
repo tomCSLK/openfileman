@@ -342,6 +342,7 @@ fn rights_group(toasts: &adw::ToastOverlay, infos: &[(gio::File, gio::FileInfo)]
         let model = gtk::StringList::new(&levels.each_ref().map(String::as_str));
         model.append(&tr!("props-different"));
         let row = adw::ComboRow::builder().title(label).model(&model).sensitive(mine).build();
+        crate::access::combo_arrow(&row);
         if !who.is_empty() {
             row.set_subtitle(&who);
         }

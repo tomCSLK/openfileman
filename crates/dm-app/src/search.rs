@@ -872,15 +872,14 @@ impl SearchView {
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         header.add_css_class("dm-header");
         header.add_css_class("dm-search-header");
-        header.append(&gtk::WindowControls::new(gtk::PackType::Start));
-        let back = gtk::Button::from_icon_name("go-previous-symbolic");
+        header.append(&crate::tabs::controls(gtk::PackType::Start));
+        let back = crate::window::head_button(crate::icons::draw::BACK, &tr!("find-close"));
         back.add_css_class("flat");
-        back.set_tooltip_text(Some(&tr!("find-close")));
         header.append(&back);
         let field = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         field.add_css_class("dm-bigsearch");
         field.set_hexpand(true);
-        field.append(&gtk::Image::from_icon_name("system-search-symbolic"));
+        field.append(&crate::icons::widget(crate::icons::draw::SEARCH, 16, 2.0));
         let text = gtk::Text::builder().hexpand(true).placeholder_text(tr!("find-everywhere")).build();
         text.update_property(&[gtk::accessible::Property::Label(&tr!("find-term"))]);
         field.append(&text);
@@ -918,7 +917,7 @@ impl SearchView {
         scopes[3].set_active(crate::settings::get().search_net);
         scopes[3].set_tooltip_text(Some(&tr!("find-network-tip")));
         header.append(&scope_box);
-        header.append(&gtk::WindowControls::new(gtk::PackType::End));
+        header.append(&crate::tabs::controls(gtk::PackType::End));
 
         // ─── Chips und Zählzeile ───
         let chip_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -930,10 +929,11 @@ impl SearchView {
             .hscrollbar_policy(gtk::PolicyType::External)
             .vscrollbar_policy(gtk::PolicyType::Never)
             .propagate_natural_width(true)
+            .visible(false)
             .build();
         chip_row.append(&chips_clip);
         let add_label = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        add_label.append(&gtk::Image::from_icon_name("list-add-symbolic"));
+        add_label.append(&crate::icons::widget(crate::icons::draw::PLUS, 12, 2.2));
         add_label.append(&gtk::Label::new(Some(&tr!("find-filter"))));
         let add = gtk::MenuButton::builder().child(&add_label).tooltip_text(tr!("find-filter-tip")).build();
         add.add_css_class("dm-chip-add");
@@ -961,6 +961,7 @@ impl SearchView {
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
         let selection = gtk::SingleSelection::builder().model(&store).autoselect(true).build();
         let list = gtk::ColumnView::new(Some(selection.clone()));
+        list.add_css_class("dm-list");
         list.add_css_class("dm-results");
         crate::access::name_columns(&list, &tr!("find-list"));
         list.set_reorderable(false);
@@ -1726,6 +1727,10 @@ impl SearchView {
             chip.append(&x);
             self.chips.append(&chip);
         }
+        // Ohne Chips bliebe sonst der Abstand vor „+ Filter“ stehen
+        if let Some(clip) = self.chips.ancestor(gtk::ScrolledWindow::static_type()) {
+            clip.set_visible(self.chips.first_child().is_some());
+        }
     }
 
     fn set_text(&self, t: &str) {
@@ -1942,7 +1947,7 @@ impl SearchView {
             let li = li.downcast_ref::<gtk::ListItem>().expect("ListItem");
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             let l = gtk::Label::builder().xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::Middle).build();
-            l.add_css_class("dim-label");
+            l.add_css_class("dm-dim");
             b.append(&l);
             let tag = gtk::Label::new(None);
             tag.add_css_class("dm-tag");
@@ -1978,8 +1983,11 @@ impl SearchView {
             f.connect_setup(move |_, li| {
                 let li = li.downcast_ref::<gtk::ListItem>().expect("ListItem");
                 let l = gtk::Label::builder().xalign(if right { 1.0 } else { 0.0 }).build();
-                l.add_css_class("dim-label");
+                l.add_css_class("dm-dim");
                 l.add_css_class("numeric");
+                if right {
+                    l.set_margin_end(8);
+                }
                 li.set_child(Some(&l));
                 crate::pane::single_click(&l, li, click.clone());
             });
@@ -1992,12 +2000,14 @@ impl SearchView {
             crate::access::on_text_scale(&c, move |c| c.set_fixed_width(crate::access::scaled(width)));
             c
         };
-        let size = text_col(&tr!("field-size"), 96, true, |r| {
+        let size = text_col(&tr!("field-size"), 104, true, |r| {
             if r.is_dir { String::new() } else { glib::format_size(r.size).to_string() }
         });
         self.list.append_column(&size);
+        crate::access::numeric_title(&self.list);
         self.size_col.replace(Some(size));
-        self.list.append_column(&text_col(&tr!("field-modified"), crate::format::modified_width(), false, |r| crate::format::modified(r.mtime)));
+        // Als letzte Spalte 16 px breiter, damit auch „10:58 PM“ im Rahmen der Auswahl bleibt
+        self.list.append_column(&text_col(&tr!("field-modified"), crate::format::modified_width() + 16, false, |r| crate::format::modified(r.mtime)));
     }
 
     /// Treffer öffnen: Ordner im aktiven Bereich, Datei mit ihrem Programm; `folder`: den Ordner, in dem er

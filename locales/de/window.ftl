@@ -15,6 +15,7 @@ head-search = In „{ $name }“ suchen (Strg+F)
 head-search-trash = Im Papierkorb suchen (Strg+F)
 head-search-split = Im aktiven Bereich suchen (Strg+F)
 path-hint = Klick ins Leere: Pfad als Text (Strg+L)
+path-more = Ganzer Pfad
 path-placeholder = Pfad oder Adresse, z. B. ~/Dokumente, smb://…, sftp://…
 tab-new = Neuer Tab (Strg+T)
 tab-close = Tab schließen (Strg+W)

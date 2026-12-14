@@ -53,7 +53,6 @@ struct Win {
     preview_on: Cell<bool>,
     /// Fensterbreite, siehe [`Room`]
     room: Cell<Room>,
-    keys_room: gtk::Box,
     sort_label: gtk::Label,
     texts: Vec<gtk::Label>,
     preview_toggle: gtk::ToggleButton,
@@ -218,6 +217,7 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
         .build();
     line_button(&sidebar_toggle, draw::SIDEBAR, 16, 2.0, &tr!("head-sidebar"));
     sidebar_toggle.add_css_class("flat");
+    sidebar_toggle.set_valign(gtk::Align::Center);
     bar.append(&sidebar_toggle);
     let back = head_button(draw::BACK, &tr!("head-back"));
     back.set_action_name(Some("win.back"));
@@ -309,13 +309,12 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
         b.append(&gtk::Label::new(Some(&text)));
         keys.append(&b);
     }
-    let keys_room = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    keys_room.append(&keys);
-    statusbar.append(&keys_room);
+    statusbar.append(&keys);
 
     let tabbar = TabBar::new();
 
     let toolbar = adw::ToolbarView::new();
+    toolbar.add_css_class("dm-window");
     // Tabs mit den Fensterknöpfen ganz oben, darunter die Adresse (9.1)
     toolbar.add_top_bar(&tabbar.root);
     toolbar.add_top_bar(&header);
@@ -399,7 +398,6 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
         preview: preview.clone(),
         preview_on: Cell::new(crate::settings::get().preview),
         room: Cell::new(Room::Wide),
-        keys_room,
         sort_label,
         texts,
         preview_toggle,
@@ -782,7 +780,6 @@ impl Win {
         if self.room.replace(room) == room {
             return;
         }
-        self.keys_room.set_visible(room == Room::Wide);
         for t in &self.texts {
             t.set_visible(room != Room::Small);
         }
@@ -1373,7 +1370,7 @@ impl Win {
             self.status.add_css_class("dm-status-main");
         }
         self.status2.set_visible(split);
-        self.keys.set_visible(split);
+        self.keys.set_visible(split && self.room.get() == Room::Wide);
         self.free.set_visible(!split);
         self.timing.set_visible(!split);
         self.free.set_text(&match (pane.trash_bytes(), s.free) {
@@ -2186,20 +2183,6 @@ pub(crate) fn find_popover(w: &gtk::Widget) -> Option<gtk::Popover> {
     None
 }
 
-/// Prüfhilfe `DM_MASSE`: sichtbare Teile ab 200 px Mindestbreite.
-fn print_min_widths(w: &gtk::Widget, depth: usize) {
-    let (min, ..) = w.measure(gtk::Orientation::Horizontal, -1);
-    if !w.is_visible() || min < 200 {
-        return;
-    }
-    println!("{}{} {:?} min {min}, ist {}", "  ".repeat(depth), w.type_(), w.css_classes().join("."), w.width());
-    let mut c = w.first_child();
-    while let Some(w) = c {
-        print_min_widths(&w, depth + 1);
-        c = w.next_sibling();
-    }
-}
-
 /// Nur zum Prüfen gegen den Entwurf: Fenster als PNG speichern und beenden (`DM_SCHNAPPSCHUSS=datei.png`).
 fn snapshot_and_quit(window: &adw::ApplicationWindow, path: std::path::PathBuf) {
     let w = window.clone();
@@ -2224,7 +2207,7 @@ fn snapshot_and_quit(window: &adw::ApplicationWindow, path: std::path::PathBuf) 
                 if min > w.width() {
                     println!("ZU BREIT: braucht {min}");
                 }
-                print_min_widths(&c, 0);
+                crate::masse::min_widths(&c, 0);
             }
             // Ein offener Dialog wird nicht schmaler als sein Inhalt und ragt dann aus dem Fenster
             if let Some(c) = w.visible_dialog().and_then(|d| d.child()) {
@@ -2232,8 +2215,12 @@ fn snapshot_and_quit(window: &adw::ApplicationWindow, path: std::path::PathBuf) 
                 if min > w.width() || c.width() > w.width() {
                     println!("DIALOG ZU BREIT: braucht {min}, ist {}", c.width());
                 }
-                print_min_widths(&c, 0);
+                crate::masse::min_widths(&c, 0);
             }
+        }
+        // DM_MASSE=2: dazu Reihen, deren Teile nicht auf einer Höhe stehen oder fast, aber nicht ganz gleich hoch sind
+        if std::env::var("DM_MASSE").is_ok_and(|v| v == "2") {
+            crate::masse::rows(target.upcast_ref(), target.upcast_ref());
         }
         // Zeichnet das Fenster gerade neu, kommt nichts zurück: kurz warten und wiederholen
         let main = glib::MainContext::default();

@@ -70,7 +70,8 @@ pub fn dialog(window: &impl IsA<gtk::Widget>, saved: Vec<(String, Option<String>
     let address = adw::EntryRow::builder().title(tr!("connect-address")).build();
     address.set_input_purpose(gtk::InputPurpose::Url);
     let kind_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    kind_row.set_margin_bottom(8);
+    // Die Gruppe legt die Knöpfe unter das Feld
+    kind_row.set_margin_top(8);
     for (label, prefix, tip) in kinds() {
         let b = gtk::Button::with_label(label);
         b.add_css_class("pill");

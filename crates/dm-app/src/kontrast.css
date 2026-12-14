@@ -1,7 +1,7 @@
 /* Hoher Kontrast (GNOME: Barrierefreiheit). Ergänzt die Regeln von libadwaita für unsere eigenen Teile:
    gedämpfte Texte in voller Schriftfarbe, Linien und Markierungen deutlich. */
 .dm-pathbar button.dm-crumb,
-columnview.dm-list > header > button,
+columnview.dm-list > header > button > box,
 .dm-dim, .dm-statusbar, .dm-caption, .dm-count, .dm-empty, .dm-offline label,
 .dm-pv-dim, .dm-pv-caption, .dm-menu-key, .dm-net-state, .dm-net-check,
 .dm-bigsearch-hint, .dm-scopes > button, .dm-search-status, .dm-facet-title, .dm-facet-count,
@@ -13,7 +13,8 @@ columnview.dm-list > header > button,
 .dm-scopes > button, .dm-prefs row label.subtitle { color: @window_fg_color; }
 .dm-bigsearch-hint, .dm-snippet { color: @view_fg_color; }
 row.dm-prop > box.header > box.title > label.title { opacity: 1; }
-listview.dm-tree treeexpander expander, button.dm-eject, .dm-found button.dm-keep { opacity: 1; }
+listview.dm-tree treeexpander expander, button.dm-eject { opacity: 1; }
+.dm-found:hover .dm-count, .dm-found:focus-within .dm-count { opacity: 0; }
 .dm-tag { color: @window_fg_color; }
 
 /* Linien */
@@ -48,6 +49,6 @@ listview.dm-tree > row:selected, .dm-sidebar button.dm-current, .dm-viewswitch b
   color: @view_fg_color;
   box-shadow: inset 0 0 0 1px currentColor;
 }
-.dm-chip, button.dm-chip-add { box-shadow: inset 0 0 0 1px currentColor; }
+.dm-chip, .dm-chip-add > button { box-shadow: inset 0 0 0 1px currentColor; }
 .dm-dot { background-color: transparent; box-shadow: inset 0 0 0 2px currentColor; }
 .dm-dot.ok { background-color: currentColor; }

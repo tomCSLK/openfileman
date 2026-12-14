@@ -1124,6 +1124,27 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
        Knopf jetzt in einer Gestengruppe), Mittelklick schloss keinen Tab (der Fenstergriff von `adw::ToolbarView` nahm ihn; jetzt schon beim Drücken beansprucht).
      - *Geprüft* in der unsichtbaren GNOME-Sitzung mit echter Maus: Tab ziehen, Mittelklick, „+“, Datei auf einen Tab ablegen, Doppelklick auf die freie Fläche,
        Fenster verschieben; im Bild hell, dunkel, hoher Kontrast, 680 px, Schrift 150 %, längere Texte, zwölf Tabs. README-Bilder neu. Testpaket `0.5.0~test2-1`.
+   - **9.2 Feinschliff der Gestaltung** (Wunsch 2026-12-14, Durchsicht aller Ansichten gegen den Entwurf; **umgesetzt 2026-12-14**, Test durch den Nutzer offen, Testpaket 0.5.1). Befunde vorher:
+     - *Reihen und Maße:* „+“ und Fensterknöpfe 3 px höher als der aktive Tab, übrige Tabs 2,5 px; Knopf „Seitenleiste“ füllt die ganze Adresszeile (46 statt
+       34 px); linke Ränder 8/6/10 px in Tab-, Adress- und Befehlszeile; helle 3-px-Streifen über den Tabs und unter der Befehlsleiste (Polster von
+       `adw::ToolbarView`); „Gelesen in …“ rechts 30 statt 14 px; Pfeil und Symbol bei Laufwerken 4 px tiefer als Name und Balken; „SMB“ bei gefundenen Servern eingerückt.
+     - *Liste:* Spaltenköpfe 6 px neben den Werten, „Größe“ links statt rechts, Kontrast nur 1,7:1 (hell) bzw. 2,2:1 (dunkel); „Typ“ läuft über den Auswahlrahmen.
+     - *Vergleich:* Zähler 38 px hohe Kästen statt flacher Pillen, dadurch Umbruch auf zwei Zeilen; 8 px dunkler Streifen links (Trenner der Seitenleiste).
+     - *Sofortsuche:* „+ Filter“ ohne die gestrichelte Pille (Stilregel trifft den `MenuButton` nicht), springt 8 px; Auswahl randlos statt abgerundet mit Rahmen.
+     - *Sonstiges:* „Öffnen“/„Öffnen mit“ in der Vorschau 44 statt 34 px; zwei Sorten Pfeile (Winkel und Dreieck); Pfad vorn mitten im Buchstaben abgeschnitten;
+       SMB/SFTP-Knöpfe kleben am Adressfeld; blauer Fleck im orangen Fortschrittsbalken (Verlauf des Zorin-Themas).
+     - Prüfhilfe `DM_MASSE=2` (`masse.rs`) meldet Reihen, deren Teile nicht auf einer Höhe stehen.
+     - *Lösungen:* Tabzeile 40 px, darin alle Tabs, „+“ und Fensterknöpfe auf einer Mitte (aktiver Tab 36 px, übrige Flächen 30 px); Ränder von Tab-, Adress-,
+       Befehls- und Suchzeile links und rechts 10 px; Überschriften genau über den Werten, „Größe“ rechtsbündig (`access::numeric_title`); Trefferliste mit
+       denselben Regeln wie die Dateiliste (Klasse `dm-list`); zu langer Pfad beginnt mit „…“ (ganze Teile weg, Klick öffnet den Pfad als Text), der letzte
+       Teil wird notfalls gekürzt; „+“ bei gefundenen Servern erscheint beim Überfahren an der Stelle von „SMB“.
+     - Eigene Pfeilsymbole (`crates/dm-app/icons/`, `build.rs` mit `glib-compile-resources`, gehört zu `libglib2.0-dev`): GTK und die Themen bringen nur
+       Dreiecke mit; `adw::ComboRow` setzt seinen Pfeil im Programm, dafür `access::combo_arrow`.
+     - Dabei gefunden und behoben: Datum der Trefferliste lief mit amerikanischer Region über den Auswahlrahmen; Symbole im Kopf der Sofortsuche im eigenen Strich.
+     - Ordnervergleich: Die Leiste bleibt bei 1300 px mit Seitenleiste zweizeilig, der Inhalt ist auch mit flachen Pillen breiter als der Platz.
+     - Geprüft: `DM_MASSE=2` über alle Ansichten ohne `SCHIEF`; Bilder in Zorin und Adwaita, hell/dunkel, hoher Kontrast; 680 px auf Deutsch und Englisch, auch mit
+       Schrift 150 %; echte Maus (Tabs ziehen, schließen, Datei auf Tab, Fenster ziehen, Server merken). Bekannt: mit künstlich verlängerten Texten braucht
+       der geteilte Vergleich 699 statt 680 px (keine der beiden Sprachen betroffen).
 
 **Vorbereitung auf das öffentliche Repo** (Auftrag des Nutzers 2026-12-13, umgesetzt am selben Tag; Aufbau wie bei den
 Schwesterprojekten): README auf Englisch mit Bildern (`docs/images/`), `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`,

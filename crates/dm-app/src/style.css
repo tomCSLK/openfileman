@@ -18,12 +18,24 @@
   font-weight: 600;
   color: @window_fg_color;
 }
+.dm-pathbar button.dm-crumb.dm-more { min-width: 0; padding: 2px 4px; }
 .dm-pathbar .dm-hint {
   font-size: 8.25pt;
 }
 entry.dm-pathentry {
   min-height: 34px;
   border-radius: 8px;
+}
+
+/* libadwaita polstert die Leisten oben und unten um 3 px: als heller Streifen zu sehen */
+toolbarview.dm-window > .top-bar .collapse-spacing { padding-top: 0; padding-bottom: 0; }
+
+/* Aufklapp-Pfeile überall als Winkel */
+menubutton > button > box > arrow, dropdown > button > box > arrow {
+  -gtk-icon-source: -gtk-icontheme("openfileman-down-symbolic");
+  -gtk-icon-size: 12px;
+  min-width: 12px;
+  min-height: 12px;
 }
 
 /* Befehlsleiste */
@@ -62,6 +74,7 @@ entry.dm-pathentry {
 columnview.dm-list {
   background-color: @view_bg_color;
 }
+/* Zeilen sind 6 px eingerückt, Zellen 8 px: die Überschriften stehen genau über den Werten */
 columnview.dm-list > header {
   border-bottom: 1px solid alpha(currentColor, 0.12);
   margin-bottom: 4px;
@@ -73,11 +86,19 @@ columnview.dm-list > header > button:active {
   box-shadow: none;
 }
 columnview.dm-list > header > button {
-  padding: 7px 8px;
+  padding: 7px 2px 7px 14px;
+  border: none;
+}
+columnview.dm-list > header > button.dm-num { padding-left: 2px; padding-right: 10px; }
+columnview.dm-list > header > button.dm-num:last-child { padding-right: 22px; }
+columnview.dm-list > header > button > box {
   font-size: 9pt;
   font-weight: 600;
-  color: alpha(currentColor, 0.7);
+  color: alpha(@view_fg_color, 0.72);
 }
+columnview.dm-list > header > button sort-indicator { -gtk-icon-size: 12px; min-width: 12px; min-height: 12px; }
+columnview.dm-list > header > button sort-indicator.ascending { -gtk-icon-source: -gtk-icontheme("openfileman-up-symbolic"); }
+columnview.dm-list > header > button sort-indicator.descending { -gtk-icon-source: -gtk-icontheme("openfileman-down-symbolic"); }
 columnview.dm-list > listview > row {
   margin: 0 6px;
   border-radius: 6px;
@@ -85,9 +106,11 @@ columnview.dm-list > listview > row {
 }
 columnview.dm-list > listview > row > cell {
   padding: 0 8px;
+  border: none;
 }
-columnview.dm-list > listview > row:first-child > cell:first-child {
-  padding-left: 8px;
+/* Die letzte Zelle reicht um die Einrückung beider Seiten über die Zeile hinaus */
+columnview.dm-list > listview > row > cell:last-child {
+  padding-right: 20px;
 }
 columnview.dm-list > listview > row:selected {
   background-color: alpha(@accent_bg_color, 0.16);
@@ -117,12 +140,12 @@ columnview.dm-list > listview > row:selected .dm-dim {
 /* Eigene Kopfleiste (Fenstergriff) in den Farben der Kopfleiste */
 .dm-header {
   min-height: 46px;
-  padding: 0 6px;
+  padding: 0 10px;
   background-color: @headerbar_bg_color;
   color: @headerbar_fg_color;
 }
-.dm-header windowcontrols {
-  margin: 0 4px;
+.dm-header windowcontrols.end {
+  margin-left: 4px;
 }
 .dm-header entry.dm-search {
   min-height: 34px;
@@ -139,6 +162,9 @@ columnview.dm-list > listview > row:selected .dm-dim {
 paned.dm-split > separator {
   min-width: 1px;
   background-color: alpha(currentColor, 0.12);
+  /* Nur die Linie, nicht die 8 px breite Greiffläche daneben */
+  background-clip: content-box;
+  box-shadow: none;
 }
 .dm-grip {
   min-width: 3px;
@@ -219,6 +245,7 @@ listview.dm-tree treeexpander expander {
   color: alpha(currentColor, 0.7);
 }
 .dm-connect {
+  padding-left: 22px;
   color: @accent_color;
 }
 .dm-count, .dm-empty {
@@ -226,12 +253,18 @@ listview.dm-tree treeexpander expander {
   color: alpha(currentColor, 0.6);
 }
 .dm-empty {
-  padding: 4px 8px;
+  padding: 4px 6px;
 }
 progressbar.dm-usage > trough,
 progressbar.dm-usage > trough > progress {
   min-height: 4px;
   border-radius: 2px;
+}
+/* Flach in einer Farbe: Themen legen sonst einen laufenden Verlauf in ihrer Farbe darüber */
+progressbar.dm-usage > trough > progress, progressbar.dm-transfer-bar > trough > progress, progressbar.dm-progress-bar > trough > progress {
+  background-color: @accent_bg_color;
+  background-image: none;
+  animation: none;
 }
 progressbar.dm-usage.voll > trough > progress {
   background-color: @error_bg_color;
@@ -253,6 +286,7 @@ progressbar.dm-usage.voll > trough > progress {
   padding: 0;
   opacity: 0;
 }
+.dm-found:hover .dm-count, .dm-found:focus-within .dm-count { opacity: 0; }
 .dm-found:hover button.dm-keep,
 .dm-found button.dm-keep:focus-visible {
   opacity: 1;
@@ -282,15 +316,16 @@ progressbar.dm-usage.voll > trough > progress {
 
 /* Tabs als oberste Zeile (Entwurf 9.1): etwas dunkler als die Adresszeile, der aktive Tab geht unten in sie über */
 .dm-tabbar {
-  padding: 6px 4px 0 8px;
+  padding: 4px 10px 0 10px;
   background-color: mix(@headerbar_bg_color, black, 0.09);
   color: @headerbar_fg_color;
 }
 .dm-tabbar.dark { background-color: mix(@headerbar_bg_color, black, 0.36); }
-.dm-tabbar windowcontrols { margin: 0 4px 6px; }
+.dm-tabbar windowcontrols { margin: 0 0 0 4px; }
+/* Inhalt aller Tabs, „+“ und Fensterknöpfe auf einer Höhe: 36 px, die Flächen darin 30 px */
 .dm-tab {
   min-height: 30px;
-  margin-bottom: 5px;
+  margin: 3px 0;
   border-radius: 6px;
 }
 /* Trennstrich nur zwischen zwei Tabs, die beide nicht aktiv sind */
@@ -304,8 +339,8 @@ progressbar.dm-usage.voll > trough > progress {
   background-color: alpha(currentColor, 0.07);
 }
 .dm-tab.active {
-  min-height: 35px;
-  margin-bottom: 0;
+  min-height: 36px;
+  margin: 0;
   border-radius: 8px 8px 0 0;
   background-color: @headerbar_bg_color;
 }
@@ -329,7 +364,7 @@ progressbar.dm-usage.voll > trough > progress {
 button.dm-tab-new {
   min-width: 30px;
   min-height: 30px;
-  margin-bottom: 5px;
+  margin: 3px 0;
   padding: 0;
   border-radius: 6px;
 }
@@ -375,6 +410,7 @@ image.dm-chev.open {
 button.dm-pv-btn,
 .dm-pv-btn > button {
   min-height: 34px;
+  padding: 0 14px;
   border-radius: 6px;
 }
 /* Schalter der Befehlsleiste (Vorschau, Geteilt): eingeschaltet in Akzentfarbe wie im Entwurf */
@@ -573,7 +609,7 @@ row.dm-prop > box.header > box.title > label.subtitle { font-size: 1em; opacity:
   font-weight: 600;
 }
 .dm-cmp { padding: 1px 8px; font-size: 0.85em; }
-.dm-cmp-pill { padding: 3px 10px; font-size: 0.92em; }
+.dm-cmp-pill { padding: 4px 10px; border-radius: 13px; font-size: 0.92em; }
 .dm-cmp.same, .dm-cmp.older { background-color: alpha(currentColor, 0.08); color: alpha(currentColor, 0.7); }
 .dm-cmp-pill.same { background-color: @view_bg_color; color: alpha(currentColor, 0.75); }
 .dm-cmp.only-l, .dm-cmp-pill.only-l { background-color: alpha(@blue_3, 0.22); color: mix(@blue_5, currentColor, 0.6); }
@@ -662,9 +698,10 @@ button.dm-eject:hover { opacity: 1; }
 .dm-chip button image {
   -gtk-icon-size: 12px;
 }
-button.dm-chip-add {
-  min-height: 28px;
+.dm-chip-add > button {
+  min-height: 26px;
   padding: 0 12px;
+  box-shadow: none;
   border: 1px dashed alpha(@window_fg_color, 0.32);
   border-radius: 14px;
   background: none;
@@ -707,9 +744,7 @@ button.dm-facet.on {
   font-feature-settings: "tnum";
   color: alpha(@window_fg_color, 0.62);
 }
-columnview.dm-results > listview > row {
-  min-height: 34px;
-}
+columnview.dm-results > listview > row > cell { padding-top: 6px; padding-bottom: 6px; }
 /* Dialog „Öffnen mit“ */
 .dm-app-row {
   min-height: 40px;

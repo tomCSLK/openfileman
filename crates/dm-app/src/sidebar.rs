@@ -1446,7 +1446,7 @@ impl Sidebar {
                 l.upcast()
             }
             Kind::Connect => {
-                let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                let b = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                 b.add_css_class("dm-srow");
                 b.add_css_class("dm-connect");
                 b.append(&self.painter.image(PLUS, Some(("#1c71d8", "#78aeed")), 16));
@@ -1538,9 +1538,11 @@ impl Sidebar {
                 b.add_css_class("dm-found");
                 b.append(&self.painter.image(d.icon, Some(("#77767b", "#9a9996")), 16));
                 b.append(&name_label(&d.label));
-                let l = gtk::Label::new(Some(&d.extra));
+                // „+“ erscheint beim Überfahren an der Stelle der Art („SMB“), damit die rechte Kante gleich bleibt
+                let l = gtk::Label::builder().label(&d.extra).xalign(1.0).build();
                 l.add_css_class("dm-count");
-                b.append(&l);
+                let end = gtk::Overlay::new();
+                end.set_child(Some(&l));
                 let keep = gtk::Button::from_icon_name("list-add-symbolic");
                 keep.add_css_class("flat");
                 keep.add_css_class("dm-keep");
@@ -1554,12 +1556,14 @@ impl Sidebar {
                         }
                     });
                 }
-                b.append(&keep);
+                keep.set_halign(gtk::Align::End);
+                end.add_overlay(&keep);
+                b.append(&end);
                 b.set_tooltip_text(d.tip.as_deref());
                 b.upcast()
             }
             Kind::Scan => {
-                let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                let b = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                 b.add_css_class("dm-srow");
                 b.add_css_class("dm-connect");
                 b.append(&self.painter.image(d.icon, Some(("#1c71d8", "#78aeed")), 16));

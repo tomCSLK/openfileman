@@ -1,13 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=openfileman
-GenericName=Dateimanager
-Comment=Dateien und Ordner verwalten, überall sofort suchen
+GenericName=File Manager
+GenericName[de]=Dateimanager
+Comment=Manage files and folders, find anything instantly
+Comment[de]=Dateien und Ordner verwalten, überall sofort suchen
 Exec=openfileman %U
 Icon=io.github.tomcslk.openfileman
 Terminal=false
 StartupNotify=true
 Categories=GTK;GNOME;System;FileTools;FileManager;Core;
-Keywords=Dateimanager;Ordner;Dateien;Suche;Netzwerk;SMB;SFTP;folder;files;search;
+Keywords=folder;files;manager;explorer;search;network;SMB;SFTP;
+Keywords[de]=Dateimanager;Ordner;Dateien;Suche;Netzwerk;SMB;SFTP;folder;files;search;
 # Macht openfileman nur wählbar. Standard bleibt „Dateien“ (gnome-mimeapps.list), bis der Nutzer es in den Einstellungen umstellt
 MimeType=inode/directory;

@@ -11,13 +11,13 @@ folders side by side, works entirely from the keyboard and does not freeze when 
 </p>
 
 > **Status: early version.** Expect rough edges, keep backups, and please report what you find.
-> **The user interface is in German only** for now. English is planned next; further languages can follow on request
-> ([open an issue](https://github.com/tomCSLK/openfileman/issues)).
+> The user interface is available in **English and German**; English comes with the next release, version 0.4.1 is in German only.
+> Further languages are welcome, see [Translating](CONTRIBUTING.md#translating).
 
 ## Features
 
 - **Instant search** (`Ctrl+Shift+F`) across the whole disk while you type, by name or by content (text, PDF, Office),
-  with filters for type, size, date and place and a short syntax such as `*.jpg größer:1M geändert:2026`.
+  with filters for type, size, date and place and a short syntax such as `*.jpg larger:1M modified:2026`.
 - **Split view, tabs and folder comparison:** two folders side by side, differences marked and copied with one click.
 - **Quick look** with the space bar: pictures, PDF, text and source code, Markdown, Office files, archives, video, music.
 - **File operations in the background** with a transfer queue, a progress window, conflict questions, undo and redo, batch renaming,
@@ -29,7 +29,7 @@ folders side by side, works entirely from the keyboard and does not freeze when 
 
 | Instant search | Folder comparison |
 |---|---|
-| ![Search results for "wander" with filters by type, place and date](docs/images/search.png) | ![Two folders side by side, each file marked as equal, newer or only on one side](docs/images/compare.png) |
+| ![Search results for "hiking" with filters by type, place and date](docs/images/search.png) | ![Two folders side by side, each file marked as equal, newer or only on one side](docs/images/compare.png) |
 | **Quick look** | **Icon view** |
 | ![A PDF page in the quick look window](docs/images/quick-look.png) | ![Pictures as thumbnails with a preview pane](docs/images/icons.png) |
 
@@ -67,6 +67,12 @@ sandbox. Newer Ubuntu versions and Debian have not been tested yet.
 openfileman becomes the default file manager only if you choose so in its settings (`Ctrl+,`), and can be switched back
 there.
 
+### Language
+
+openfileman follows the language of the system and falls back to English. You can choose another one in the settings (`Ctrl+,`,
+“General”); it takes effect after a restart, for which there is a button next to it. Dates, numbers and the order of names follow the
+region of the system, not the language.
+
 ## Keyboard
 
 | Keys | Action |
@@ -103,7 +109,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 `crates/dm-core` holds everything without a user interface (reading folders, file operations, search, network),
-`crates/dm-app` the GTK application. See [`CONTRIBUTING.md`](CONTRIBUTING.md) and the [changelog](CHANGELOG.md). The
+`crates/dm-app` the GTK application, `crates/dm-i18n` and `locales/` the texts. See [`CONTRIBUTING.md`](CONTRIBUTING.md) and the [changelog](CHANGELOG.md). The
 planning files `PLAN.md` and `CLAUDE.md` are in German. Large parts of openfileman are written with the help of an AI
 assistant (Claude).
 

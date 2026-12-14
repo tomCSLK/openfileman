@@ -17,6 +17,8 @@ export HOME="$arbeit/home" XDG_RUNTIME_DIR="$arbeit/run" DBUS_SESSION_BUS_ADDRES
 unset XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME WAYLAND_DISPLAY DISPLAY
 mkdir -p "$HOME/Dateien" "$arbeit/ziel"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
+# Die Prüfung liest deutsche Meldungen, egal in welcher Sprache das System läuft
+export DM_SPRACHE=de
 export GDK_BACKEND=broadway BROADWAY_DISPLAY=:17 GSK_RENDERER=cairo DM_ZEIT=1
 
 python3 -I - "$HOME/Dateien" <<'PY'

@@ -125,7 +125,10 @@ impl Bar {
             .build();
         more.add_css_class("flat");
         tools.append(&more);
-        let only_diff = gtk::CheckButton::with_label(&tr!("compare-only-different"));
+        // Lange Beschriftungen kürzen, statt das Fenster zu verbreitern
+        let only_text = gtk::Label::builder().label(tr!("compare-only-different")).ellipsize(gtk::pango::EllipsizeMode::End).build();
+        let only_diff = gtk::CheckButton::builder().child(&only_text).tooltip_text(tr!("compare-only-different")).build();
+        only_diff.update_property(&[gtk::accessible::Property::Label(&tr!("compare-only-different"))]);
         tools.append(&only_diff);
         let copy = gtk::Button::with_label("");
         copy.add_css_class("suggested-action");

@@ -9,11 +9,24 @@ before it were test packages.
 
 ### Added
 
-- "Fenster zeigen" in the transfers card brings the progress window back after "Im Hintergrund".
+- The user interface is now available in English as well as German. It follows the language of the system; the settings offer a choice,
+  which takes effect after a restart (there is a button for it). Menu entry and package description are in English and German.
+- The search filters write their shortcuts in the language of the interface (`type:images`, `larger:1M`, `modified:today`). English and
+  German ones work in either language, as before.
+- "Show window" in the transfers card brings the progress window back after "In background".
 
 ### Changed
 
+- Dates, times and numbers follow the region of the system, for example `12/28/2026 10:58 PM` or `28.12.2026 22:58`.
+- Names are sorted by the rules of the region: "Äpfel" now stands next to "Apfel" instead of after "Zebra". Names starting with a symbol
+  such as `_` come first, then numbers, then letters.
 - The quick access tiles in the sidebar use its full width.
+
+### Fixed
+
+- In narrow windows, the dialog for renaming several files no longer sticks out of the window, and the list of keyboard shortcuts uses
+  one column instead of breaking descriptions letter by letter.
+- With a large font, the key hints in the quick look no longer push it out of the window.
 
 ## [0.4.1] - 2026-12-13
 

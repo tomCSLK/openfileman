@@ -1,6 +1,6 @@
 [package]
 name = "dm-app"
-description = "Dateimanager mit Sofortsuche und geteilter Ansicht"
+description = "File manager with instant search and split view"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -31,25 +31,17 @@ section = "utils"
 priority = "optional"
 # Langbeschreibung hier und nicht als Datei: extended-description-file wertet cargo-deb vom aktuellen Ordner aus
 extended-description = """\
-Eigener Dateimanager für Linux, GTK4 und libadwaita.
-Ansichten mit Tabs und geteilter Ansicht, Ordnerbaum und Vorschau,
-Dateioperationen mit Warteschlange, Ordnervergleich, SMB, SFTP und
-WebDAV mit schnellem Scheitern, wenn ein Server offline ist, und eine
-Sofortsuche über die ganze Platte (Strg+Umschalt+F), dazu eine
-Schnellansicht mit der Leertaste für Bilder, PDF, Text, Code, Office,
-Archive, Video und Musik. Archive entpackt es direkt im Programm.
+A file manager for Linux desktops, built with GTK 4 and libadwaita.
+Tabs, split view, folder tree and preview, file operations with a
+transfer queue, folder comparison, network folders via SMB, SFTP and
+WebDAV that fail fast when a server is offline, and an instant search
+across the whole disk (Ctrl+Shift+F). Quick look with the space bar
+for pictures, PDF, text, code, office files, archives, video and
+music. The user interface is available in English and German.
 
-Standard-Dateimanager wird es erst, wenn man es in den Einstellungen
-auswählt.
+It becomes the default file manager only if you choose so in its
+settings.
 """
-# $auto: libc, GTK 4, libadwaita und die übrigen gelinkten Bibliotheken. Netzorte (SMB, SFTP, WebDAV) gehen über
-# gvfs, die Netzlaufwerke in der Suche über gvfs-fuse; auf Zorin ist beides dabei.
-# poppler-utils liest für die Inhaltssuche den Text aus PDF-Dateien und zeichnet die Seiten der Schnellansicht
-# bwrap (bubblewrap) schottet die Programme ab, die Vorschaubilder und PDF-Seiten erzeugen
-# exfatprogs (klein, 0,2 MB) zum Umbenennen von Sticks mit exFAT; fest dabei auf Wunsch des Nutzers (2026-12-13)
-# Empfohlen: GStreamer für Video und Musik in der Schnellansicht, 7z für seltene Archive, 7zip-rar zum Entpacken von RAR
-# (Ubuntu: multiverse; ohne diese Quelle übergeht apt es), Bildformate HEIC/AVIF, WebP und SVG, UDisks2 mit den Werkzeugen
-# für FAT und NTFS (Laufwerke einhängen und umbenennen)
 depends = "$auto, poppler-utils, bubblewrap, exfatprogs"
 recommends = "gvfs-backends, gvfs-fuse, libgdk-pixbuf2.0-bin, libgtk-4-media-gstreamer, gstreamer1.0-plugins-good, gstreamer1.0-libav, 7zip | p7zip-full, 7zip-rar, heif-gdk-pixbuf, heif-thumbnailer, webp-pixbuf-loader, librsvg2-common, udisks2, dosfstools, ntfs-3g"
 # Früherer Name der Testpakete: wird beim Einspielen ersetzt

@@ -195,6 +195,16 @@ pub fn show(parent: &impl IsA<gtk::Widget>) {
     view.set_content(Some(&scroller));
     let dialog = adw::Dialog::builder().title(tr!("action-shortcuts")).content_width(920).child(&view).build();
     dialog.add_css_class("dm-shortcuts");
+    // Schmal: alles untereinander, sonst bleibt neben langen Kürzeln kein Platz für die Beschreibung
+    dialog.set_size_request(360, 200);
+    let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        800.0,
+        adw::LengthUnit::Sp,
+    ));
+    narrow.add_setter(&cols, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
+    narrow.add_setter(&cols, "homogeneous", Some(&false.to_value()));
+    dialog.add_breakpoint(narrow);
     dialog.present(Some(parent));
 }
 

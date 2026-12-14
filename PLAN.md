@@ -1044,7 +1044,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
    GTK, GIO und den Dateiarten („JPEG-Bild“) mitwechseln.
    - 8.1 **Grundlage:** `dm-i18n` mit Katalogen, Sprachwahl und Tests; ein Bereich als Muster (Einstellungen). Die Auswahl „Sprache“ steht nicht
      im Entwurf, zuerst ein Entwurfsbild. Sichtbar wird sie erst, wenn Englisch vollständig ist (8.4).
-     **Umgesetzt 2026-12-13**, Abnahme des Entwurfsbilds offen:
+     **Umgesetzt 2026-12-13:**
      - *Kataloge:* `locales/{de,en}/common.ftl` und `settings.ftl`, fest eingebaut über `dm-i18n`. Im Programm `tr!("name", wert = …)`; der Name
        steht immer als fester Text da. Zahlen gliedert der Katalog (1.234 / 1,234), Nachkommastellen über `dm_i18n::decimal`. Keine Verweise,
        Attribute und Begriffe in den Katalogen, jeder Text in einer Zeile.
@@ -1054,7 +1054,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
        bekommen die ursprüngliche Umgebung. Einstellung `sprache` (leer = System). Bis 8.4 bleibt alles deutsch (`ENGLISH_READY`), Englisch
        zeigt nur die Prüfhilfe `DM_SPRACHE=en`.
      - *Muster:* Dialog „Einstellungen“ ganz, samt Stand des Index und Fehlermeldungen. Deutsch pixelgleich wie vorher (Seite „Allgemein“).
-     - *Entwurfsbild „Sprache“* auf der Leinwand (`EinstellungenSprache`), **noch nicht abgenommen:** eigene Gruppe oben in „Allgemein“, Vorgabe „Wie
+     - *Entwurfsbild „Sprache“* auf der Leinwand (`EinstellungenSprache`), abgenommen 2026-12-14: eigene Gruppe oben in „Allgemein“, Vorgabe „Wie
        das System (Deutsch)“, Knopf „Neu starten“ nach der Auswahl. Ohne den Knopf gälte die Auswahl im Hintergrundbetrieb erst nach der Anmeldung.
    - 8.2 **Hauptfenster:** Kopf- und Befehlsleiste, Seitenleiste, Dateiliste, Kontextmenüs, Vorschau, Statusleiste, Vorlesenamen, Tastenkürzel
      („Strg“/„Ctrl“). **Umgesetzt 2026-12-13**, Test durch den Nutzer offen:
@@ -1083,10 +1083,32 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
    - 8.4 **Formate, Suche, Englisch:** Datum, Uhrzeit, Zahlen und Sortierung nach der Region des Systems. Kurzsyntax der Suche: deutsche und
      englische Schlüssel gelten immer (`größer:`/`larger:`, geht großteils schon), die Filterknöpfe schreiben sie in der Sprache der Oberfläche.
      Neue Namen („Neuer Ordner“, „Kopie“) in der Sprache der Oberfläche. Englische Texte vollständig, vom Nutzer durchgesehen.
+     **Umgesetzt 2026-12-14** („go“ für 8.4 und 8.5 am selben Tag), Durchsicht der englischen Texte durch den Nutzer offen:
+     - *Region* (`dm-core/region.rs`): Datum, Uhrzeit (12 oder 24 Stunden), Trennzeichen der Zahlen und Größen aus `LC_TIME`/`LC_NUMERIC`, nicht aus
+       der Sprache. Wer auf Deutsch eingestellt ist und Englisch wählt, sieht also weiter „28.12.2026“ und „1,2 MB“. Jahr immer vierstellig.
+       Die Spalte „Geändert“ wird so breit, wie es die Schreibweise braucht. Unverändert: genaue Bytezahlen mit schmalem Leerzeichen.
+     - *Sortierung* (`sort::order`): Zeichen, dann Zahlen nach Wert, dann Buchstaben nach `LC_COLLATE` („Äpfel“ bei „Apfel“); auch Baum, Archive,
+       Vorlagen, Laufwerke. Je Wort gemerkt, 100.000 Einträge kosten zusammen unter 0,2 s.
+     - *Suche:* Schlüssel und Wörter stehen in `query.rs` (beide Sprachen gelten immer), die Filter schreiben `find-token-…` aus dem Katalog; ein Test
+       liest jedes Kürzel jeder Sprache wieder ein.
+     - *Namen:* „Neuer Ordner“, „Neue Datei“, „Archiv“, „Datei ##“, „Verknüpfung mit …“ aus dem Katalog.
+     - *Sprachwahl* sichtbar wie im Entwurf (mit dem „go“ abgenommen). „Neu starten“ öffnet dieselben Ordner wieder, alle in einem Fenster, der
+       gezeigte Tab zuerst; laufen Übertragungen, wird vorher gefragt. Geprüft in der unsichtbaren GNOME-Sitzung, auch im Hintergrundbetrieb.
    - 8.5 **Prüfen und Paket:** alle Ansichten auf Englisch und mit künstlich verlängerten Texten (weitere Sprachen), auch bei 680 px und
      Schrift 150 %; Menüeintrag und Paketbeschreibung auf Englisch mit deutscher Fassung, README mit englischen Bildern, `CONTRIBUTING.md` mit Anleitung zum Übersetzen.
      Die Prüfhilfen, die Menütexte auf Deutsch erwarten (`DM_SEITENMENUE`, `dev/sandbox-pruefen.sh`), laufen fest auf Deutsch.
      Danach Testpaket, Release (Vorschlag 0.5.0) nur auf Ansage.
+     **Umgesetzt 2026-12-14**, Test durch den Nutzer offen:
+     - *Prüfhilfen:* `DM_LANGE_TEXTE=1` verlängert alle Texte um etwa 40 %; `DM_MASSE=1` meldet jetzt auch einen Dialog, der aus dem Fenster ragt.
+       `dev/sandbox-pruefen.sh` läuft fest auf Deutsch. `DM_SEITENMENUE` erwartet die Texte der eingestellten Sprache, also mit `DM_SPRACHE=de`.
+     - *Geprüft unter Wayland* (24 Ansichten): Englisch und verlängert bei 680 px, dazu mit Schrift 150 %; vier davon verlängert bei 970 und 1200 px.
+       Dabei gefunden und behoben (betraf auch Deutsch): „Mehrere umbenennen“ ragte aus schmalen Fenstern, in der Kürzel-Übersicht brach „Previous tab“
+       buchstabenweise um (schmal jetzt eine Spalte), die Tastenhinweise der Schnellansicht schoben sie bei großer Schrift aus dem Fenster.
+     - *Bleibt:* mit 40 % längeren Texten fehlen der geteilten Ansicht bei 680 px drei Pixel, und die Spalte „Vergleich“ (100 px) schneidet dann ab.
+       Erst mit einer weiteren Sprache angehen.
+     - *Paket:* Menüeintrag, Beschreibung und Handbuchseite englisch, Menüeintrag und AppStream auch deutsch. README mit englischen Bildern (erfundene
+       Dateien, US-Region), `CONTRIBUTING.md` „Translating“. Die Bildadressen in der AppStream-Datei zeigen bis zum nächsten Release auf v0.4.1.
+     - *Testpaket* `0.5.0~test1-1` (`cargo deb -p dm-app --deb-version …`), Versionsnummer im Programm noch 0.4.1. Release auf Ansage.
    **Entschieden (Nutzer, 2026-12-13):** Start mit Deutsch und Englisch, weitere Sprachen auf Anfrage. Vorerst bleibt es bei der Planung; in der
    README vermerkt. Nicht enthalten: Doku und Code-Kommentare bleiben deutsch.
 

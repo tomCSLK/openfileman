@@ -505,7 +505,9 @@ impl QuickLook {
             // In einem kleinen Fenster nicht auch noch 40 px Rand ringsum
             let small = self.root.root().is_some_and(|w| w.width() < 900 || w.height() < 620);
             set_class(&self.card, "tight", small);
-            self.hints.set_visible(!small);
+            // Die Tastenhinweise stehen neben den Knöpfen für Seiten und Größe und wachsen mit der Schrift
+            let room = self.root.root().is_none_or(|w| w.width() >= crate::access::scaled(960));
+            self.hints.set_visible(!small && room);
             self.root.set_visible(true);
             self.root.grab_focus();
         }

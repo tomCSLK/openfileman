@@ -9,8 +9,8 @@
   <summary>File manager with instant search and split view</summary>
   <summary xml:lang="de">Dateimanager mit Sofortsuche und geteilter Ansicht</summary>
   <description>
-    <p>A fast file manager for Linux that is fully usable from the keyboard and does not freeze, even when a server is offline. The user interface is in German.</p>
-    <p xml:lang="de">Ein schneller Dateimanager für Linux, der sich ganz mit der Tastatur bedienen lässt und nicht einfriert, auch wenn ein Server nicht erreichbar ist.</p>
+    <p>A fast file manager for Linux that is fully usable from the keyboard and does not freeze, even when a server is offline. The user interface is available in English and German.</p>
+    <p xml:lang="de">Ein schneller Dateimanager für Linux, der sich ganz mit der Tastatur bedienen lässt und nicht einfriert, auch wenn ein Server nicht erreichbar ist. Die Oberfläche gibt es auf Deutsch und Englisch.</p>
     <ul>
       <li>Instant search across the whole disk, by name or by content</li>
       <li xml:lang="de">Sofortsuche über die ganze Platte, nach Name oder Inhalt</li>
@@ -41,6 +41,10 @@
     <binary>openfileman</binary>
     <mediatype>inode/directory</mediatype>
   </provides>
+  <languages>
+    <lang percentage="100">en</lang>
+    <lang percentage="100">de</lang>
+  </languages>
   <screenshots>
     <screenshot type="default">
       <caption>Folder tree, file list and preview</caption>

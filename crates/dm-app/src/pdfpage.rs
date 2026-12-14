@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use adw::prelude::*;
 use dm_core::pdf;
+use dm_i18n::tr;
 use gtk::{gdk, gio, glib};
 
 /// Pixel je Punkt bei 100 % (96 gegen 72 je Zoll)
@@ -144,7 +145,7 @@ impl PdfPage {
                     .content_fit(gtk::ContentFit::Fill)
                     .can_shrink(true)
                     .halign(gtk::Align::Center)
-                    .alternative_text(format!("Seite {}", i + 1))
+                    .alternative_text(tr!("quick-page", n = i + 1))
                     .build();
                 picture.add_css_class("dm-pdf-page");
                 self.column.append(&picture);
@@ -297,7 +298,7 @@ impl PdfPage {
 
     /// „Seite 3 von 12“
     pub fn position(&self) -> String {
-        format!("Seite {} von {}", self.current() + 1, self.total.get())
+        tr!("quick-page-of", n = self.current() + 1, total = self.total.get())
     }
 
     /// Fehlen Seiten am Ende?

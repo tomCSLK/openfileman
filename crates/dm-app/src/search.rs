@@ -9,6 +9,7 @@
 //! wählt die Dateien aus, gelesen werden sie bei jeder Suche frisch; Treffer erscheinen laufend, mit der
 //! Fundstelle als zweiter Zeile. Nur „Dieser Ordner“ und „Persönlicher Ordner“, nicht auf Netzlaufwerken.
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -606,10 +607,10 @@ pub(crate) use dm_i18n::integer as thousands;
 /// „vor 2 Min.“, „gerade eben“
 fn age_text(secs: i64) -> String {
     match secs {
-        ..60 => "gerade eben".into(),
-        60..3600 => format!("vor {} Min.", secs / 60),
-        3600..86_400 => format!("vor {} Std.", secs / 3600),
-        _ => format!("vor {} Tagen", secs / 86_400),
+        ..60 => tr!("find-age-now"),
+        60..3600 => tr!("find-age-minutes", n = secs / 60),
+        3600..86_400 => tr!("find-age-hours", n = secs / 3600),
+        _ => tr!("find-age-days", n = secs / 86_400),
     }
 }
 
@@ -619,14 +620,14 @@ fn is_gvfs(p: &Path) -> bool {
 }
 
 /// Netzort aus einem gvfs-Pfad: Anzeige („daten auf nas“), Kennzeichen („NAS“) und Pfad unterhalb.
-fn net_label(p: &Path) -> Option<(String, &'static str)> {
+fn net_label(p: &Path) -> Option<(String, Cow<'static, str>)> {
     let rest = p.strip_prefix(dm_core::index::gvfs_dir()).ok()?;
     let mount = rest.components().next()?.as_os_str().to_string_lossy().into_owned();
     Some(gvfs_label(&mount))
 }
 
 /// „smb-share:server=nas,share=daten“ → („daten auf nas“, „NAS“)
-fn gvfs_label(mount: &str) -> (String, &'static str) {
+fn gvfs_label(mount: &str) -> (String, Cow<'static, str>) {
     let (kind, args) = mount.split_once(':').unwrap_or((mount, ""));
     let get = |key: &str| {
         args.split(',').find_map(|kv| kv.split_once('=').filter(|(k, _)| *k == key)).map(|(_, v)| {
@@ -635,14 +636,14 @@ fn gvfs_label(mount: &str) -> (String, &'static str) {
     };
     let host = get("server").or_else(|| get("host")).unwrap_or_else(|| mount.to_string());
     let tag = match kind {
-        "smb-share" | "nfs" | "afp-volume" => "NAS",
-        "sftp" => "SFTP",
-        "dav" | "davs" => "WebDAV",
-        "ftp" | "ftps" => "FTP",
-        _ => "Netz",
+        "smb-share" | "nfs" | "afp-volume" => "NAS".into(),
+        "sftp" => "SFTP".into(),
+        "dav" | "davs" => "WebDAV".into(),
+        "ftp" | "ftps" => "FTP".into(),
+        _ => tr!("find-tag-network").into(),
     };
     let label = match get("share").or_else(|| get("volume")) {
-        Some(share) => format!("{share} auf {host}"),
+        Some(share) => tr!("place-share", share = share, host = host),
         None => host,
     };
     (label, tag)
@@ -692,7 +693,7 @@ struct Row {
     mark: Option<(usize, usize)>,
     path: PathBuf,
     dir: String,
-    tag: &'static str,
+    tag: Cow<'static, str>,
     size: u64,
     mtime: i64,
     is_dir: bool,
@@ -727,14 +728,14 @@ fn name_markup(r: &Row) -> String {
 
 /// „1 Stelle“, „3 Stellen“
 fn places_text(n: u32) -> String {
-    if n == 1 { "1 Stelle".into() } else { format!("{} Stellen", thousands(n as usize)) }
+    tr!("find-places", n = n)
 }
 
 /// „480 ms“, „1,7 s“
 fn duration_text(d: Duration) -> String {
     match d.as_millis() {
-        ms @ ..1000 => format!("{} ms", ms.max(1)),
-        _ => format!("{:.1} s", d.as_secs_f64()).replace('.', ","),
+        ms @ ..1000 => tr!("find-millis", n = ms.max(1) as u64),
+        _ => tr!("find-seconds", n = dm_i18n::decimal(d.as_secs_f64(), 1)),
     }
 }
 
@@ -868,7 +869,7 @@ fn index_row(index: &Index, id: u32, mark: Option<(usize, usize)>, home_path: &P
         name: index.name(id).to_string(),
         mark,
         dir: path.parent().map(|p| display_path(p, home_path)).unwrap_or_default(),
-        tag: if index.is_net(id) { net_label(&path).map_or("NAS", |(_, t)| t) } else { tag_of(&path) },
+        tag: if index.is_net(id) { net_label(&path).map_or("NAS".into(), |(_, t)| t) } else { tag_of(&path).into() },
         path,
         size: index.size(id),
         mtime: index.mtime(id),
@@ -876,10 +877,6 @@ fn index_row(index: &Index, id: u32, mark: Option<(usize, usize)>, home_path: &P
         hit: None,
     }
 }
-
-const HINT_NAME: &str = "auch: *.jpg · größer:1M · geändert:2026";
-const HINT_CONTENT: &str = "auch: *.pdf · \"zwei Wörter\" · geändert:2026";
-const TIP_NET: &str = "Eingebundene Netzlaufwerke mitdurchsuchen (werden dazu eingelesen)";
 
 fn home() -> PathBuf {
     test_env("DM_INDEX_HOME").map(PathBuf::from).unwrap_or_else(glib::home_dir)
@@ -894,16 +891,16 @@ impl SearchView {
         header.append(&gtk::WindowControls::new(gtk::PackType::Start));
         let back = gtk::Button::from_icon_name("go-previous-symbolic");
         back.add_css_class("flat");
-        back.set_tooltip_text(Some("Suche schließen (Esc)"));
+        back.set_tooltip_text(Some(&tr!("find-close")));
         header.append(&back);
         let field = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         field.add_css_class("dm-bigsearch");
         field.set_hexpand(true);
         field.append(&gtk::Image::from_icon_name("system-search-symbolic"));
-        let text = gtk::Text::builder().hexpand(true).placeholder_text("Überall suchen").build();
-        text.update_property(&[gtk::accessible::Property::Label("Suchbegriff")]);
+        let text = gtk::Text::builder().hexpand(true).placeholder_text(tr!("find-everywhere")).build();
+        text.update_property(&[gtk::accessible::Property::Label(&tr!("find-term"))]);
         field.append(&text);
-        let hint = gtk::Label::new(Some(HINT_NAME));
+        let hint = gtk::Label::new(Some(&tr!("find-hint-name")));
         hint.set_ellipsize(gtk::pango::EllipsizeMode::End);
         hint.add_css_class("dm-bigsearch-hint");
         field.append(&hint);
@@ -916,28 +913,26 @@ impl SearchView {
         };
         let mode_box = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         mode_box.add_css_class("dm-scopes");
-        let modes = [mk(&mode_box, "Name"), mk(&mode_box, "Inhalt")];
+        let modes = [mk(&mode_box, &tr!("find-mode-name")), mk(&mode_box, &tr!("find-mode-content"))];
         modes[1].set_group(Some(&modes[0]));
         modes[0].set_active(true);
-        modes[0].set_tooltip_text(Some("Nach Datei- und Ordnernamen suchen (Strg+I wechselt)"));
-        modes[1].set_tooltip_text(Some(
-            "Text in Dateien suchen: Text, Code, PDF, Word, Excel, PowerPoint, LibreOffice, EPUB (Strg+I wechselt)",
-        ));
+        modes[0].set_tooltip_text(Some(&tr!("find-mode-name-tip")));
+        modes[1].set_tooltip_text(Some(&tr!("find-mode-content-tip")));
         header.append(&mode_box);
         let scope_box = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         scope_box.add_css_class("dm-scopes");
         let scopes = [
-            mk(&scope_box, "Dieser Ordner"),
-            mk(&scope_box, "Persönlicher Ordner"),
-            mk(&scope_box, "Ganzer Rechner"),
-            mk(&scope_box, "+ Netzlaufwerke"),
+            mk(&scope_box, &tr!("find-here")),
+            mk(&scope_box, &tr!("find-home")),
+            mk(&scope_box, &tr!("find-computer")),
+            mk(&scope_box, &tr!("find-network")),
         ];
         for b in &scopes[1..3] {
             b.set_group(Some(&scopes[0]));
         }
         scopes[2].set_active(true);
         scopes[3].set_active(crate::settings::get().search_net);
-        scopes[3].set_tooltip_text(Some(TIP_NET));
+        scopes[3].set_tooltip_text(Some(&tr!("find-network-tip")));
         header.append(&scope_box);
         header.append(&gtk::WindowControls::new(gtk::PackType::End));
 
@@ -955,8 +950,8 @@ impl SearchView {
         chip_row.append(&chips_clip);
         let add_label = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         add_label.append(&gtk::Image::from_icon_name("list-add-symbolic"));
-        add_label.append(&gtk::Label::new(Some("Filter")));
-        let add = gtk::MenuButton::builder().child(&add_label).tooltip_text("Filter hinzufügen").build();
+        add_label.append(&gtk::Label::new(Some(&tr!("find-filter"))));
+        let add = gtk::MenuButton::builder().child(&add_label).tooltip_text(tr!("find-filter-tip")).build();
         add.add_css_class("dm-chip-add");
         chip_row.append(&add);
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -977,13 +972,13 @@ impl SearchView {
             .hexpand(false)
             .build();
         facet_scroll.add_css_class("dm-facets-scroll");
-        facet_scroll.update_property(&[gtk::accessible::Property::Label("Ergebnisse eingrenzen")]);
+        facet_scroll.update_property(&[gtk::accessible::Property::Label(&tr!("find-narrow"))]);
 
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
         let selection = gtk::SingleSelection::builder().model(&store).autoselect(true).build();
         let list = gtk::ColumnView::new(Some(selection.clone()));
         list.add_css_class("dm-results");
-        crate::access::name_columns(&list, "Treffer");
+        crate::access::name_columns(&list, &tr!("find-list"));
         list.set_reorderable(false);
         let results_scroll = gtk::ScrolledWindow::builder().child(&list).hexpand(true).vexpand(true).build();
         let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -1003,13 +998,20 @@ impl SearchView {
         footer_box.append(&sp);
         let keys = gtk::Box::new(gtk::Orientation::Horizontal, 16);
         footer_box.append(&keys);
-        for (key, t) in [("↑ ↓", "auswählen"), ("Strg+I", "Name/Inhalt"), ("Leertaste", "Schnellansicht"), ("Enter", "öffnen"), ("Strg+Enter", "Ordner öffnen"), ("Esc", "Suche schließen")] {
+        for (key, t) in [
+            ("↑ ↓", tr!("find-key-select")),
+            ("Ctrl+I", tr!("find-key-mode")),
+            ("Space", tr!("action-quick-look")),
+            ("Enter", tr!("find-key-open")),
+            ("Ctrl+Enter", tr!("find-key-folder")),
+            ("Esc", tr!("find-key-close")),
+        ] {
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 5);
-            let k = gtk::Label::new(Some(key));
+            let k = gtk::Label::new(Some(&crate::shortcuts::spell(key)));
             k.add_css_class("dm-kbd");
             k.set_valign(gtk::Align::Center);
             b.append(&k);
-            b.append(&gtk::Label::new(Some(t)));
+            b.append(&gtk::Label::new(Some(&t)));
             keys.append(&b);
         }
 
@@ -1227,9 +1229,9 @@ impl SearchView {
         start(true);
         let here_ok = ctx.here.is_some();
         self.scopes[0].set_sensitive(here_ok);
-        self.scopes[0].set_tooltip_text(Some(match &ctx.here {
-            Some(p) => p.to_str().unwrap_or(""),
-            None => "Nur für Ordner auf diesem Rechner oder einem eingebundenen Netzlaufwerk",
+        self.scopes[0].set_tooltip_text(Some(&match &ctx.here {
+            Some(p) => p.to_str().unwrap_or("").to_string(),
+            None => tr!("find-here-off"),
         }));
         if !here_ok && self.area.get() == Area::Here {
             self.scopes[if self.content_on.get() { 1 } else { 2 }].set_active(true);
@@ -1294,9 +1296,11 @@ impl SearchView {
             self.store.remove_all();
             self.facets_clear();
             self.status.set_markup(&match state.scanning {
-                Some(n) => format!("Index wird aufgebaut … {}", count_text(n)),
-                None if !state.on => "Der Suchindex ist abgeschaltet · <a href=\"index\">Einschalten</a>".into(),
-                None => "Kein Index".into(),
+                Some(n) => tr!("find-index-building", files = count_text(n)),
+                None if !state.on => {
+                    format!("{} · <a href=\"index\">{}</a>", tr!("find-index-off"), tr!("find-index-turn-on"))
+                }
+                None => tr!("find-index-none"),
             });
             self.update_footer();
             return;
@@ -1399,17 +1403,18 @@ impl SearchView {
     /// Kopfzeile auf Namens- bzw. Inhaltssuche einstellen. Der ganze Rechner und Netzlaufwerke gehen nur
     /// nach Namen: dafür müsste alles gelesen werden, im Netz über die Leitung.
     fn switch_content(&self, on: bool) {
-        self.hint.set_text(if on { HINT_CONTENT } else { HINT_NAME });
+        self.hint.set_text(&if on { tr!("find-hint-content") } else { tr!("find-hint-name") });
         // Platz für längere Eingaben
         self.hint.set_visible(self.text.text().chars().count() <= 16);
-        self.text.set_placeholder_text(Some(if self.modes[1].is_active() { "Text in Dateien suchen" } else { "Überall suchen" }));
+        let placeholder = if self.modes[1].is_active() { tr!("find-in-files") } else { tr!("find-everywhere") };
+        self.text.set_placeholder_text(Some(&placeholder));
         if self.content_on.replace(on) == on {
             return;
         }
-        const ONLY_NAMES: &str = "Nur bei der Suche nach Namen";
-        for (i, tip) in [(2, None), (3, Some(TIP_NET))] {
+        for (i, tip) in [(2, None), (3, Some(tr!("find-network-tip")))] {
             self.scopes[i].set_sensitive(!on);
-            self.scopes[i].set_tooltip_text(if on { Some(ONLY_NAMES) } else { tip });
+            let tip = if on { Some(tr!("find-only-names")) } else { tip };
+            self.scopes[i].set_tooltip_text(tip.as_deref());
         }
         if on {
             let computer = self.area.get() == Area::Computer;
@@ -1430,11 +1435,7 @@ impl SearchView {
             self.last.replace(None);
             self.set_rows(Vec::new(), false, false);
             self.facets_clear();
-            self.status.set_text(if q.content.is_empty() {
-                "Text eingeben, der in den Dateien stehen soll"
-            } else {
-                "Mindestens 2 Zeichen eingeben"
-            });
+            self.status.set_text(&if q.content.is_empty() { tr!("find-enter-text") } else { tr!("find-enter-more") });
             self.update_footer();
             return;
         }
@@ -1464,7 +1465,7 @@ impl SearchView {
         if let Some(s) = self.scan.borrow().as_ref() {
             s.cancel.store(true, Ordering::Relaxed);
         }
-        self.status.set_text("Durchsuche Dateien …");
+        self.status.set_text(&tr!("find-running"));
         let w = Rc::downgrade(self);
         glib::timeout_add_local_once(CONTENT_DELAY, move || {
             with(&w, |s| {
@@ -1591,30 +1592,22 @@ impl SearchView {
             })
             .collect();
         let head = match s.scope {
-            ScopeState::Net => "Auf Netzlaufwerken wird nur nach Namen gesucht".to_string(),
-            ScopeState::Missing => "Dieser Ort ist nicht im Index".to_string(),
+            ScopeState::Net => tr!("find-network-names"),
+            ScopeState::Missing => tr!("find-not-indexed"),
             ScopeState::Ok => match s.elapsed {
-                Some(t) => format!(
-                    "<b>{} Treffer</b> in {} · {} durchsucht",
-                    thousands(shown.len()),
-                    duration_text(t),
-                    count_text(s.total)
-                ),
-                None => format!(
-                    "<b>{} Treffer</b> · {} von {} durchsucht …",
-                    thousands(shown.len()),
-                    thousands(s.scanned),
-                    count_text(s.total)
-                ),
+                Some(t) => {
+                    tr!("find-count-content", n = shown.len(), time = duration_text(t), files = count_text(s.total))
+                }
+                None => tr!("find-count-running", n = shown.len(), part = s.scanned, files = count_text(s.total)),
             },
         };
-        let pdf = dm_core::extract::pdf_missing().map(|why| format!(" · ohne PDF ({why})")).unwrap_or_default();
-        let tip = format!(
-            "Durchsucht werden Text, Code, PDF, Word, Excel, PowerPoint, LibreOffice und EPUB, nicht aber gescannte PDF \
-             ohne Text, altes Office-Format (.doc, .xls, .ppt) und Bauordner wie target und node_modules.\n\
-             Zu groß und ausgelassen: {} (Text über 10 MB, PDF und Office über 100 MB).\nF5 sucht erneut.",
-            count_text(s.too_big)
-        );
+        let pdf = dm_core::extract::pdf_missing().map(|why| format!(" · {}", tr!("find-no-pdf", why = why))).unwrap_or_default();
+        let tip = [
+            tr!("find-content-tip"),
+            tr!("find-content-skipped", files = count_text(s.too_big)),
+            tr!("find-content-again"),
+        ]
+        .join("\n");
         // die Spalte nicht bei jedem Häppchen neu aufbauen, sonst gehen Klicks darin verloren
         let redraw = s.facets_at.is_none_or(|t| t.elapsed() > Duration::from_millis(600));
         if redraw {
@@ -1678,12 +1671,12 @@ impl SearchView {
         self.set_rows(rows, keep, false);
         // Zählzeile: „238 Treffer in 9 ms · Index aktuell (vor 2 Min.) · 1,2 Mio. Dateien“
         let mut state = match st.scanning {
-            Some(n) if n > 0 => format!("Index wird aufgefrischt … {}", count_text(n)),
-            Some(_) => "Index wird aufgefrischt …".into(),
-            None => format!("Index aktuell ({})", age_text(now() - st.updated.max(index.built))),
+            Some(n) if n > 0 => tr!("find-index-refreshing", files = count_text(n)),
+            Some(_) => tr!("find-index-refreshing-start"),
+            None => tr!("find-index-current", age = age_text(now() - st.updated.max(index.built))),
         };
         if st.net_on && st.net_scanning {
-            state.push_str(" · Netzlaufwerke werden eingelesen …");
+            state.push_str(&format!(" · {}", tr!("find-index-network")));
         } else if st.net_on
             && let Some(n) = &st.net_note
         {
@@ -1691,24 +1684,17 @@ impl SearchView {
         }
         let files = count_text(index.len());
         let head = if q.is_empty() {
-            "Suchbegriff eingeben".to_string()
+            tr!("find-enter-term")
         } else if !scope_ok && self.area.get() == Area::Here && self.context.borrow().here.as_ref().is_some_and(|p| is_gvfs(p)) {
-            "Dieses Netzlaufwerk ist noch nicht im Index: „+ Netzlaufwerke“ einschalten".to_string()
+            tr!("find-network-missing")
         } else if !scope_ok {
-            "Dieser Ort ist nicht im Index".to_string()
+            tr!("find-not-indexed")
         } else {
-            format!(
-                "<b>{} Treffer</b> in {} ms",
-                thousands(r.total),
-                r.elapsed.as_millis().max(1)
-            )
+            let time = tr!("find-millis", n = r.elapsed.as_millis().max(1) as u64);
+            tr!("find-count", n = r.total, time = time)
         };
         self.status.set_markup(&format!("{head} · {state} · {files}"));
-        self.status.set_tooltip_text(Some(&format!(
-            "Änderungen in {} Ordnern (persönlicher Ordner, flache Ebenen zuerst) und in offenen Ordnern kommen \
-             nach wenigen Sekunden an, alles andere beim regelmäßigen Einlesen (alle 15 Minuten)",
-            thousands(watched())
-        )));
+        self.status.set_tooltip_text(Some(&tr!("find-index-tip", n = watched())));
         self.show_facets(&index, &r, &q);
         self.last.replace(Some((index, r, q)));
         self.update_footer();
@@ -1718,8 +1704,11 @@ impl SearchView {
         let total = self.last.borrow().as_ref().map_or(0, |(_, r, _)| r.total);
         let shown = self.store.n_items() as usize;
         let sel = usize::from(self.selection.selected() != gtk::INVALID_LIST_POSITION && shown > 0);
-        let more = if total > shown { format!(" (die ersten {} gezeigt)", thousands(shown)) } else { String::new() };
-        self.footer.set_text(&format!("{} Treffer{more} · {sel} ausgewählt", thousands(total)));
+        self.footer.set_text(&if total > shown {
+            tr!("find-footer-first", n = total, shown = shown, sel = sel)
+        } else {
+            tr!("find-footer", n = total, sel = sel)
+        });
     }
 
     // ─── Chips ───
@@ -1730,7 +1719,7 @@ impl SearchView {
         }
         let mut items: Vec<(String, Option<String>)> = q.chips.iter().map(|c| (c.text.clone(), Some(c.token.clone()))).collect();
         if let Some(p) = place {
-            items.push((format!("Ort: {p}"), None));
+            items.push((tr!("find-chip-place", place = p), None));
         }
         for (label, token) in items {
             let chip = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -1739,7 +1728,7 @@ impl SearchView {
             let x = gtk::Button::from_icon_name("window-close-symbolic");
             x.add_css_class("flat");
             x.add_css_class("circular");
-            x.set_tooltip_text(Some("Filter entfernen"));
+            x.set_tooltip_text(Some(&tr!("find-filter-remove")));
             let w = Rc::downgrade(self);
             x.connect_clicked(move |_| {
                 with(&w, |s| match &token {
@@ -1765,20 +1754,21 @@ impl SearchView {
         let pop = gtk::Popover::new();
         pop.add_css_class("dm-context");
         let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        let groups: [&[(&str, &str, &[&str])]; 3] = [
+        let size = |s: &str| tr!("find-larger", size = s);
+        let groups: [&[(String, &str, &[&str])]; 3] = [
             &[
-                ("Bilder", "typ:bilder", TYPE_KEYS),
-                ("Dokumente", "typ:dokumente", TYPE_KEYS),
-                ("Videos", "typ:videos", TYPE_KEYS),
-                ("Audio", "typ:audio", TYPE_KEYS),
-                ("Ordner", "typ:ordner", TYPE_KEYS),
-                ("Nur Dateien", "typ:dateien", TYPE_KEYS),
+                (tr!("kind-images"), "typ:bilder", TYPE_KEYS),
+                (tr!("kind-documents"), "typ:dokumente", TYPE_KEYS),
+                (tr!("kind-video"), "typ:videos", TYPE_KEYS),
+                (tr!("kind-audio"), "typ:audio", TYPE_KEYS),
+                (tr!("kind-folders"), "typ:ordner", TYPE_KEYS),
+                (tr!("find-only-files"), "typ:dateien", TYPE_KEYS),
             ],
-            &[("Größer als 1 MB", "größer:1M", &["groesser"]), ("Größer als 100 MB", "größer:100M", &["groesser"])],
+            &[(size("1 MB"), "größer:1M", &["groesser"]), (size("100 MB"), "größer:100M", &["groesser"])],
             &[
-                ("Heute geändert", "geändert:heute", DATE_KEYS),
-                ("Diese Woche geändert", "geändert:woche", DATE_KEYS),
-                ("Dieses Jahr geändert", "geändert:jahr", DATE_KEYS),
+                (tr!("find-changed-today"), "geändert:heute", DATE_KEYS),
+                (tr!("find-changed-week"), "geändert:woche", DATE_KEYS),
+                (tr!("find-changed-year"), "geändert:jahr", DATE_KEYS),
             ],
         ];
         for (i, g) in groups.iter().enumerate() {
@@ -1846,17 +1836,17 @@ impl SearchView {
         let text = self.text.text().to_string();
         // Typ
         let current = query::key_value(&text, TYPE_KEYS);
-        let g = self.facet_group("Typ");
+        let g = self.facet_group(&tr!("field-type"));
         for &(t, n) in &r.facets.types {
             let token = type_token(t);
             let on = current.as_deref() == Some(token) || q.types == [t];
-            self.facet_item(&g, t.label(), Some(n), on, move |s| {
+            self.facet_item(&g, &t.label(), Some(n), on, move |s| {
                 let new = if on { None } else { Some(format!("typ:{token}")) };
                 s.set_text(&query::replace_key(&s.text.text(), TYPE_KEYS, new.as_deref()));
             });
         }
         // Ort (die häufigsten)
-        let g = self.facet_group("Ort");
+        let g = self.facet_group(&tr!("field-place"));
         let home_path = home();
         let top: Vec<(PathBuf, usize)> = r.facets.places.iter().take(8).map(|&(id, n)| (index.path(id), n)).collect();
         let chosen = self.place.borrow().clone();
@@ -1878,18 +1868,18 @@ impl SearchView {
             });
         }
         // Geändert
-        let g = self.facet_group("Geändert");
+        let g = self.facet_group(&tr!("field-modified"));
         let current = query::key_value(&text, DATE_KEYS);
         let f = &r.facets;
         for (label, token, n) in [
-            ("Heute", "heute", f.today),
-            ("Diese Woche", "woche", f.week),
-            ("Dieses Jahr", "jahr", f.year),
-            ("Älter", "aelter", f.older),
+            (tr!("find-today"), "heute", f.today),
+            (tr!("find-week"), "woche", f.week),
+            (tr!("find-year"), "jahr", f.year),
+            (tr!("find-older"), "aelter", f.older),
         ] {
             let on = current.as_deref() == Some(token);
             let word = if token == "aelter" { "älter" } else { token };
-            self.facet_item(&g, label, (n > 0).then_some(n), on, move |s| {
+            self.facet_item(&g, &label, (n > 0).then_some(n), on, move |s| {
                 let new = if on { None } else { Some(format!("geändert:{word}")) };
                 s.set_text(&query::replace_key(&s.text.text(), DATE_KEYS, new.as_deref()));
             });
@@ -1954,12 +1944,13 @@ impl SearchView {
                     && let Some(count) = second.last_child().and_downcast::<gtk::Label>()
                 {
                     text.set_markup(&marked(&h.snippet, &h.marks));
-                    text.set_tooltip_text(h.line.map(|n| format!("Zeile {}: {}", thousands(n as usize), h.snippet)).as_deref().or(Some(&h.snippet)));
+                    let line = h.line.map(|n| tr!("find-line", n = n, text = h.snippet.as_str()));
+                    text.set_tooltip_text(line.as_deref().or(Some(&h.snippet)));
                     count.set_text(&places_text(h.count));
                 }
             }
         });
-        let c = gtk::ColumnViewColumn::new(Some("Name"), Some(f));
+        let c = gtk::ColumnViewColumn::new(Some(&tr!("field-name")), Some(f));
         c.set_expand(true);
         self.list.append_column(&c);
         // Ordner mit Kennzeichen (USB)
@@ -1986,7 +1977,7 @@ impl SearchView {
                 l.set_tooltip_text(Some(&r.dir));
             }
             if let Some(t) = b.last_child().and_downcast::<gtk::Label>() {
-                t.set_text(r.tag);
+                t.set_text(&r.tag);
                 t.set_visible(!r.tag.is_empty());
                 if r.tag == "USB" {
                     t.remove_css_class("net");
@@ -1995,7 +1986,7 @@ impl SearchView {
                 }
             }
         });
-        let c = gtk::ColumnViewColumn::new(Some("Ordner"), Some(f));
+        let c = gtk::ColumnViewColumn::new(Some(&tr!("find-folder")), Some(f));
         c.set_expand(true);
         self.list.append_column(&c);
         // Größe, Geändert
@@ -2019,12 +2010,12 @@ impl SearchView {
             crate::access::on_text_scale(&c, move |c| c.set_fixed_width(crate::access::scaled(width)));
             c
         };
-        let size = text_col("Größe", 96, true, |r| {
+        let size = text_col(&tr!("field-size"), 96, true, |r| {
             if r.is_dir { String::new() } else { glib::format_size(r.size).to_string() }
         });
         self.list.append_column(&size);
         self.size_col.replace(Some(size));
-        self.list.append_column(&text_col("Geändert", 150, false, |r| crate::format::modified(r.mtime)));
+        self.list.append_column(&text_col(&tr!("field-modified"), 150, false, |r| crate::format::modified(r.mtime)));
     }
 
     /// Treffer öffnen: Ordner im aktiven Bereich, Datei mit ihrem Programm; `folder`: den Ordner, in dem er
@@ -2206,9 +2197,9 @@ mod tests {
         assert_eq!(display_path(Path::new("/home/ich/Bilder/x"), home), "~/Bilder/x");
         assert_eq!(display_path(Path::new("/usr/lib"), home), "/usr/lib");
         assert_eq!(tag_of(Path::new("/media/ich/STICK/a.png")), "USB");
-        assert_eq!(gvfs_label("smb-share:server=nas,share=Meine%20Daten"), ("Meine Daten auf nas".into(), "NAS"));
-        assert_eq!(gvfs_label("sftp:host=server,user=ich"), ("server".into(), "SFTP"));
-        assert_eq!(gvfs_label("dav:host=127.0.0.1,port=8766,ssl=false"), ("127.0.0.1".into(), "WebDAV"));
+        assert_eq!(gvfs_label("smb-share:server=nas,share=Meine%20Daten"), ("Meine Daten auf nas".into(), "NAS".into()));
+        assert_eq!(gvfs_label("sftp:host=server,user=ich"), ("server".into(), "SFTP".into()));
+        assert_eq!(gvfs_label("dav:host=127.0.0.1,port=8766,ssl=false"), ("127.0.0.1".into(), "WebDAV".into()));
         let g = dm_core::index::gvfs_dir();
         assert_eq!(display_path(&g.join("smb-share:server=nas,share=daten/Fotos/2026"), home), "daten auf nas/Fotos/2026");
         let r = Row {

@@ -32,6 +32,10 @@ const CATALOGS: [(Lang, &[(&str, &str)]); 2] = [
             ("settings", include_str!("../../../locales/de/settings.ftl")),
             ("window", include_str!("../../../locales/de/window.ftl")),
             ("sidebar", include_str!("../../../locales/de/sidebar.ftl")),
+            ("files", include_str!("../../../locales/de/files.ftl")),
+            ("dialogs", include_str!("../../../locales/de/dialogs.ftl")),
+            ("quicklook", include_str!("../../../locales/de/quicklook.ftl")),
+            ("search", include_str!("../../../locales/de/search.ftl")),
         ],
     ),
     (
@@ -41,6 +45,10 @@ const CATALOGS: [(Lang, &[(&str, &str)]); 2] = [
             ("settings", include_str!("../../../locales/en/settings.ftl")),
             ("window", include_str!("../../../locales/en/window.ftl")),
             ("sidebar", include_str!("../../../locales/en/sidebar.ftl")),
+            ("files", include_str!("../../../locales/en/files.ftl")),
+            ("dialogs", include_str!("../../../locales/en/dialogs.ftl")),
+            ("quicklook", include_str!("../../../locales/en/quicklook.ftl")),
+            ("search", include_str!("../../../locales/en/search.ftl")),
         ],
     ),
 ];

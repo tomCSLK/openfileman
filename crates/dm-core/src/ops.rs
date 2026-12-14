@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
+use dm_i18n::tr;
 use gio::glib;
 use gio::prelude::*;
 
@@ -416,18 +417,18 @@ pub(crate) fn delete_tree(f: &gio::File, control: &Control) -> Result<(), glib::
 }
 
 /// Ungültige Namen gleich hier abfangen, mit verständlicher Meldung.
-pub fn check_name(name: &str) -> Result<(), &'static str> {
+pub fn check_name(name: &str) -> Result<(), String> {
     if name.trim().is_empty() {
-        return Err("Der Name darf nicht leer sein.");
+        return Err(tr!("name-empty"));
     }
     if name.contains('/') {
-        return Err("Der Name darf keinen Schrägstrich „/“ enthalten.");
+        return Err(tr!("name-slash"));
     }
     if name == "." || name == ".." {
-        return Err("„.“ und „..“ sind als Name nicht erlaubt.");
+        return Err(tr!("name-dots"));
     }
     if name.len() > 255 {
-        return Err("Der Name ist zu lang.");
+        return Err(tr!("name-long"));
     }
     Ok(())
 }
@@ -446,7 +447,7 @@ fn rename(uri: &str, name: &str, r: &mut Report) {
     if let Some(parent) = f.parent()
         && parent.child(name).query_exists(None::<&gio::Cancellable>)
     {
-        r.errors.push(format!("„{name}“ gibt es hier schon."));
+        r.errors.push(tr!("name-taken", name = name));
         return;
     }
     match f.set_display_name(name, None::<&gio::Cancellable>) {
@@ -461,7 +462,7 @@ fn rename(uri: &str, name: &str, r: &mut Report) {
 
 fn create(parent: &str, name: &str, folder: bool, r: &mut Report) {
     if let Err(m) = check_name(name) {
-        r.errors.push(m.to_string());
+        r.errors.push(m);
         return;
     }
     let f = file(parent).child(name);
@@ -478,7 +479,7 @@ fn create(parent: &str, name: &str, folder: bool, r: &mut Report) {
             r.results.push(uri.clone());
             r.undo = Some(Undo::Create { uri });
         }
-        Err(e) if e.matches(gio::IOErrorEnum::Exists) => r.errors.push(format!("„{name}“ gibt es hier schon.")),
+        Err(e) if e.matches(gio::IOErrorEnum::Exists) => r.errors.push(tr!("name-taken", name = name)),
         Err(e) => r.errors.push(format!("{name}: {}", e.message())),
     }
 }
@@ -486,7 +487,7 @@ fn create(parent: &str, name: &str, folder: bool, r: &mut Report) {
 /// Neue Datei aus einer Vorlage. Eine Verknüpfung im Ordner „Vorlagen“ liefert den Inhalt ihres Ziels.
 fn from_template(template: &str, parent: &str, name: &str, r: &mut Report) {
     if let Err(m) = check_name(name) {
-        r.errors.push(m.to_string());
+        r.errors.push(m);
         return;
     }
     let f = file(parent).child(name);
@@ -504,9 +505,9 @@ fn from_template(template: &str, parent: &str, name: &str, r: &mut Report) {
             r.results.push(uri.clone());
             r.undo = Some(Undo::Create { uri });
         }
-        Err(e) if e.matches(gio::IOErrorEnum::Exists) => r.errors.push(format!("„{name}“ gibt es hier schon.")),
+        Err(e) if e.matches(gio::IOErrorEnum::Exists) => r.errors.push(tr!("name-taken", name = name)),
         Err(e) if e.matches(gio::IOErrorEnum::NotFound) => {
-            r.errors.push(format!("{name}: die Vorlage „{}“ oder der Ordner ist nicht mehr da", label(&file(template))));
+            r.errors.push(format!("{name}: {}", tr!("error-template", name = label(&file(template)))));
         }
         Err(e) => r.errors.push(format!("{name}: {}", e.message())),
     }
@@ -520,7 +521,7 @@ fn link(sources: &[String], dest: &str, r: &mut Report) {
         let src = file(uri);
         let name = label(&src);
         let (Some(target), true, true) = (src.path(), src.is_native(), dir.is_native()) else {
-            r.errors.push(format!("{name}: Verknüpfungen gehen nur auf lokalen Laufwerken"));
+            r.errors.push(format!("{name}: {}", tr!("drop-link-local")));
             continue;
         };
         let same = src.parent().is_some_and(|p| p.equal(&dir));
@@ -532,7 +533,7 @@ fn link(sources: &[String], dest: &str, r: &mut Report) {
                 r.results.push(l.uri().to_string());
             }
             Err(e) if e.matches(gio::IOErrorEnum::NotSupported) => {
-                r.errors.push(format!("{name}: dieses Laufwerk kennt keine Verknüpfungen"));
+                r.errors.push(format!("{name}: {}", tr!("error-no-links")));
             }
             Err(e) => r.errors.push(format!("{name}: {}", e.message())),
         }
@@ -549,8 +550,8 @@ fn unlink(uris: &[String], r: &mut Report) {
         let f = file(uri);
         let result = f
             .path()
-            .ok_or_else(|| "nicht lokal".to_string())
-            .and_then(|p| std::fs::read_link(&p).map(|t| (p, t)).map_err(|_| "ist keine Verknüpfung mehr".to_string()))
+            .ok_or_else(|| tr!("error-not-local"))
+            .and_then(|p| std::fs::read_link(&p).map(|t| (p, t)).map_err(|_| tr!("error-not-a-link")))
             .and_then(|(p, t)| {
                 std::fs::remove_file(p).map(|()| t).map_err(|e| crate::transfer::io_error(e).message().to_string())
             });
@@ -620,7 +621,7 @@ fn restore(uris: &[String], since: i64, r: &mut Report) {
         if let Some(p) = file(u).path() {
             wanted.insert(p.to_string_lossy().into_owned(), u);
         } else {
-            r.errors.push(format!("{}: nur lokale Dateien lassen sich zurückholen", label(&file(u))));
+            r.errors.push(format!("{}: {}", label(&file(u)), tr!("error-restore-local")));
         }
     }
     let trash = gio::File::for_uri("trash:///");
@@ -632,7 +633,7 @@ fn restore(uris: &[String], since: i64, r: &mut Report) {
     let children = match found {
         Ok(c) => c,
         Err(e) => {
-            r.errors.push(format!("Papierkorb nicht lesbar: {}", e.message()));
+            r.errors.push(tr!("error-trash-unreadable", error = e.message()));
             return;
         }
     };
@@ -656,11 +657,11 @@ fn restore(uris: &[String], since: i64, r: &mut Report) {
     for (orig, uri) in wanted {
         let target = gio::File::for_path(&orig);
         let Some((_, item)) = best.remove(&orig) else {
-            r.errors.push(format!("{}: nicht mehr im Papierkorb", label(&target)));
+            r.errors.push(format!("{}: {}", label(&target), tr!("error-not-in-trash")));
             continue;
         };
         if target.query_exists(None::<&gio::Cancellable>) {
-            r.errors.push(format!("{}: am alten Ort gibt es schon etwas mit diesem Namen", label(&target)));
+            r.errors.push(format!("{}: {}", label(&target), tr!("error-place-taken")));
             continue;
         }
         // Der Ordner kann inzwischen fehlen (gelöscht, oder beim Rückgängig eines Wiederherstellens entfernt)

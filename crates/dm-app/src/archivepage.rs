@@ -6,6 +6,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use dm_core::Category;
 use dm_core::contents::{Contents, Node, tree};
+use dm_i18n::tr;
 use gtk::{gdk, gio, glib};
 
 use crate::{format, icons};
@@ -95,7 +96,7 @@ impl ArchivePage {
         });
         let list = gtk::ListView::builder().factory(&factory).single_click_activate(true).build();
         list.add_css_class("dm-archive-list");
-        list.update_property(&[gtk::accessible::Property::Label("Inhalt des Archivs")]);
+        list.update_property(&[gtk::accessible::Property::Label(&tr!("quick-archive-name"))]);
         // Klick auf einen Ordner klappt ihn auf und zu
         list.connect_activate(|l, at| {
             if let Some(r) = l.model().and_then(|m| m.item(at)).and_downcast::<gtk::TreeListRow>()
@@ -106,11 +107,11 @@ impl ArchivePage {
         });
         let head = gtk::Box::new(gtk::Orientation::Horizontal, 16);
         head.add_css_class("dm-archive-head");
-        let name = gtk::Label::builder().label("Name").xalign(0.0).hexpand(true).build();
+        let name = gtk::Label::builder().label(tr!("field-name")).xalign(0.0).hexpand(true).build();
         head.append(&name);
-        for (text, width, align) in [("Geändert", 150, 0.0), ("Größe", 90, 1.0)] {
+        for (text, width, align) in [(tr!("field-modified"), 150, 0.0), (tr!("field-size"), 90, 1.0)] {
             let l = column(width, align);
-            l.set_text(text);
+            l.set_text(&text);
             head.append(&l);
         }
         let scroll = gtk::ScrolledWindow::builder().child(&list).hexpand(true).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
@@ -133,10 +134,10 @@ impl ArchivePage {
         self.rows.replace(rows(tree.roots));
         let mut notes = Vec::new();
         if cut {
-            notes.push("Nur ein Teil des Inhalts: das Archiv ist sehr groß oder unvollständig.");
+            notes.push(tr!("quick-archive-cut"));
         }
         if locked {
-            notes.push("Zum Entpacken braucht es ein Kennwort.");
+            notes.push(tr!("quick-archive-locked"));
         }
         self.note.set_text(&notes.join(" "));
         self.note.set_visible(!notes.is_empty());

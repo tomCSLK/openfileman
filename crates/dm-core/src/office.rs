@@ -500,7 +500,7 @@ impl Walk {
         self.end_paragraph();
         self.end_table();
         self.page += 1;
-        let runs = vec![Run { text: format!("Folie {}", self.page), style: Style::default() }];
+        let runs = vec![Run { text: dm_i18n::tr!("quick-slide", n = self.page), style: Style::default() }];
         self.doc.blocks.push(Block { kind: Kind::Heading(2), runs, depth: 0, quote: false });
     }
 }

@@ -46,10 +46,38 @@ pub struct Route {
     pub window: adw::ApplicationWindow,
 }
 
+/// Vorgang, wie er in der Karte und im Fortschrittsfenster steht.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verb {
+    Copy,
+    Move,
+    Compress,
+    Extract,
+    Restore,
+    /// Papierkorb leeren
+    Empty,
+    Undo,
+    Redo,
+}
+
+impl Verb {
+    pub fn label(self) -> String {
+        match self {
+            Self::Copy => tr!("verb-copy"),
+            Self::Move => tr!("verb-move"),
+            Self::Compress => tr!("verb-compress"),
+            Self::Extract => tr!("verb-extract"),
+            Self::Restore => tr!("verb-restore"),
+            Self::Empty => tr!("verb-empty"),
+            Self::Undo => tr!("verb-undo"),
+            Self::Redo => tr!("verb-redo"),
+        }
+    }
+}
+
 pub(crate) struct Transfer {
     pub id: JobId,
-    /// „Kopieren“, „Verschieben“
-    pub verb: &'static str,
+    pub verb: Verb,
     /// „3 Elemente → Fotos“
     pub what: String,
     pub route: Option<Route>,
@@ -98,7 +126,7 @@ pub(crate) fn notify(question: bool) {
 }
 
 /// Einen Auftrag anmelden, bevor er in die Schlange geht.
-pub fn register(id: JobId, verb: &'static str, what: String, route: Option<Route>) {
+pub fn register(id: JobId, verb: Verb, what: String, route: Option<Route>) {
     MODEL.with(|m| {
         let mut m = m.borrow_mut();
         // Läuft schon einer, wartet dieser sichtbar
@@ -297,14 +325,14 @@ fn summary() -> (usize, usize, bool, Option<f64>) {
 fn detail(t: &Transfer) -> String {
     let p = &t.progress;
     if p.items_total == 0 && p.bytes_total == 0 {
-        return "wird gezählt …".into();
+        return tr!("transfer-counting");
     }
     if p.bytes_total == 0 {
-        return format!("{} von {} Elementen", p.items_done, p.items_total);
+        return tr!("items-of", part = p.items_done, total = p.items_total);
     }
-    let amount = format!("{} von {}", glib::format_size(p.bytes_done), glib::format_size(p.bytes_total));
+    let amount = tr!("part-of", part = glib::format_size(p.bytes_done).as_str(), total = glib::format_size(p.bytes_total).as_str());
     if t.is_paused() {
-        return format!("angehalten · {amount}");
+        return format!("{} · {amount}", tr!("transfer-paused"));
     }
     match speed(t) {
         Some(s) if !matches!(t.phase, Phase::Question(..)) => format!("{amount} · {s}"),
@@ -317,8 +345,12 @@ pub(crate) fn speed(t: &Transfer) -> Option<String> {
     let now = Instant::now();
     let p = &t.progress;
     let left = t.tempo.left(now, p.bytes_total.saturating_sub(p.bytes_done))?;
-    let (n, unit, _) = about(left);
-    Some(format!("{} · noch etwa {n} {unit}", rate_text(t.tempo.rate(now)?)))
+    let left = match about(left) {
+        About::Seconds(n) => tr!("transfer-left-seconds", n = n),
+        About::Minutes(n) => tr!("transfer-left-minutes", n = n),
+        About::Hours(n) => tr!("transfer-left-hours", n = n),
+    };
+    Some(format!("{} · {left}", rate_text(t.tempo.rate(now)?)))
 }
 
 /// „118 MB/s“, unter 10 mit einer Nachkommastelle („4,2 MB/s“)
@@ -333,19 +365,26 @@ pub(crate) fn rate_text(rate: f64) -> String {
     format!("{}/s", short.unwrap_or(s))
 }
 
-/// Ungefähre Zeit: Zahl, Einheit kurz und ausgeschrieben (35, „Sek.“, „Sekunden“).
-pub(crate) fn about(secs: f64) -> (u64, &'static str, &'static str) {
-    let word = |n: u64, one, many| if n == 1 { one } else { many };
+/// Ungefähre Zeit
+pub(crate) enum About {
+    Seconds(u64),
+    Minutes(u64),
+    Hours(u64),
+}
+
+pub(crate) fn about(secs: f64) -> About {
     if secs < 59.5 {
-        let n = secs.ceil().max(1.0) as u64;
-        (n, "Sek.", word(n, "Sekunde", "Sekunden"))
+        About::Seconds(secs.ceil().max(1.0) as u64)
     } else if secs < 3570.0 {
-        let n = (secs / 60.0).round().max(1.0) as u64;
-        (n, "Min.", word(n, "Minute", "Minuten"))
+        About::Minutes((secs / 60.0).round().max(1.0) as u64)
     } else {
-        let n = (secs / 3600.0).round().max(1.0) as u64;
-        (n, "Std.", word(n, "Stunde", "Stunden"))
+        About::Hours((secs / 3600.0).round().max(1.0) as u64)
     }
+}
+
+/// „42 %“
+pub(crate) fn percent(share: f64) -> String {
+    tr!("percent", n = (share * 100.0).floor() as u32)
 }
 
 pub(crate) fn fraction(p: &Progress) -> f64 {
@@ -360,7 +399,7 @@ pub(crate) fn fraction(p: &Progress) -> f64 {
 }
 
 fn stat_text(s: &dm_core::ops::Stat) -> String {
-    let what = if s.dir { "Ordner".to_string() } else { glib::format_size(s.size).to_string() };
+    let what = if s.dir { tr!("conflict-folder") } else { glib::format_size(s.size).to_string() };
     format!("{what} · {}", crate::format::modified(s.mtime))
 }
 
@@ -397,9 +436,9 @@ impl Panel {
         content.set_width_request(440);
         let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         head.add_css_class("dm-transfers-head");
-        let title = gtk::Label::builder().label("Übertragungen").xalign(0.0).hexpand(true).build();
+        let title = gtk::Label::builder().label(tr!("transfers-title")).xalign(0.0).hexpand(true).build();
         title.add_css_class("heading");
-        let pause_all = gtk::Button::with_label("Alle pausieren");
+        let pause_all = gtk::Button::with_label(&tr!("transfers-pause-all"));
         pause_all.add_css_class("dm-small");
         // Nicht im Entwurf der Karte: holt das Fortschrittsfenster nach „Im Hintergrund“ zurück (Notiz zu 7.8)
         let to_window = gtk::Button::with_label(&tr!("transfers-show-window"));
@@ -411,7 +450,7 @@ impl Panel {
         content.append(&head);
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
         content.append(&list);
-        let empty = gtk::Label::builder().label("Keine Übertragungen").build();
+        let empty = gtk::Label::builder().label(tr!("transfers-none")).build();
         empty.add_css_class("dim-label");
         empty.add_css_class("dm-transfers-empty");
         content.append(&empty);
@@ -465,11 +504,11 @@ impl Panel {
 
     fn sync(&self) {
         let (active, questions, recent, frac) = summary();
-        let mut text = if active > 0 { format!("Übertragungen: {active} aktiv") } else { "Übertragungen: fertig".into() };
+        let mut text = if active > 0 { tr!("transfers-active", n = active) } else { tr!("transfers-done") };
         if questions > 0 {
-            text.push_str(&format!(" · {questions} {}", if questions == 1 { "Frage" } else { "Fragen" }));
+            text.push_str(&format!(" · {}", tr!("transfers-questions", n = questions)));
         } else if let Some(f) = frac {
-            text.push_str(&format!(" · {} %", (f * 100.0).floor() as u32));
+            text.push_str(&format!(" · {}", percent(f)));
         }
         self.label.set_text(&text);
         self.button.set_visible(active > 0 || recent || self.open.get());
@@ -479,7 +518,7 @@ impl Panel {
             self.button.remove_css_class("question");
         }
         let all_paused = crate::fileops::with_queue(|q| q.all_paused());
-        self.pause_all.set_label(if all_paused { "Alle fortsetzen" } else { "Alle pausieren" });
+        self.pause_all.set_label(&if all_paused { tr!("transfers-resume-all") } else { tr!("transfers-pause-all") });
         self.pause_all.set_sensitive(active > 0);
         self.to_window.set_visible(active > 0 && !crate::progress::is_open());
         if !self.open.get() {
@@ -557,7 +596,7 @@ fn build_row(t: &Transfer, key: String, undo: bool) -> Row {
     let id = t.id;
     let title = gtk::Label::builder()
         .use_markup(true)
-        .label(format!("<b>{}</b> · {}", t.verb, glib::markup_escape_text(&t.what)))
+        .label(format!("<b>{}</b> · {}", glib::markup_escape_text(&t.verb.label()), glib::markup_escape_text(&t.what)))
         .xalign(0.0)
         .hexpand(true)
         .ellipsize(gtk::pango::EllipsizeMode::Middle)
@@ -576,7 +615,7 @@ fn build_row(t: &Transfer, key: String, undo: bool) -> Row {
             l.add_css_class("dim-label");
             root.append(&l);
             if undo {
-                let b = gtk::Button::with_label("Rückgängig (Strg+Z)");
+                let b = gtk::Button::with_label(&tr!("undo-keys"));
                 b.add_css_class("flat");
                 b.add_css_class("dm-link");
                 b.set_action_name(Some("win.undo"));
@@ -588,12 +627,12 @@ fn build_row(t: &Transfer, key: String, undo: bool) -> Row {
             let v = gtk::Box::new(gtk::Orientation::Vertical, 2);
             v.set_hexpand(true);
             v.append(&title);
-            let l = gtk::Label::builder().label("wartet, startet nach der Übertragung darüber").xalign(0.0).build();
+            let l = gtk::Label::builder().label(tr!("transfer-waiting-next")).xalign(0.0).build();
             l.add_css_class("dim-label");
             l.add_css_class("caption");
             v.append(&l);
             head.append(&v);
-            let c = icon_button("window-close-symbolic", "Abbrechen");
+            let c = icon_button("window-close-symbolic", &tr!("action-cancel"));
             c.connect_clicked(move |_| cancel(id));
             head.append(&c);
             root.append(&head);
@@ -603,11 +642,11 @@ fn build_row(t: &Transfer, key: String, undo: bool) -> Row {
             let paused = t.is_paused();
             let p = icon_button(
                 if paused { "media-playback-start-symbolic" } else { "media-playback-pause-symbolic" },
-                if paused { "Fortsetzen" } else { "Pausieren" },
+                &if paused { tr!("transfer-resume") } else { tr!("transfer-pause") },
             );
             p.connect_clicked(move |_| set_paused(id, !paused));
             head.append(&p);
-            let c = icon_button("window-close-symbolic", "Abbrechen");
+            let c = icon_button("window-close-symbolic", &tr!("action-cancel"));
             c.connect_clicked(move |_| cancel(id));
             head.append(&c);
             root.append(&head);
@@ -634,9 +673,9 @@ pub(crate) fn conflict_card(id: JobId, c: &Conflict) -> gtk::Box {
     let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     head.append(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
     let text = match (c.source.dir, c.target.dir) {
-        (false, true) => format!("Im Ziel gibt es schon einen Ordner „{}“", c.name),
-        (true, false) => format!("Im Ziel gibt es schon eine Datei „{}“", c.name),
-        _ => format!("„{}“ gibt es im Ziel schon", c.name),
+        (false, true) => tr!("conflict-title-folder", name = c.name.as_str()),
+        (true, false) => tr!("conflict-title-file", name = c.name.as_str()),
+        _ => tr!("conflict-title", name = c.name.as_str()),
     };
     let l = gtk::Label::builder().label(text).xalign(0.0).wrap(true).hexpand(true).build();
     head.append(&l);
@@ -644,7 +683,7 @@ pub(crate) fn conflict_card(id: JobId, c: &Conflict) -> gtk::Box {
     card.append(&head);
     let grid = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     grid.set_homogeneous(true);
-    for (k, s) in [("Neu:", &c.source), ("Im Ziel:", &c.target)] {
+    for (k, s) in [(tr!("conflict-new"), &c.source), (tr!("conflict-there"), &c.target)] {
         let l = gtk::Label::builder()
             .use_markup(true)
             .label(format!("<span alpha=\"65%\">{k}</span> {}", glib::markup_escape_text(&stat_text(s))))
@@ -654,16 +693,16 @@ pub(crate) fn conflict_card(id: JobId, c: &Conflict) -> gtk::Box {
         grid.append(&l);
     }
     card.append(&grid);
-    let all = gtk::CheckButton::with_label(&format!("Für alle {} Konflikte dieser Übertragung", c.count));
+    let all = gtk::CheckButton::with_label(&tr!("conflict-all", n = c.count));
     all.add_css_class("caption");
     all.set_visible(c.count > 1);
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     for (label, action, suggested) in [
-        ("Ersetzen", ConflictAction::Replace, true),
-        ("Beide behalten", ConflictAction::KeepBoth, false),
-        ("Überspringen", ConflictAction::Skip, false),
+        (tr!("conflict-replace"), ConflictAction::Replace, true),
+        (tr!("conflict-both"), ConflictAction::KeepBoth, false),
+        (tr!("conflict-skip"), ConflictAction::Skip, false),
     ] {
-        let b = gtk::Button::with_label(label);
+        let b = gtk::Button::with_label(&label);
         if suggested {
             b.add_css_class("suggested-action");
         }

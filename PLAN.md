@@ -1069,6 +1069,17 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      - *Auf Englisch noch deutsch:* Vergleichsleiste, Schnellansicht, Übertragungen, Dialoge, Sofortsuche (8.3), Datum und Dezimalkomma (8.4).
    - 8.3 **Dialoge und Kern:** Dateioperationen, Übertragungen, Umbenennen, Eigenschaften, Vergleich, Schnellansicht, Netz, Sofortsuche,
      Meldungen aus `dm-core` (dort Fehlerarten statt fertiger Sätze, wo das Programm sie auswertet).
+     **Umgesetzt 2026-12-14**, Test durch den Nutzer offen:
+     - *Kataloge:* `files.ftl` (Dateioperationen, Übertragungen, Fehler), `dialogs.ftl` (Vergleich, Umbenennen, Eigenschaften, Öffnen mit,
+       Ordner wählen, Verbinden, Anmelden), `quicklook.ftl`, `search.ftl`. Damit stehen alle Texte der Oberfläche in den Katalogen.
+     - *Logik ohne Textvergleiche:* Vorgänge (`transfers::Verb`), Restzeit (`About`), Gruppen in „Öffnen mit“ und die Seite im Vergleich sind
+       Aufzählungen; `dm-core` baut seine Meldungen selbst mit `tr!`, ausgewertet wird davon keine. Fehler bleiben „Name: Grund“.
+     - *Geprüft:* Deutsch gegen 0.4.1 im Bildvergleich (25 Ansichten) gleich bis auf Zeilen- und Seitenzahlen in der Schnellansicht, die jetzt
+       wie überall einen Tausenderpunkt haben (vorher schmales Leerzeichen; Bytezahlen unverändert). Englisch angesehen: Sofortsuche, Inhaltssuche,
+       Vergleich mit Frage, Umbenennen, Eigenschaften, Schnellansicht, Verbinden, Komprimieren, Löschen, Entpacken nach, Fortschrittsfenster.
+       Nur im Katalog, nicht im Bild: Anmelden, Dialog „Öffnen mit“, aufgeklappte Übertragungskarte, Meldungen unten im Fenster.
+     - *Auf Englisch noch deutsch (8.4):* vorgeschlagene Namen („Neuer Ordner“, „Archiv“, „Datei ##“, „Verknüpfung mit …“), Kurzsyntax der
+       Filterknöpfe, Datum und Dezimalkomma. Der Hinweis im Suchfeld nennt schon die englischen Schlüssel (`larger:`, `modified:`), die gelten.
    - 8.4 **Formate, Suche, Englisch:** Datum, Uhrzeit, Zahlen und Sortierung nach der Region des Systems. Kurzsyntax der Suche: deutsche und
      englische Schlüssel gelten immer (`größer:`/`larger:`, geht großteils schon), die Filterknöpfe schreiben sie in der Sprache der Oberfläche.
      Neue Namen („Neuer Ordner“, „Kopie“) in der Sprache der Oberfläche. Englische Texte vollständig, vom Nutzer durchgesehen.

@@ -28,6 +28,7 @@ use dm_core::compare::{
     differences, folder_mark, inside, same_content,
 };
 use dm_core::ops::CopyItem;
+use dm_i18n::tr;
 use gtk::{gio, glib};
 
 use crate::fileops::{self, Ctx, test_env};
@@ -95,7 +96,7 @@ impl Bar {
             icon.set_paintable(Some(&t));
         }
         row.append(&icon);
-        let title = gtk::Label::new(Some("Ordner vergleichen"));
+        let title = gtk::Label::new(Some(&tr!("compare-title")));
         title.add_css_class("heading");
         row.append(&title);
         let pills = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -109,26 +110,22 @@ impl Bar {
             .hexpand(true)
             .build();
         row.append(&pills_clip);
-        let by_content = gtk::CheckButton::with_label("Nach Inhalt");
-        by_content.set_tooltip_text(Some(
-            "Gleich große Dateien Byte für Byte vergleichen: gleicher Inhalt gilt als gleich, auch wenn die Zeit abweicht",
-        ));
-        let deep = gtk::CheckButton::with_label("Unterordner");
-        deep.set_tooltip_text(Some(
-            "Ordner, die auf beiden Seiten liegen, durch alle Ebenen mitvergleichen. Ändert ein anderes Programm etwas darin, vergleicht F5 neu.",
-        ));
+        let by_content = gtk::CheckButton::with_label(&tr!("compare-content"));
+        by_content.set_tooltip_text(Some(&tr!("compare-content-tip")));
+        let deep = gtk::CheckButton::with_label(&tr!("compare-deep"));
+        deep.set_tooltip_text(Some(&tr!("compare-deep-tip")));
         // Nicht einzeln in die Leiste: dort sollen die Zähler Platz haben
         let choices = gtk::Box::new(gtk::Orientation::Vertical, 6);
         choices.append(&deep);
         choices.append(&by_content);
         let more = gtk::MenuButton::builder()
-            .label("Genauer")
-            .tooltip_text("Unterordner oder Inhalt mitvergleichen")
+            .label(tr!("compare-more"))
+            .tooltip_text(tr!("compare-more-tip"))
             .popover(&gtk::Popover::builder().child(&choices).build())
             .build();
         more.add_css_class("flat");
         tools.append(&more);
-        let only_diff = gtk::CheckButton::with_label("Nur Unterschiede zeigen");
+        let only_diff = gtk::CheckButton::with_label(&tr!("compare-only-different"));
         tools.append(&only_diff);
         let copy = gtk::Button::with_label("");
         copy.add_css_class("suggested-action");
@@ -140,7 +137,7 @@ impl Bar {
         tools.append(&copy);
         let close = gtk::Button::from_icon_name("window-close-symbolic");
         close.add_css_class("flat");
-        close.set_tooltip_text(Some("Vergleich beenden (Strg+F3)"));
+        close.set_tooltip_text(Some(&tr!("compare-end")));
         close.set_action_name(Some("win.compare"));
         bar.append(&close);
 
@@ -512,59 +509,59 @@ impl Bar {
             if n == 0 && class != "same" {
                 continue;
             }
-            let pill = gtk::Label::new(Some(&format!("{n} {text}")));
+            let pill = gtk::Label::new(Some(&text));
             pill.add_css_class("dm-cmp-pill");
             pill.add_css_class(class);
             self.pills.append(&pill);
         }
         // Fortschritt im Schalter und am Knopf davor
         self.by_content.set_label(Some(&match content {
-            Some((done, total, _)) if done < total => format!("Nach Inhalt · {done}/{total}"),
-            Some((_, _, failed)) if failed > 0 => format!("Nach Inhalt · {failed} nicht lesbar"),
-            _ => "Nach Inhalt".to_string(),
+            Some((done, total, _)) if done < total => tr!("compare-content-state", state = format!("{done}/{total}")),
+            Some((_, _, failed)) if failed > 0 => {
+                tr!("compare-content-state", state = tr!("compare-unreadable", n = failed))
+            }
+            _ => tr!("compare-content"),
         }));
         let (open, total) = self.walk.borrow().as_ref().map_or((0, 0), |w| (w.open, w.total));
         let unreadable: usize = self.insides.borrow().values().map(|i| i.unreadable).sum();
         self.deep.set_label(Some(&match (open, unreadable) {
-            (0, 0) => "Unterordner".to_string(),
-            (0, n) => format!("Unterordner · {n} nicht lesbar"),
-            _ => format!("Unterordner · {}/{total}", total - open),
+            (0, 0) => tr!("compare-deep"),
+            (0, n) => tr!("compare-deep-state", state = tr!("compare-unreadable", n = n)),
+            _ => tr!("compare-deep-state", state = format!("{}/{total}", total - open)),
         }));
         let checking = content.filter(|(done, total, _)| done < total).map(|(done, total, _)| format!("{done}/{total}"));
         let walking = (open > 0).then(|| format!("{}/{total}", total - open));
         let missing = unreadable + content.map_or(0, |(_, _, failed)| failed);
-        let state = walking.or(checking).or((missing > 0).then(|| format!("{missing} nicht lesbar")));
-        self.more.set_label(&state.map_or("Genauer".to_string(), |s| format!("Genauer · {s}")));
+        let state = walking.or(checking).or((missing > 0).then(|| tr!("compare-unreadable", n = missing)));
+        self.more.set_label(&state.map_or_else(|| tr!("compare-more"), |s| tr!("compare-more-state", state = s)));
         match self.deep.is_active() || self.by_content.is_active() {
             true => self.more.add_css_class("dm-on"),
             false => self.more.remove_css_class("dm-on"),
         }
         if loading {
-            let l = gtk::Label::new(Some("lädt …"));
+            let l = gtk::Label::new(Some(&tr!("status-loading")));
             l.add_css_class("dim-label");
             self.pills.append(&l);
         }
         let right = self.active_right.get();
-        let side = if right { "links" } else { "rechts" };
         let (n, ask) = {
             let found = self.found.borrow();
             (found.iter().filter(|f| goes_over(f, right)).count(), found.iter().filter(|f| f.askable()).count())
         };
-        self.copy.set_label(&match (n, ask) {
-            (0, 0) => format!("Nichts nach {side} zu kopieren"),
-            (0, 1) => "1 Datei klären …".to_string(),
-            (0, a) => format!("{a} Dateien klären …"),
-            (n, a) => {
-                let what = if n == 1 { "Unterschied" } else { "Unterschiede" };
-                format!("{n} {what} nach {side} kopieren{}", if a > 0 { " …" } else { "" })
-            }
+        // Vom rechten Bereich geht es nach links
+        self.copy.set_label(&match (n, ask, right) {
+            (0, 0, true) => tr!("compare-none-to-left"),
+            (0, 0, false) => tr!("compare-none-to-right"),
+            (0, a, _) => tr!("compare-ask", n = a),
+            (n, 0, true) => tr!("compare-to-left", n = n),
+            (n, 0, false) => tr!("compare-to-right", n = n),
+            (n, _, true) => tr!("compare-to-left-ask", n = n),
+            (n, _, false) => tr!("compare-to-right-ask", n = n),
         });
         self.copy.set_sensitive(n + ask > 0 && open == 0 && !loading);
-        let mut tip = format!(
-            "Was nur im aktiven Bereich liegt oder dort neuer ist, nach {side} kopieren; ältere Dateien drüben werden erst nach Rückfrage ersetzt"
-        );
+        let mut tip = if right { tr!("compare-to-left-tip") } else { tr!("compare-to-right-tip") };
         if ask > 0 {
-            tip.push_str(". Bei „anders“ wird vorher gefragt, welche Seite gilt");
+            tip = tr!("compare-tip-ask", tip = tip);
         }
         self.copy.set_tooltip_text(Some(&tip));
         self.fit();
@@ -589,7 +586,7 @@ impl Bar {
             return fileops::copy_each(ctx, from, to, items);
         }
         let (ctx2, from, to) = (ctx.clone(), from.clone(), to.clone());
-        decide(ctx, ask, items.len(), if right { "links" } else { "rechts" }, move |chosen| {
+        decide(ctx, ask, items.len(), right, move |chosen| {
             let mut items = items.clone();
             for (f, choice) in chosen {
                 match (choice, right) {
@@ -612,21 +609,21 @@ fn goes_over(f: &Found, from_right: bool) -> bool {
     }
 }
 
-/// Zahl, Text und Farbe je Art
-fn kinds(s: &Summary) -> [(usize, &'static str, &'static str); 6] {
+/// Zahl, Text („2 nur links“) und Farbe je Art
+fn kinds(s: &Summary) -> [(usize, String, &'static str); 6] {
     [
-        (s.same, "gleich", "same"),
-        (s.only_left, "nur links", "only-l"),
-        (s.newer_left, "neuer links", "newer"),
-        (s.only_right, "nur rechts", "only-r"),
-        (s.newer_right, "neuer rechts", "newer"),
-        (s.differs, "anders", "differs"),
+        (s.same, tr!("compare-same", n = s.same), "same"),
+        (s.only_left, tr!("compare-only-left", n = s.only_left), "only-l"),
+        (s.newer_left, tr!("compare-newer-left", n = s.newer_left), "newer"),
+        (s.only_right, tr!("compare-only-right", n = s.only_right), "only-r"),
+        (s.newer_right, tr!("compare-newer-right", n = s.newer_right), "newer"),
+        (s.differs, tr!("compare-differs", n = s.differs), "differs"),
     ]
 }
 
 /// „2 nur links, 1 neuer rechts“
 pub fn counts(s: &Summary) -> String {
-    kinds(s).iter().skip(1).filter(|(n, ..)| *n > 0).map(|(n, text, _)| format!("{n} {text}")).collect::<Vec<_>>().join(", ")
+    kinds(s).into_iter().skip(1).filter(|(n, ..)| *n > 0).map(|(_, text, _)| text).collect::<Vec<_>>().join(", ")
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -636,32 +633,32 @@ enum Choice {
     Right,
 }
 
-const CHOICES: [(Choice, &str); 3] = [(Choice::Skip, "Auslassen"), (Choice::Left, "Links gilt"), (Choice::Right, "Rechts gilt")];
+/// In der Reihenfolge der Auswahl
+const CHOICES: [Choice; 3] = [Choice::Skip, Choice::Left, Choice::Right];
 /// Mehr Dateien bekommen keine eigene Zeile, für sie gilt „Für alle“.
 const MAX_ROWS: usize = 200;
 
-/// Welche Seite gilt? `others` so viele Unterschiede gehen ohnehin nach `side`.
-fn decide(ctx: &Ctx, files: Vec<Found>, others: usize, side: &str, done: impl Fn(Vec<(Found, Choice)>) + 'static) {
-    let what = match files.len() {
-        1 => "Diese Datei trägt auf beiden Seiten dieselbe Zeit, ist aber verschieden.",
-        _ => "Diese Dateien tragen auf beiden Seiten dieselbe Zeit, sind aber verschieden.",
-    };
-    let mut body = format!("{what} Die Fassung der anderen Seite wird ersetzt und lässt sich nicht zurückholen.");
-    match others {
-        0 => {}
-        1 => body.push_str(&format!(" Dazu geht 1 Unterschied nach {side}.")),
-        n => body.push_str(&format!(" Dazu gehen {n} Unterschiede nach {side}.")),
+/// Welche Seite gilt? `others` so viele Unterschiede gehen ohnehin nach links bzw. rechts.
+fn decide(ctx: &Ctx, files: Vec<Found>, others: usize, to_left: bool, done: impl Fn(Vec<(Found, Choice)>) + 'static) {
+    let mut body = tr!("compare-side-body", n = files.len());
+    if others > 0 {
+        body.push(' ');
+        body.push_str(&if to_left { tr!("compare-side-more-left", n = others) } else { tr!("compare-side-more-right", n = others) });
     }
-    let d = adw::AlertDialog::new(Some("Welche Seite gilt?"), Some(&body));
-    d.add_response("cancel", "Abbrechen");
-    d.add_response("copy", "Kopieren");
+    let d = adw::AlertDialog::new(Some(&tr!("compare-side")), Some(&body));
+    d.add_response("cancel", &tr!("action-cancel"));
+    d.add_response("copy", &tr!("action-copy"));
     d.set_response_appearance("copy", adw::ResponseAppearance::Suggested);
     d.set_default_response(Some("copy"));
     d.set_close_response("cancel");
 
-    let labels = CHOICES.map(|(_, t)| t);
+    let labels = CHOICES.map(|c| match c {
+        Choice::Skip => tr!("compare-keep-none"),
+        Choice::Left => tr!("compare-keep-left"),
+        Choice::Right => tr!("compare-keep-right"),
+    });
     let pick = |row: &adw::ActionRow, name: &str| {
-        let p = gtk::DropDown::from_strings(&labels);
+        let p = gtk::DropDown::from_strings(&labels.each_ref().map(String::as_str));
         p.set_valign(gtk::Align::Center);
         p.update_property(&[gtk::accessible::Property::Label(name)]);
         row.add_suffix(&p);
@@ -672,8 +669,8 @@ fn decide(ctx: &Ctx, files: Vec<Found>, others: usize, side: &str, done: impl Fn
         l.add_css_class("boxed-list");
         l
     };
-    let all_row = adw::ActionRow::builder().title("Für alle").build();
-    let all = pick(&all_row, "Für alle");
+    let all_row = adw::ActionRow::builder().title(tr!("compare-for-all")).build();
+    let all = pick(&all_row, &tr!("compare-for-all"));
     let rows = list();
     // Platz für den Schatten, den der Rollbereich sonst abschneidet
     rows.set_margin_bottom(3);
@@ -707,7 +704,7 @@ fn decide(ctx: &Ctx, files: Vec<Found>, others: usize, side: &str, done: impl Fn
         .build();
     content.append(&scroll);
     if files.len() > MAX_ROWS {
-        let more = gtk::Label::new(Some(&format!("… und {} weitere, dafür gilt „Für alle“", files.len() - MAX_ROWS)));
+        let more = gtk::Label::new(Some(&tr!("compare-and-more", n = files.len() - MAX_ROWS)));
         more.add_css_class("dim-label");
         content.append(&more);
     }
@@ -745,7 +742,7 @@ fn decide(ctx: &Ctx, files: Vec<Found>, others: usize, side: &str, done: impl Fn
             return;
         }
         let (files, picks, all) = &*state;
-        let choice = |i: usize| CHOICES[picks.get(i).unwrap_or(all).selected() as usize % CHOICES.len()].0;
+        let choice = |i: usize| CHOICES[picks.get(i).unwrap_or(all).selected() as usize % CHOICES.len()];
         done(files.iter().enumerate().map(|(i, f)| (f.clone(), choice(i))).collect());
     });
     d.present(Some(&ctx.window));
@@ -755,10 +752,10 @@ fn decide(ctx: &Ctx, files: Vec<Found>, others: usize, side: &str, done: impl Fn
 /// „links 4,1 MB, rechts 4,0 MB · 14.09.2026 18:02“
 fn sides(f: &Found) -> String {
     let (Some(l), Some(r)) = (f.left, f.right) else { return String::new() };
-    let size = |s: Side| glib::format_size(s.size);
+    let size = |s: Side| glib::format_size(s.size).to_string();
     let what = match l.size == r.size {
-        true => format!("beide {}, anderer Inhalt", size(l)),
-        false => format!("links {}, rechts {}", size(l), size(r)),
+        true => tr!("compare-size-both", size = size(l)),
+        false => tr!("compare-sizes", left = size(l), right = size(r)),
     };
     format!("{what} · {}", crate::format::modified(l.mtime))
 }

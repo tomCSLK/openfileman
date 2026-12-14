@@ -10,6 +10,7 @@
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use dm_i18n::tr;
 use gio::glib;
 use gio::prelude::*;
 
@@ -480,8 +481,8 @@ fn work(
     for item in items {
         let (src, dir) = (&item.src, &item.dir);
         if dir.equal(src) || dir.has_prefix(src) {
-            let verb = if moving { "verschoben" } else { "kopiert" };
-            w.errors.push(format!("„{}“ kann nicht in sich selbst {verb} werden.", label(src)));
+            let name = label(src);
+            w.errors.push(if moving { tr!("error-move-into-self", name = name) } else { tr!("error-copy-into-self", name = name) });
         } else if moving && src.parent().is_some_and(|p| p.equal(dir)) {
             // liegt schon dort: nichts zu tun
         } else {
@@ -520,7 +521,7 @@ fn work(
         let Item { src, dir, replace } = item;
         w.base = src.parent();
         let Some(s) = stat(&src) else {
-            w.errors.push(format!("{}: nicht mehr vorhanden", label(&src)));
+            w.errors.push(format!("{}: {}", label(&src), tr!("error-gone")));
             continue;
         };
         // Kopie in denselben Ordner: ohne Frage als „Name (2)“
@@ -608,7 +609,7 @@ pub(crate) fn move_exact(
     for (src, dst) in pairs {
         let outcome = match stat(src) {
             _ if r.cancelled => Ok(None),
-            None => Err(glib::Error::new(gio::IOErrorEnum::NotFound, "nicht mehr vorhanden")),
+            None => Err(glib::Error::new(gio::IOErrorEnum::NotFound, &tr!("error-gone"))),
             Some(s) => w.target(s, dst.clone()).and_then(|t| match t {
                 None => Ok(None),
                 Some(t) => {
@@ -648,7 +649,7 @@ pub(crate) fn move_back(
         let old_f = file(old);
         let Some(parent) = old_f.parent() else { continue };
         if old_f.query_exists(None::<&gio::Cancellable>) {
-            r.errors.push(format!("{}: am alten Ort gibt es schon etwas mit diesem Namen", label(&old_f)));
+            r.errors.push(format!("{}: {}", label(&old_f), tr!("error-place-taken")));
             continue;
         }
         let mut sub = Report::default();

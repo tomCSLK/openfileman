@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use adw::prelude::*;
 use dm_core::Category;
 use dm_core::usage::{Usage, count};
+use dm_i18n::tr;
 use gtk::{gio, glib};
 
 use crate::fileops::Ctx;
@@ -50,7 +51,7 @@ fn load(
             match f.query_info_future(ATTRS, gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT).await {
                 Ok(i) => infos.push((f.clone(), i)),
                 Err(e) => {
-                    failed(&format!("Eigenschaften nicht lesbar: {}", e.message()));
+                    failed(&tr!("props-failed", error = e.message()));
                     return;
                 }
             }
@@ -81,7 +82,7 @@ fn build(window: Option<&adw::ApplicationWindow>, toasts: &adw::ToastOverlay, in
     let title = if single {
         info.display_name().to_string()
     } else {
-        format!("{} Elemente", infos.len())
+        tr!("count-items", n = infos.len())
     };
     let name = gtk::Label::builder().label(&title).wrap(true).wrap_mode(gtk::pango::WrapMode::WordChar).build();
     name.add_css_class("title-3");
@@ -91,9 +92,9 @@ fn build(window: Option<&adw::ApplicationWindow>, toasts: &adw::ToastOverlay, in
     } else {
         let dirs = infos.iter().filter(|(_, i)| is_dir(i)).count();
         match (infos.len() - dirs, dirs) {
-            (_, 0) => "Dateien".to_string(),
-            (0, _) => "Ordner".to_string(),
-            (f, d) => format!("{f} {}, {d} Ordner", if f == 1 { "Datei" } else { "Dateien" }),
+            (_, 0) => tr!("props-files"),
+            (0, _) => tr!("props-folders"),
+            (f, d) => format!("{}, {}", tr!("count-files", n = f), tr!("count-folders", n = d)),
         }
     };
     let kind = gtk::Label::builder().label(&kind_text).wrap(true).build();
@@ -109,32 +110,32 @@ fn build(window: Option<&adw::ApplicationWindow>, toasts: &adw::ToastOverlay, in
 
     // Allgemein
     let general = adw::PreferencesGroup::new();
-    let size_row = prop("Größe", "");
+    let size_row = prop(&tr!("field-size"), "");
     general.add(&size_row);
-    let content_row = prop("Inhalt", "");
+    let content_row = prop(&tr!("field-content"), "");
     let any_dir = infos.iter().any(|(_, i)| is_dir(i));
     if any_dir {
         general.add(&content_row);
     }
     let parent = first.parent().unwrap_or_else(|| first.clone());
-    general.add(&prop("Ort", &place_of(&parent)));
+    general.add(&prop(&tr!("field-place"), &place_of(&parent)));
     if single {
         if info.has_attribute("standard::is-symlink") && info.is_symlink() {
             let target = info.symlink_target().map(|p| p.display().to_string()).unwrap_or_default();
-            general.add(&prop("Verknüpfung auf", &target));
+            general.add(&prop(&tr!("props-link"), &target));
         }
         let time = |a: Option<glib::DateTime>| a.map(|t| crate::format::modified(t.to_unix())).unwrap_or_default();
         for (k, v) in [
-            ("Geändert", time(info.modification_date_time())),
-            ("Erstellt", time(info.creation_date_time())),
-            ("Zuletzt geöffnet", time(info.access_date_time())),
+            (tr!("field-modified"), time(info.modification_date_time())),
+            (tr!("field-created"), time(info.creation_date_time())),
+            (tr!("props-accessed"), time(info.access_date_time())),
         ] {
             if !v.is_empty() {
-                general.add(&prop(k, &v));
+                general.add(&prop(&k, &v));
             }
         }
     }
-    let free_row = prop("Freier Platz", "");
+    let free_row = prop(&tr!("props-free"), "");
     free_row.set_visible(false);
     general.add(&free_row);
     page.add(&general);
@@ -148,7 +149,7 @@ fn build(window: Option<&adw::ApplicationWindow>, toasts: &adw::ToastOverlay, in
         if let Ok(fs) = probe.query_filesystem_info_future("filesystem::free,filesystem::size", glib::Priority::DEFAULT).await {
             let (free, size) = (fs.attribute_uint64("filesystem::free"), fs.attribute_uint64("filesystem::size"));
             if size > 0 {
-                fr.set_subtitle(&format!("{} von {}", glib::format_size(free), glib::format_size(size)));
+                fr.set_subtitle(&tr!("part-of", part = glib::format_size(free).as_str(), total = glib::format_size(size).as_str()));
                 fr.set_visible(true);
             }
         }
@@ -159,7 +160,7 @@ fn build(window: Option<&adw::ApplicationWindow>, toasts: &adw::ToastOverlay, in
         page.add(&rights_group(toasts, &infos, changed));
     }
 
-    let d = adw::Dialog::builder().title("Eigenschaften").content_width(440).content_height(640).build();
+    let d = adw::Dialog::builder().title(tr!("action-properties")).content_width(440).content_height(640).build();
     let view = adw::ToolbarView::new();
     view.add_top_bar(&adw::HeaderBar::new());
     match window {
@@ -198,25 +199,20 @@ fn size_text(bytes: u64) -> String {
     if bytes < 1000 {
         glib::format_size(bytes).to_string()
     } else {
-        format!("{} ({} Bytes)", glib::format_size(bytes), grouped(bytes))
+        tr!("preview-size", size = glib::format_size(bytes).as_str(), bytes = grouped(bytes))
     }
 }
 
 fn content_text(u: &Usage, top_dirs: u64) -> String {
-    let files = match u.files {
-        1 => "1 Datei".to_string(),
-        n => format!("{} Dateien", grouped(n)),
-    };
-    let dirs = u.dirs + top_dirs;
-    let mut s = match dirs {
+    let files = tr!("count-files", n = u.files);
+    let text = match u.dirs + top_dirs {
         0 => files,
-        1 => format!("{files}, 1 Ordner"),
-        n => format!("{files}, {} Ordner", grouped(n)),
+        n => format!("{files}, {}", tr!("count-folders", n = n)),
     };
-    if u.unreadable > 0 {
-        s.push_str(&format!(" ({} nicht lesbar)", u.unreadable));
+    match u.unreadable {
+        0 => text,
+        n => tr!("props-unreadable", text = text, n = n),
     }
-    s
 }
 
 fn count_sizes(infos: &[(gio::File, gio::FileInfo)], size_row: &adw::ActionRow, content_row: &adw::ActionRow, stop: &Arc<AtomicBool>) {
@@ -229,7 +225,7 @@ fn count_sizes(infos: &[(gio::File, gio::FileInfo)], size_row: &adw::ActionRow, 
         size_row.set_subtitle(&size_text(bytes));
         return;
     }
-    size_row.set_subtitle("wird gezählt …");
+    size_row.set_subtitle(&tr!("props-counting"));
     let files: Vec<String> = infos.iter().map(|(f, _)| f.uri().to_string()).collect();
     let (tx, rx) = async_channel::unbounded::<(Usage, bool)>();
     let stop2 = stop.clone();
@@ -252,9 +248,6 @@ fn count_sizes(infos: &[(gio::File, gio::FileInfo)], size_row: &adw::ActionRow, 
 }
 
 // ─── Rechte ─────────────────────────────────────────────────────────────────
-
-const FILE_LEVELS: [&str; 3] = ["Kein Zugriff", "Nur lesen", "Lesen und schreiben"];
-const DIR_LEVELS: [&str; 3] = ["Kein Zugriff", "Nur ansehen", "Ansehen und ändern"];
 
 /// Stufe 0–2 einer Klasse (Besitzer, Gruppe, Andere) aus den drei Bits `rwx`.
 fn level(bits: u32) -> u32 {
@@ -297,9 +290,6 @@ fn with_exec(mode: u32, on: bool) -> u32 {
 /// Neuer Modus aus altem Modus und „ist Ordner“.
 type ModeFn = Box<dyn Fn(u32, bool) -> u32>;
 
-const MIXED_LEVELS: [&str; 3] = ["Kein Zugriff", "Lesen", "Lesen und ändern"];
-const DIFFERENT: &str = "unterschiedlich";
-
 /// Gemeinsamer Wert oder `None`, wenn die Werte abweichen.
 fn common<T: PartialEq + Copy>(mut it: impl Iterator<Item = T>) -> Option<T> {
     let first = it.next()?;
@@ -319,30 +309,38 @@ fn rights_group(toasts: &adw::ToastOverlay, infos: &[(gio::File, gio::FileInfo)]
     let mine = foreign.is_empty();
     let (all_dirs, no_dirs) = (dirs.iter().all(|d| *d), !dirs.iter().any(|d| *d));
 
-    let g = adw::PreferencesGroup::builder().title("Rechte").build();
+    let g = adw::PreferencesGroup::builder().title(tr!("field-rights")).build();
     if !mine {
-        let who = match common(foreign.iter().map(|s| s.as_str())) {
-            Some(u) if !u.is_empty() => u.to_string(),
-            _ => "der Besitzer".to_string(),
+        let mut text = match common(foreign.iter().map(|s| s.as_str())) {
+            Some(u) if !u.is_empty() => tr!("props-only-user", user = u),
+            _ => tr!("props-only-owner"),
         };
-        let text = if infos.len() == 1 {
-            format!("Nur {who} kann die Rechte ändern.")
-        } else {
-            format!("Nur {who} kann die Rechte ändern ({} der {} Elemente gehören nicht dir).", foreign.len(), infos.len())
-        };
+        if infos.len() > 1 {
+            text.push(' ');
+            text.push_str(&tr!("props-not-yours", foreign = foreign.len(), n = infos.len()));
+        }
         g.set_description(Some(&text));
     }
-    let summary = prop("Zusammengefasst", "");
-    let levels = if all_dirs { DIR_LEVELS } else if no_dirs { FILE_LEVELS } else { MIXED_LEVELS };
+    let summary = prop(&tr!("props-summary"), "");
+    let (read, write) = match (all_dirs, no_dirs) {
+        (true, _) => (tr!("props-folder-read"), tr!("props-folder-write")),
+        (_, true) => (tr!("props-file-read"), tr!("props-file-write")),
+        _ => (tr!("props-mixed-read"), tr!("props-mixed-write")),
+    };
+    let levels = [tr!("props-none"), read, write];
     let busy = Rc::new(Cell::new(false));
     let mut combos = Vec::new();
     let owner = |v: &[String]| match common(v.iter().map(|s| s.as_str())) {
         Some(s) => s.to_string(),
-        None => "verschiedene".to_string(),
+        None => tr!("props-various"),
     };
-    for (label, who, shift) in [("Besitzer", owner(&users), 6), ("Gruppe", owner(&groups), 3), ("Andere", String::new(), 0)] {
-        let model = gtk::StringList::new(&levels);
-        model.append(DIFFERENT);
+    for (label, who, shift) in [
+        (tr!("props-owner"), owner(&users), 6),
+        (tr!("props-group"), owner(&groups), 3),
+        (tr!("props-others"), String::new(), 0),
+    ] {
+        let model = gtk::StringList::new(&levels.each_ref().map(String::as_str));
+        model.append(&tr!("props-different"));
         let row = adw::ComboRow::builder().title(label).model(&model).sensitive(mine).build();
         if !who.is_empty() {
             row.set_subtitle(&who);
@@ -350,7 +348,7 @@ fn rights_group(toasts: &adw::ToastOverlay, infos: &[(gio::File, gio::FileInfo)]
         g.add(&row);
         combos.push((row, shift));
     }
-    let exec = adw::SwitchRow::builder().title("Als Programm ausführen").sensitive(mine).build();
+    let exec = adw::SwitchRow::builder().title(tr!("props-run")).sensitive(mine).build();
     if no_dirs {
         g.add(&exec);
     }
@@ -375,7 +373,7 @@ fn rights_group(toasts: &adw::ToastOverlay, infos: &[(gio::File, gio::FileInfo)]
                     }
                     None => {
                         if !has_diff {
-                            model.append(DIFFERENT);
+                            model.append(&tr!("props-different"));
                         }
                         row.set_selected(3);
                     }
@@ -383,10 +381,10 @@ fn rights_group(toasts: &adw::ToastOverlay, infos: &[(gio::File, gio::FileInfo)]
             }
             let ex: Vec<bool> = m.iter().map(|m| m & 0o100 != 0).collect();
             exec.set_active(ex.iter().all(|e| *e));
-            exec.set_subtitle(if common(ex.iter().copied()).is_none() { "bei manchen an" } else { "" });
+            exec.set_subtitle(&if common(ex.iter().copied()).is_none() { tr!("props-run-some") } else { String::new() });
             match common(m.iter().copied()) {
                 Some(m) => summary.set_subtitle(&format!("{} ({m:04o})", rights(m))),
-                None => summary.set_subtitle(&format!("{DIFFERENT} ({} Elemente)", m.len())),
+                None => summary.set_subtitle(&tr!("props-different-items", items = tr!("count-items", n = m.len()))),
             }
             busy.set(false);
         })
@@ -429,9 +427,9 @@ fn rights_group(toasts: &adw::ToastOverlay, infos: &[(gio::File, gio::FileInfo)]
                 }
                 if !errors.is_empty() {
                     let text = if files.len() == 1 {
-                        format!("Rechte nicht geändert: {}", errors[0])
+                        tr!("props-rights-failed", error = errors[0].as_str())
                     } else {
-                        format!("Rechte bei {} von {} Elementen nicht geändert: {}", errors.len(), files.len(), errors[0])
+                        tr!("props-rights-failed-some", n = errors.len(), total = files.len(), error = errors[0].as_str())
                     };
                     crate::access::toast(&toasts, adw::Toast::new(&text));
                     show();

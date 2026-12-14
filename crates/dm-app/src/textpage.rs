@@ -10,6 +10,7 @@ use adw::prelude::*;
 use dm_core::markdown::{self, Doc, Kind, Run};
 use dm_core::extract::Source;
 use dm_core::{office, plain};
+use dm_i18n::tr;
 use gtk::{gdk, gio, glib, pango};
 use sourceview::prelude::*;
 
@@ -143,7 +144,7 @@ impl TextPage {
             .build();
         rich.add_css_class("dm-md");
         for v in [code.upcast_ref::<gtk::TextView>(), &rich] {
-            v.update_property(&[gtk::accessible::Property::Label("Inhalt der Datei")]);
+            v.update_property(&[gtk::accessible::Property::Label(&tr!("quick-text-name"))]);
         }
         code.add_css_class("dm-code");
         let scroll = |child: &gtk::Widget| gtk::ScrolledWindow::builder().child(child).hexpand(true).vexpand(true).build();
@@ -265,20 +266,20 @@ impl TextPage {
         self.apply_wrap();
         let mut notes = Vec::new();
         if office && (start.cut || doc_cut) {
-            notes.push("Nur der Anfang. „Öffnen“ zeigt das ganze Dokument.".to_string());
+            notes.push(tr!("quick-note-document"));
         } else if start.cut {
-            notes.push(format!(
-                "Nur der Anfang: {} Zeilen ({} von {}). „Öffnen“ zeigt die ganze Datei.",
-                crate::preview::grouped(start.lines as u64),
-                glib::format_size(bytes.min(size)),
-                glib::format_size(size)
+            notes.push(tr!(
+                "quick-note-start",
+                lines = start.lines,
+                part = glib::format_size(bytes.min(size)).as_str(),
+                total = glib::format_size(size).as_str()
             ));
         }
         if start.long_lines {
-            notes.push("Sehr lange Zeilen sind gekürzt (…).".to_string());
+            notes.push(tr!("quick-note-long"));
         }
         if doc_cut && !office {
-            notes.push("Formatiert ist nur der erste Teil, „Quelltext“ zeigt mehr.".to_string());
+            notes.push(tr!("quick-note-formatted"));
         }
         self.note.set_text(&notes.join(" "));
         self.note.set_visible(!notes.is_empty());

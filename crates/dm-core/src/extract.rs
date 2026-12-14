@@ -122,15 +122,16 @@ fn pdf_program_missing() -> Option<&'static str> {
     static MISSING: OnceLock<Option<&'static str>> = OnceLock::new();
     let there = |p: &str| gio::glib::find_program_in_path(p).is_some();
     *MISSING.get_or_init(|| match () {
-        _ if !there("pdftotext") => Some("Paket poppler-utils fehlt"),
-        _ if !there("bwrap") => Some("Paket bubblewrap fehlt"),
+        _ if !there("pdftotext") => Some("poppler-utils"),
+        _ if !there("bwrap") => Some("bubblewrap"),
         _ => None,
     })
 }
 
 /// Warum PDF-Dateien ausgelassen werden, für die Oberfläche (wartet auf nichts).
-pub fn pdf_missing() -> Option<&'static str> {
-    pdf_program_missing().or_else(|| sandbox::known_blocked().then_some("das System lässt die Sandbox nicht zu"))
+pub fn pdf_missing() -> Option<String> {
+    let package = pdf_program_missing().map(|p| dm_i18n::tr!("find-pdf-package", package = p));
+    package.or_else(|| sandbox::known_blocked().then(|| dm_i18n::tr!("find-pdf-sandbox")))
 }
 
 /// Text einer PDF-Datei, gelesen in der [`sandbox`] (leer, wenn keiner darin oder die Datei kaputt bzw. verschlüsselt

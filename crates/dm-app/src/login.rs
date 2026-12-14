@@ -11,6 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
+use dm_i18n::tr;
 use gtk::{gio, glib};
 
 /// Wohin angemeldet wird (Kopf des Dialogs).
@@ -33,7 +34,7 @@ impl Header {
                 .ok()
                 .and_then(|u| u.path().split('/').find(|s| !s.is_empty()).map(|s| glib::Uri::unescape_string(s, None::<&str>).map(|s| s.to_string()).unwrap_or(s.to_string())))
         {
-            parts.push(format!("Freigabe „{share}“"));
+            parts.push(tr!("login-share", name = share));
         }
         parts.push(scheme_name(&scheme));
         parts.push(uri.clone());
@@ -202,8 +203,6 @@ fn rejected(e: &glib::Error) -> bool {
         .any(|k| m.contains(k))
 }
 
-const REJECTED: &str = "Der Server hat die Anmeldung abgelehnt. Bitte Benutzer und Passwort prüfen.";
-
 fn show_rejected(f: &Form) {
     f.busy.set(false);
     set_busy(f, false);
@@ -281,7 +280,7 @@ fn operation(state: &Rc<State>) -> gio::MountOperation {
         for (i, c) in choices.iter().enumerate() {
             d.add_response(&i.to_string(), c);
         }
-        d.add_response("abort", "Abbrechen");
+        d.add_response("abort", &tr!("action-cancel"));
         d.set_close_response("abort");
         d.connect_response(None, move |_, r| match r.parse::<i32>() {
             Ok(i) => {
@@ -307,9 +306,9 @@ fn operation(state: &Rc<State>) -> gio::MountOperation {
 
 fn build(st: &Rc<State>, user: &str, domain: &str, flags: gio::AskPasswordFlags) -> Form {
     use gio::AskPasswordFlags as F;
-    let dialog = adw::Dialog::builder().title("Anmelden").content_width(440).build();
-    let cancel = gtk::Button::with_label("Abbrechen");
-    let go = gtk::Button::with_label("Verbinden");
+    let dialog = adw::Dialog::builder().title(tr!("login-title")).content_width(440).build();
+    let cancel = gtk::Button::with_label(&tr!("action-cancel"));
+    let go = gtk::Button::with_label(&tr!("action-connect"));
     go.add_css_class("suggested-action");
     let header = adw::HeaderBar::builder().show_start_title_buttons(false).show_end_title_buttons(false).build();
     header.pack_start(&cancel);
@@ -352,8 +351,8 @@ fn build(st: &Rc<State>, user: &str, domain: &str, flags: gio::AskPasswordFlags)
         let seg = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         seg.add_css_class("linked");
         seg.set_homogeneous(true);
-        let account = gtk::ToggleButton::with_label("Mit Benutzerkonto");
-        let guest = gtk::ToggleButton::with_label("Als Gast");
+        let account = gtk::ToggleButton::with_label(&tr!("login-account"));
+        let guest = gtk::ToggleButton::with_label(&tr!("login-guest"));
         guest.set_group(Some(&account));
         account.set_active(true);
         seg.append(&account);
@@ -367,9 +366,9 @@ fn build(st: &Rc<State>, user: &str, domain: &str, flags: gio::AskPasswordFlags)
     let fields = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
     list.add_css_class("boxed-list");
-    let user_row = adw::EntryRow::builder().title("Benutzer").text(user).build();
-    let domain_row = adw::EntryRow::builder().title("Domäne (meist leer lassen)").text(domain).build();
-    let password = adw::PasswordEntryRow::builder().title("Passwort").build();
+    let user_row = adw::EntryRow::builder().title(tr!("login-user")).text(user).build();
+    let domain_row = adw::EntryRow::builder().title(tr!("login-domain")).text(domain).build();
+    let password = adw::PasswordEntryRow::builder().title(tr!("login-password")).build();
     user_row.set_visible(flags.contains(F::NEED_USERNAME));
     domain_row.set_visible(flags.contains(F::NEED_DOMAIN));
     password.set_visible(flags.contains(F::NEED_PASSWORD) || !flags.intersects(F::NEED_USERNAME | F::NEED_DOMAIN));
@@ -384,9 +383,9 @@ fn build(st: &Rc<State>, user: &str, domain: &str, flags: gio::AskPasswordFlags)
     error.add_css_class("dm-login-error");
     error.append(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
     let ecol = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    let etitle = gtk::Label::builder().label("Benutzer oder Passwort falsch").xalign(0.0).build();
+    let etitle = gtk::Label::builder().label(tr!("login-rejected")).xalign(0.0).build();
     etitle.add_css_class("heading");
-    let error_text = gtk::Label::builder().label(REJECTED).xalign(0.0).wrap(true).build();
+    let error_text = gtk::Label::builder().label(tr!("login-rejected-body")).xalign(0.0).wrap(true).build();
     ecol.append(&etitle);
     ecol.append(&error_text);
     error.append(&ecol);
@@ -395,9 +394,13 @@ fn build(st: &Rc<State>, user: &str, domain: &str, flags: gio::AskPasswordFlags)
 
     // Passwort merken
     let remember = adw::ComboRow::builder()
-        .title("Passwort merken")
-        .subtitle("im Schlüsselbund")
-        .model(&gtk::StringList::new(&["Nicht merken", "Bis zum Abmelden", "Dauerhaft"]))
+        .title(tr!("login-remember"))
+        .subtitle(tr!("login-remember-sub"))
+        .model(&gtk::StringList::new(&[
+            &tr!("login-remember-no"),
+            &tr!("login-remember-session"),
+            &tr!("login-remember-always"),
+        ]))
         .selected(2)
         .build();
     let rlist = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
@@ -406,7 +409,7 @@ fn build(st: &Rc<State>, user: &str, domain: &str, flags: gio::AskPasswordFlags)
     rlist.set_visible(flags.contains(F::SAVING_SUPPORTED));
     body.append(&rlist);
 
-    let hint = gtk::Label::builder().label("Enter verbindet, Esc bricht ab.").xalign(0.0).build();
+    let hint = gtk::Label::builder().label(tr!("login-hint")).xalign(0.0).build();
     hint.add_css_class("dim-label");
     hint.add_css_class("caption");
     body.append(&hint);
@@ -476,7 +479,7 @@ fn build(st: &Rc<State>, user: &str, domain: &str, flags: gio::AskPasswordFlags)
 
 fn set_busy(f: &Form, busy: bool) {
     f.go.set_sensitive(!busy);
-    f.go.set_label(if busy { "Verbinde …" } else { "Verbinden" });
+    f.go.set_label(&if busy { tr!("login-busy") } else { tr!("action-connect") });
     f.fields.set_sensitive(!busy && !f.guest.as_ref().is_some_and(|g| g.is_active()));
     if let Some(g) = &f.guest {
         g.parent().inspect(|p| p.set_sensitive(!busy));

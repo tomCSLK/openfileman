@@ -10,6 +10,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use dm_core::ops::Job;
 use dm_core::rename::{CaseMode, DateForm, DatePlace, Rule, Stamp, photo_date, plan, problems};
+use dm_i18n::tr;
 use gtk::{gio, glib};
 
 use crate::fileops::{Ctx, test_env};
@@ -87,11 +88,11 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
         sel.iter().map(|(f, e)| (!e.is_dir()).then(|| f.uri().to_string())).collect();
 
     let d = adw::Dialog::builder()
-        .title(format!("{} Elemente umbenennen", items.len()))
+        .title(tr!("many-title", n = items.len()))
         .content_width(560)
         .build();
-    let cancel = gtk::Button::with_label("Abbrechen");
-    let go = gtk::Button::with_label("Umbenennen");
+    let cancel = gtk::Button::with_label(&tr!("action-cancel"));
+    let go = gtk::Button::with_label(&tr!("action-rename"));
     go.add_css_class("suggested-action");
     let header = adw::HeaderBar::builder().show_start_title_buttons(false).show_end_title_buttons(false).build();
     header.pack_start(&cancel);
@@ -99,23 +100,23 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
 
     // Regeln als drei Seiten
     let stack = gtk::Stack::builder().vhomogeneous(false).transition_type(gtk::StackTransitionType::Crossfade).build();
-    let find = adw::EntryRow::builder().title("Suchen").build();
-    let with = adw::EntryRow::builder().title("Ersetzen durch").build();
-    let exact = adw::SwitchRow::builder().title("Groß-/Kleinschreibung beachten").build();
+    let find = adw::EntryRow::builder().title(tr!("many-find")).build();
+    let with = adw::EntryRow::builder().title(tr!("many-with")).build();
+    let exact = adw::SwitchRow::builder().title(tr!("many-exact")).build();
     let g = boxed(&[find.upcast_ref(), with.upcast_ref(), exact.upcast_ref()]);
-    stack.add_titled(&g, Some("replace"), "Ersetzen");
+    stack.add_titled(&g, Some("replace"), &tr!("many-tab-replace"));
 
     let folder = pane.location().basename().map(|b| b.to_string_lossy().into_owned()).unwrap_or_default();
     let template = adw::EntryRow::builder()
-        .title("Name, # steht für die Nummer")
+        .title(tr!("many-template"))
         .text(if folder.is_empty() || folder == "/" { "Datei ##".to_string() } else { format!("{folder} ##") })
         .build();
     let start = adw::SpinRow::with_range(0.0, 999_999.0, 1.0);
-    start.set_title("Beginnen bei");
+    start.set_title(&tr!("many-start"));
     start.set_value(1.0);
     let g = boxed(&[template.upcast_ref(), start.upcast_ref()]);
     let note = gtk::Label::builder()
-        .label("„##“ gibt zwei Stellen (01, 02 …), ohne # kommt die Nummer ans Ende. Die Reihenfolge ist die der Ansicht, die Endung bleibt.")
+        .label(tr!("many-number-note"))
         .wrap(true)
         .xalign(0.0)
         .build();
@@ -124,10 +125,10 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 8);
     page.append(&g);
     page.append(&note);
-    stack.add_titled(&page, Some("number"), "Nummerieren");
+    stack.add_titled(&page, Some("number"), &tr!("many-tab-number"));
 
-    let labels = ["kleinbuchstaben", "GROSSBUCHSTABEN", "Jedes Wort Groß"];
-    let case: [gtk::CheckButton; 3] = labels.map(|_| gtk::CheckButton::new());
+    let labels = [tr!("many-lower"), tr!("many-upper"), tr!("many-words")];
+    let case: [gtk::CheckButton; 3] = std::array::from_fn(|_| gtk::CheckButton::new());
     let rows: Vec<adw::ActionRow> = labels
         .iter()
         .zip(&case)
@@ -135,22 +136,25 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
             if !std::ptr::eq(b, &case[0]) {
                 b.set_group(Some(&case[0]));
             }
-            let r = adw::ActionRow::builder().title(*l).activatable_widget(b).build();
+            let r = adw::ActionRow::builder().title(l.as_str()).activatable_widget(b).build();
             r.add_prefix(b);
             r
         })
         .collect();
     case[2].set_active(true);
     let g = boxed(&rows.iter().map(|r| r.upcast_ref()).collect::<Vec<_>>());
-    stack.add_titled(&g, Some("case"), "Groß/klein");
+    stack.add_titled(&g, Some("case"), &tr!("many-tab-case"));
 
-    let combo = |title: &str, items: &[&str]| adw::ComboRow::builder().title(title).model(&gtk::StringList::new(items)).build();
-    let date_source = combo("Datum", &["Aufnahme, sonst Änderung", "Änderungsdatum"]);
-    let date_form = combo("Form", &["2026-07-04 18.30.05", "2026-07-04", "20260704_183005"]);
-    let date_place = combo("Stelle", &["Statt des Namens", "Vor dem Namen", "Hinter dem Namen"]);
+    let combo = |title: String, items: &[&str]| adw::ComboRow::builder().title(title).model(&gtk::StringList::new(items)).build();
+    let date_source = combo(tr!("many-date"), &[&tr!("many-date-taken"), &tr!("many-date-modified")]);
+    let date_form = combo(tr!("many-date-form"), &["2026-07-04 18.30.05", "2026-07-04", "20260704_183005"]);
+    let date_place = combo(
+        tr!("many-date-place"),
+        &[&tr!("many-date-instead"), &tr!("many-date-before"), &tr!("many-date-after")],
+    );
     let g = boxed(&[date_source.upcast_ref(), date_form.upcast_ref(), date_place.upcast_ref()]);
     let note = gtk::Label::builder()
-        .label("Das Aufnahmedatum steht in Fotos (JPEG, HEIC, TIFF, RAW, PNG, WebP). Gleiche Namen bekommen „ (2)“, „ (3)“ …, die Endung bleibt.")
+        .label(tr!("many-date-note"))
         .wrap(true)
         .xalign(0.0)
         .build();
@@ -159,7 +163,7 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 8);
     page.append(&g);
     page.append(&note);
-    stack.add_titled(&page, Some("date"), "Datum");
+    stack.add_titled(&page, Some("date"), &tr!("many-tab-date"));
 
     let switcher = gtk::StackSwitcher::builder().stack(&stack).halign(gtk::Align::Center).build();
 
@@ -252,7 +256,7 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
             };
             for (row, f) in preview.iter().zip(&fallback) {
                 row.hint.set_visible(*f);
-                row.hint.set_text(if *f { "kein Aufnahmedatum, Änderungsdatum genommen" } else { "" });
+                row.hint.set_text(&if *f { tr!("many-date-fallback") } else { String::new() });
             }
             let mut changed = 0;
             for ((row, (old, new)), p) in preview.iter().zip(olds.iter().zip(&news)).zip(&probs) {
@@ -268,12 +272,10 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
             }
             let bad = probs.iter().filter(|p| p.is_some()).count();
             summary.set_text(&match (bad, changed) {
-                _ if reading => "Aufnahmedaten werden gelesen …".to_string(),
-                (0, 0) => "Noch keine Änderung".to_string(),
-                (0, 1) => "1 Element wird umbenannt".to_string(),
-                (0, n) => format!("{n} Elemente werden umbenannt"),
-                (1, _) => "1 Name geht so nicht".to_string(),
-                (n, _) => format!("{n} Namen gehen so nicht"),
+                _ if reading => tr!("many-date-reading"),
+                (0, 0) => tr!("many-unchanged"),
+                (0, n) => tr!("many-will", n = n),
+                (n, _) => tr!("many-bad", n = n),
             });
             go.set_sensitive(!reading && bad == 0 && changed > 0);
             *planned.borrow_mut() = news;
@@ -360,16 +362,9 @@ pub fn dialog(ctx: &Ctx, pane: &Rc<Pane>) {
         let names: Vec<OsString> = pairs.iter().map(|(_, n)| OsString::from(n)).collect();
         let (ctx3, pane3) = (ctx2.clone(), pane2.clone());
         crate::fileops::run(Job::RenameMany(pairs), move |r| {
-            crate::fileops::show_errors(&ctx3, "Umbenennen ging nicht ganz", &r.errors);
+            crate::fileops::show_errors(&ctx3, &tr!("many-failed"), &r.errors);
             if !r.done.is_empty() {
-                let text = match r.done.len() {
-                    1 => "1 Element umbenannt".to_string(),
-                    n => format!("{n} Elemente umbenannt"),
-                };
-                let toast = adw::Toast::new(&text);
-                toast.set_button_label(Some("Rückgängig"));
-                toast.set_action_name(Some("win.undo"));
-                ctx3.add(toast);
+                ctx3.add(crate::fileops::undo_toast(&tr!("many-done", n = r.done.len())));
                 pane3.select_names(names.clone());
             }
             pane3.after_change();

@@ -6,6 +6,7 @@
 //! reine Groß-/Kleinschreibung auf Laufwerken, die sie nicht unterscheiden (SMB, exFAT). Vor jedem endgültigen
 //! Namen wird geprüft, dass es ihn nicht gibt; eine fremde Datei wird nie ersetzt.
 
+use dm_i18n::tr;
 use gio::prelude::*;
 
 use crate::ops::{JobId, Progress, Report, Undo, Update, check_name, file, label, split_ext};
@@ -246,13 +247,13 @@ pub fn problems(old: &[String], new: &[String], exists: impl Fn(&str) -> bool) -
                 return Some(m.trim_end_matches('.').to_string());
             }
             if n.starts_with('.') && !old[i].starts_with('.') {
-                return Some("Ein Punkt am Anfang versteckt die Datei".into());
+                return Some(tr!("many-hidden"));
             }
             if new.iter().enumerate().any(|(j, m)| j != i && m == n) {
-                return Some("doppelt".into());
+                return Some(tr!("many-twice"));
             }
             if n != &old[i] && !old.contains(n) && exists(n) {
-                return Some("gibt es schon".into());
+                return Some(tr!("error-exists"));
             }
             None
         })
@@ -325,7 +326,7 @@ pub(crate) fn run(
         progress(changed.len() as u64 + i as u64, new);
         let taken = t.parent().is_some_and(|p| p.child(new).query_exists(None::<&gio::Cancellable>));
         let result = if taken {
-            Err(format!("„{new}“ gibt es hier schon"))
+            Err(tr!("error-exists"))
         } else {
             t.set_display_name(new, None::<&gio::Cancellable>).map_err(|e| e.message().to_string())
         };
@@ -338,7 +339,7 @@ pub(crate) fn run(
             Err(m) => {
                 r.errors.push(format!("{old} → {new}: {m}"));
                 if t.set_display_name(old, None::<&gio::Cancellable>).is_err() {
-                    r.errors.push(format!("{old}: liegt jetzt unter „{}“", label(t)));
+                    r.errors.push(format!("{old}: {}", tr!("error-renamed-to", name = label(t))));
                 }
             }
         }

@@ -53,7 +53,7 @@ pub fn spawn(source: Source, tx: async_channel::Sender<Event>, cancel: Cancel) {
     let tx2 = tx.clone();
     let started = std::thread::Builder::new().name("ordner-lesen".into()).spawn(move || run(source, &tx, &cancel));
     if let Err(e) = started {
-        let _ = tx2.send_blocking(Event::Failed(format!("Thread nicht gestartet: {e}")));
+        let _ = tx2.send_blocking(Event::Failed(dm_i18n::tr!("error-read-folder", error = e.to_string())));
     }
 }
 

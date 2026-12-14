@@ -10,6 +10,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use dm_i18n::tr;
 use gio::glib;
 use gio::prelude::*;
 
@@ -34,11 +35,11 @@ impl ArchiveFormat {
     }
 
     /// Für die Auswahl im Dialog
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            ArchiveFormat::Zip => ".zip – läuft überall, auch unter Windows",
-            ArchiveFormat::TarGz => ".tar.gz – üblich unter Linux",
-            ArchiveFormat::TarXz => ".tar.xz – kleiner, dauert länger",
+            ArchiveFormat::Zip => tr!("format-zip"),
+            ArchiveFormat::TarGz => tr!("format-tar-gz"),
+            ArchiveFormat::TarXz => tr!("format-tar-xz"),
         }
     }
 }
@@ -226,12 +227,12 @@ pub(crate) fn run(
 ) {
     let dest_file = gio::File::for_uri(dest);
     let Some(dest_path) = dest_file.path() else {
-        r.errors.push("Komprimieren geht nur mit lokalen Ordnern als Ziel".into());
+        r.errors.push(tr!("error-compress-target"));
         return;
     };
     let display = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if std::fs::symlink_metadata(&dest_path).is_ok() {
-        r.errors.push(format!("{}: gibt es schon", display(&dest_path)));
+        r.errors.push(format!("{}: {}", display(&dest_path), tr!("error-exists")));
         return;
     }
     let mut items = Vec::new();
@@ -239,7 +240,7 @@ pub(crate) fn run(
     for uri in sources {
         let f = gio::File::for_uri(uri);
         let Some(p) = f.path() else {
-            r.errors.push(format!("{}: nur lokale Dateien lassen sich komprimieren", crate::ops::label(&f)));
+            r.errors.push(format!("{}: {}", crate::ops::label(&f), tr!("error-compress-local")));
             return;
         };
         if let Err(e) = collect(&p, display(&p), &mut items, &mut total) {

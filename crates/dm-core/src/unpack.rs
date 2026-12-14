@@ -17,6 +17,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant, SystemTime};
 
+use dm_i18n::tr;
 use gio::glib;
 use gio::prelude::*;
 
@@ -69,7 +70,7 @@ impl From<io::Error> for Problem {
     fn from(e: io::Error) -> Self {
         Problem::Text(match e.raw_os_error() {
             Some(_) => crate::transfer::io_error(e).message().to_string(),
-            None => "Das Archiv ist beschädigt oder unvollständig.".into(),
+            None => tr!("archive-broken"),
         })
     }
 }
@@ -162,7 +163,7 @@ impl Writer<'_> {
         self.meter.current(path);
         let Some(to) = self.place(path) else {
             if path.components().any(|c| c == Component::ParentDir) {
-                self.errors.push(format!("{}: ausgelassen, der Pfad führt aus dem Ordner heraus", path.display()));
+                self.errors.push(format!("{}: {}", path.display(), tr!("error-path-outside")));
             }
             return Ok(None);
         };
@@ -209,7 +210,7 @@ impl Writer<'_> {
         let Some(to) = self.prepare(path)? else { return Ok(()) };
         match self.place(target) {
             Some(from) => self.hard.push((to, from)),
-            None => self.errors.push(format!("{}: ausgelassen, der Verweis führt aus dem Ordner heraus", path.display())),
+            None => self.errors.push(format!("{}: {}", path.display(), tr!("error-link-outside"))),
         }
         Ok(())
     }
@@ -222,13 +223,13 @@ impl Writer<'_> {
             if let Some((_, target)) = self.links.iter().find(|(l, _)| l == from).cloned() {
                 self.links.push((to.clone(), target));
             } else if fs::hard_link(from, to).or_else(|_| fs::copy(from, to).map(|_| ())).is_err() {
-                self.errors.push(format!("{}: der Verweis ließ sich nicht anlegen", name(to)));
+                self.errors.push(format!("{}: {}", name(to), tr!("error-hard-link")));
             }
         }
         for (to, target) in &self.links {
             let _ = fs::remove_file(to);
             if std::os::unix::fs::symlink(target, to).is_err() {
-                self.errors.push(format!("{}: die Verknüpfung ließ sich nicht anlegen", name(to)));
+                self.errors.push(format!("{}: {}", name(to), tr!("error-symlink")));
             }
         }
         // Von innen nach außen, sonst ändert das Füllen die Zeiten wieder
@@ -375,7 +376,7 @@ fn untar(r: impl Read, w: &mut Writer) -> Result<(), Problem> {
                 let Some(target) = e.link_name()? else { continue };
                 if kind == T::Symlink { w.link(&path, target.into_owned())? } else { w.hard_link(&path, &target)? }
             }
-            T::Char | T::Block | T::Fifo => w.errors.push(format!("{}: Gerätedatei ausgelassen", path.display())),
+            T::Char | T::Block | T::Fifo => w.errors.push(format!("{}: {}", path.display(), tr!("error-device"))),
             // Angaben für das ganze Archiv, z. B. in Paketen von GitHub
             _ => {}
         }
@@ -386,7 +387,7 @@ fn untar(r: impl Read, w: &mut Writer) -> Result<(), Problem> {
 /// Alles andere. Pause wirkt hier erst beim nächsten Archiv, Abbrechen sofort.
 fn with_7z(path: &Path, out: &Path, work: &Path, password: Option<&str>, meter: &Meter) -> Result<Vec<String>, Problem> {
     const INPUT: &str = "/tmp/archiv";
-    let missing = || Problem::Text("Für dieses Archiv werden die Pakete „7zip“ und „bubblewrap“ gebraucht.".into());
+    let missing = || Problem::Text(tr!("archive-7zip"));
     let program = ["7z", "7zz", "7za"].into_iter().find(|p| glib::find_program_in_path(p).is_some());
     let mut cmd = sandbox::command(program.ok_or_else(missing)?, path, INPUT, Some(work)).ok_or_else(missing)?;
     let dir = out.file_name().unwrap_or_default().to_string_lossy();
@@ -459,13 +460,13 @@ fn with_7z(path: &Path, out: &Path, work: &Path, password: Option<&str>, meter: 
     } else if has("No space left") {
         io::Error::from_raw_os_error(28).into()
     } else if has("Unsupported Method") && contents::is_rar(path) {
-        Problem::Text("Für dieses RAR-Archiv wird zusätzlich das Paket „7zip-rar“ gebraucht.".into())
+        Problem::Text(tr!("archive-rar"))
     } else if has("Missing volume") {
-        Problem::Text("Mehrteilige Archive werden noch nicht unterstützt.".into())
+        Problem::Text(tr!("archive-volumes"))
     } else if has("Unsupported Method") {
-        Problem::Text("Das Archiv ist auf eine Art gepackt, die 7z nicht kennt.".into())
+        Problem::Text(tr!("archive-method"))
     } else {
-        Problem::Text("Das Archiv ist beschädigt oder wird nicht unterstützt.".into())
+        Problem::Text(tr!("archive-unsupported"))
     })
 }
 
@@ -503,7 +504,7 @@ pub(crate) fn run(
     r: &mut Report,
 ) {
     let Some(dest_path) = gio::File::for_uri(dest).path() else {
-        r.errors.push("Entpacken geht nur in lokale Ordner.".into());
+        r.errors.push(tr!("error-extract-target"));
         return;
     };
     let files: Vec<(String, PathBuf, u64)> = archives
@@ -514,7 +515,7 @@ pub(crate) fn run(
             match f.path().and_then(|p| fs::metadata(&p).ok().filter(|m| m.is_file()).map(|m| (p, m.len()))) {
                 Some((p, size)) => Some((uri.clone(), p, size)),
                 None => {
-                    r.errors.push(format!("{}: nicht (mehr) vorhanden oder nicht lokal", label(&f)));
+                    r.errors.push(format!("{}: {}", label(&f), tr!("error-gone-or-remote")));
                     None
                 }
             }
@@ -582,7 +583,7 @@ fn unpack_into(
     let mut errors = unpack(path, &out, work.path(), password, meter)?;
     let mut top = fs::read_dir(&out)?.collect::<io::Result<Vec<_>>>()?;
     let source = match top.len() {
-        0 => return Err(Problem::Text("Das Archiv ist leer.".into())),
+        0 => return Err(Problem::Text(tr!("archive-empty"))),
         1 => top.remove(0).path(),
         _ => {
             let stem = crate::ops::split_ext(name).0;

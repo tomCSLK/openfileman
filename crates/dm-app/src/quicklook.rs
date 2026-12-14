@@ -50,9 +50,6 @@ pub enum Event {
     Close,
 }
 
-/// Statt Seiten oder Inhalt, siehe `dm_core::sandbox::blocked`
-const NO_SANDBOX: &str = "keine Vorschau, das System lässt die Sandbox nicht zu";
-
 /// Was gezeigt wird.
 pub struct Subject {
     pub file: gio::File,
@@ -137,15 +134,15 @@ impl QuickLook {
         names.set_valign(gtk::Align::Center);
         names.append(&title);
         names.append(&sub);
-        let open = gtk::Button::with_label("Öffnen");
+        let open = gtk::Button::with_label(&tr!("action-open"));
         open.add_css_class("suggested-action");
         open.add_css_class("dm-quick-btn");
-        let open_with = gtk::MenuButton::builder().label("Öffnen mit").always_show_arrow(true).build();
+        let open_with = gtk::MenuButton::builder().label(tr!("action-open-with")).always_show_arrow(true).build();
         open_with.add_css_class("dm-quick-btn");
-        let full = tool(draw::FULLSCREEN, 16, 2.0, "Vollbild (F11)");
+        let full = tool(draw::FULLSCREEN, 16, 2.0, &tr!("quick-full"));
         full.add_css_class("flat");
         full.add_css_class("dm-quick-tool");
-        let close = tool(draw::CLOSE, 11, 3.0, "Schließen (Leertaste)");
+        let close = tool(draw::CLOSE, 11, 3.0, &tr!("quick-close"));
         close.add_css_class("dm-quick-close");
         let head = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         head.add_css_class("dm-quick-head");
@@ -185,7 +182,7 @@ impl QuickLook {
         let art_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         art_box.append(&art);
         art_box.append(&art_picture);
-        let play = tool(draw::PLAY, 30, 2.0, "Abspielen (P)");
+        let play = tool(draw::PLAY, 30, 2.0, &tr!("quick-play"));
         play.add_css_class("dm-quick-play");
         play.set_halign(gtk::Align::Center);
         play.set_valign(gtk::Align::Center);
@@ -226,9 +223,9 @@ impl QuickLook {
         area.set_child(Some(&stage));
         area.add_overlay(&spinner);
         spinner.set_can_target(false);
-        let before = tool(draw::BACK, 18, 2.0, "Vorherige Datei (Pfeil links)");
+        let before = tool(draw::BACK, 18, 2.0, &tr!("quick-before"));
         before.set_halign(gtk::Align::Start);
-        let after = tool(draw::FORWARD, 18, 2.0, "Nächste Datei (Pfeil rechts)");
+        let after = tool(draw::FORWARD, 18, 2.0, &tr!("quick-after"));
         after.set_halign(gtk::Align::End);
         for b in [&before, &after] {
             b.add_css_class("dm-quick-nav");
@@ -253,15 +250,16 @@ impl QuickLook {
         let left = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         left.append(&position);
         left.append(&place);
-        let out = tool(draw::MINUS, 16, 2.0, "Verkleinern (−)");
-        let into = tool(draw::PLUS, 16, 2.0, "Vergrößern (+)");
+        let hundred = tr!("percent", n = 100);
+        let out = tool(draw::MINUS, 16, 2.0, &tr!("quick-zoom-out"));
+        let into = tool(draw::PLUS, 16, 2.0, &tr!("quick-zoom-in"));
         let percent = gtk::Label::builder().width_chars(6).build();
         percent.add_css_class("dm-quick-percent");
         percent.add_css_class("numeric");
-        let fit = text_button("Einpassen", "Ins Fenster einpassen (0)");
-        let full_size = text_button("100 %", "Originalgröße (1)");
-        let turn_left = tool(draw::TURN_LEFT, 16, 2.0, "Nach links drehen (Umschalt+R)");
-        let turn_right = tool(draw::TURN_RIGHT, 16, 2.0, "Nach rechts drehen (R)");
+        let fit = text_button(&tr!("quick-fit"), &tr!("quick-fit-tip"));
+        let full_size = text_button(&hundred, &tr!("quick-full-size"));
+        let turn_left = tool(draw::TURN_LEFT, 16, 2.0, &tr!("quick-turn-left"));
+        let turn_right = tool(draw::TURN_RIGHT, 16, 2.0, &tr!("quick-turn-right"));
         let tools = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         tools.set_valign(gtk::Align::Center);
         let line = gtk::Separator::new(gtk::Orientation::Vertical);
@@ -279,12 +277,12 @@ impl QuickLook {
             tools.append(w);
         }
         // Für Text: Schriftgröße, Umbruch und bei Markdown die Darstellung
-        let smaller = tool(draw::MINUS, 16, 2.0, "Schrift kleiner (−)");
-        let larger = tool(draw::PLUS, 16, 2.0, "Schrift größer (+)");
-        let text_percent = text_button("100 %", "Normale Schriftgröße (0)");
-        let wrap = text_button("Umbrechen", "Lange Zeilen umbrechen (W)");
-        let formatted = text_button("Formatiert", "Markdown formatiert zeigen (M)");
-        let source = text_button("Quelltext", "Markdown als Text zeigen (M)");
+        let smaller = tool(draw::MINUS, 16, 2.0, &tr!("quick-smaller"));
+        let larger = tool(draw::PLUS, 16, 2.0, &tr!("quick-larger"));
+        let text_percent = text_button(&hundred, &tr!("quick-normal"));
+        let wrap = text_button(&tr!("quick-wrap"), &tr!("quick-wrap-tip"));
+        let formatted = text_button(&tr!("quick-formatted"), &tr!("quick-formatted-tip"));
+        let source = text_button(&tr!("quick-source"), &tr!("quick-source-tip"));
         let modes = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         modes.append(&formatted);
         modes.append(&source);
@@ -298,11 +296,11 @@ impl QuickLook {
             b.add_css_class("flat");
         }
         // Für PDF: Seite und Zoom
-        let pdf_out = tool(draw::MINUS, 16, 2.0, "Verkleinern (−)");
-        let pdf_into = tool(draw::PLUS, 16, 2.0, "Vergrößern (+)");
-        let pdf_percent = text_button("100 %", "Originalgröße (1)");
-        let pdf_width = text_button("Seitenbreite", "An die Breite anpassen (0)");
-        let pdf_whole = text_button("Ganze Seite", "Ganze Seite zeigen (G)");
+        let pdf_out = tool(draw::MINUS, 16, 2.0, &tr!("quick-zoom-out"));
+        let pdf_into = tool(draw::PLUS, 16, 2.0, &tr!("quick-zoom-in"));
+        let pdf_percent = text_button(&hundred, &tr!("quick-full-size"));
+        let pdf_width = text_button(&tr!("quick-width"), &tr!("quick-width-tip"));
+        let pdf_whole = text_button(&tr!("quick-whole"), &tr!("quick-whole-tip"));
         let pdf_position = gtk::Label::new(None);
         pdf_position.add_css_class("numeric");
         pdf_position.set_margin_end(6);
@@ -313,8 +311,8 @@ impl QuickLook {
             pdf_tools.append(b);
         }
         // Für Archive
-        let expand = text_button("Alles ausklappen", "Alle Ordner ausklappen (+)");
-        let collapse = text_button("Einklappen", "Alle Ordner einklappen (−)");
+        let expand = text_button(&tr!("quick-expand"), &tr!("quick-expand-tip"));
+        let collapse = text_button(&tr!("quick-collapse"), &tr!("quick-collapse-tip"));
         let archive_tools = hidden_tools();
         for b in [&expand, &collapse] {
             b.add_css_class("flat");
@@ -325,12 +323,16 @@ impl QuickLook {
             both.append(t);
         }
         let hints = gtk::Box::new(gtk::Orientation::Horizontal, 14);
-        for (key, text) in [("← →", "blättern"), ("Enter", "öffnen"), ("Leertaste", "schließen")] {
+        for (key, text) in [
+            ("← →".to_string(), tr!("quick-hint-browse")),
+            ("Enter".to_string(), tr!("quick-hint-open")),
+            (tr!("key-space"), tr!("quick-hint-close")),
+        ] {
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            let k = gtk::Label::new(Some(key));
+            let k = gtk::Label::new(Some(&key));
             k.add_css_class("dm-kbd");
             k.set_valign(gtk::Align::Center);
-            let t = gtk::Label::new(Some(text));
+            let t = gtk::Label::new(Some(&text));
             t.add_css_class("dm-pv-dim");
             b.append(&k);
             b.append(&t);
@@ -358,7 +360,7 @@ impl QuickLook {
         root.add_overlay(&card);
         root.set_focusable(true);
         root.set_visible(false);
-        root.update_property(&[gtk::accessible::Property::Label("Schnellansicht")]);
+        root.update_property(&[gtk::accessible::Property::Label(&tr!("action-quick-look"))]);
 
         let this = Rc::new(Self {
             root,
@@ -709,7 +711,12 @@ impl QuickLook {
                         if std::env::var_os("DM_ZEIT").is_some() {
                             eprintln!("Schnellansicht {}: {ow} × {oh}, {} ms", entry.display, start.elapsed().as_millis());
                         }
-                        s.sub.set_text(&format!("{} · {} · {ow} × {oh} Pixel", format::kind(&entry), glib::format_size(entry.size)));
+                        s.sub.set_text(&format!(
+                    "{} · {} · {}",
+                    format::kind(&entry),
+                    glib::format_size(entry.size),
+                    tr!("preview-pixels", width = ow.to_string(), height = oh.to_string())
+                ));
                         s.page("picture", Some(&s.tools));
                         s.canvas.set_picture(d.pixels.texture(), (ow, oh), generation);
                     }
@@ -782,9 +789,9 @@ impl QuickLook {
             s.page("text", Some(&s.text_tools));
             timing(&entry, &format!("{lines} Zeilen, gelesen {ms} ms, gesamt {} ms", start.elapsed().as_millis()));
             let count = match (lines, office) {
-                (_, Some(_)) => "nur der Text".to_string(),
-                (1, _) => "1 Zeile".to_string(),
-                (n, _) => format!("{}{} Zeilen", if cut { "über " } else { "" }, preview::grouped(n as u64)),
+                (_, Some(_)) => tr!("quick-only-text"),
+                (n, _) if cut => tr!("quick-lines-over", n = n),
+                (n, _) => tr!("quick-lines", n = n),
             };
             s.add_sub(&entry, &count);
         });
@@ -801,16 +808,16 @@ impl QuickLook {
                 s.page("pdf", Some(&s.pdf_tools));
                 s.pdf.show(path, info);
                 timing(&entry, &format!("{pages} Seiten, {} ms", start.elapsed().as_millis()));
-                let mut text = if pages == 1 { "1 Seite".to_string() } else { format!("{} Seiten", preview::grouped(pages as u64)) };
+                let mut text = tr!("quick-pages", n = pages);
                 if let Some(n) = s.pdf.cut() {
-                    text.push_str(&format!(", gezeigt die ersten {}", preview::grouped(n as u64)));
+                    text = tr!("quick-pages-first", pages = text, n = n);
                 }
                 s.add_sub(&entry, &text);
             }
             (problem, _) => {
                 s.about(&file, &entry, generation);
                 match problem {
-                    Err(pdf::Problem::Locked) => s.add_sub(&entry, "mit Kennwort geschützt"),
+                    Err(pdf::Problem::Locked) => s.add_sub(&entry, &tr!("quick-locked")),
                     Err(pdf::Problem::Blocked) => s.blocked(&entry),
                     _ => {}
                 }
@@ -829,15 +836,15 @@ impl QuickLook {
                 timing(&entry, &format!("{} Dateien, {} Ordner, {} ms", sum.files, sum.dirs, start.elapsed().as_millis()));
                 let mut text = contents(preview::Children { files: sum.files as u32, dirs: sum.dirs as u32, hidden: 0 });
                 if sum.size > 0 {
-                    text.push_str(&format!(" · entpackt {}", glib::format_size(sum.size)));
+                    text = tr!("quick-unpacked", items = text, size = glib::format_size(sum.size).as_str());
                 }
-                s.add_sub(&entry, &if sum.cut { format!("über {text}") } else { text });
+                s.add_sub(&entry, &if sum.cut { tr!("quick-over", items = text) } else { text });
             }
             Err(problem) => {
                 s.about(&file, &entry, generation);
                 match problem {
-                    contents::Problem::Locked => s.add_sub(&entry, "mit Kennwort geschützt"),
-                    contents::Problem::Need7z => s.add_sub(&entry, "Inhalt nur mit dem Programm 7z lesbar"),
+                    contents::Problem::Locked => s.add_sub(&entry, &tr!("quick-locked")),
+                    contents::Problem::Need7z => s.add_sub(&entry, &tr!("quick-need-7z")),
                     contents::Problem::Blocked => s.blocked(&entry),
                     contents::Problem::Unreadable => {}
                 }
@@ -851,8 +858,9 @@ impl QuickLook {
     }
 
     fn blocked(&self, entry: &Entry) {
-        self.add_sub(entry, NO_SANDBOX);
-        timing(entry, NO_SANDBOX);
+        let text = tr!("quick-blocked");
+        self.add_sub(entry, &text);
+        timing(entry, &text);
     }
 
     // ─── Video und Musik ───
@@ -885,7 +893,7 @@ impl QuickLook {
                         s.stop_media();
                         s.page("about", None);
                         s.play.set_visible(true);
-                        crate::access::toast(&s.toasts, adw::Toast::new("Lässt sich hier nicht abspielen, vielleicht mit „Öffnen“"));
+                        crate::access::toast(&s.toasts, adw::Toast::new(&tr!("quick-play-failed")));
                     }
                 });
             });
@@ -917,7 +925,7 @@ impl QuickLook {
     /// Seite oder Zoom der PDF-Ansicht geändert: Anzeige im Fuß.
     fn pdf_changed(&self) {
         self.pdf_position.set_text(&self.pdf.position());
-        self.pdf_percent.set_label(&format!("{} %", self.pdf.percent()));
+        self.pdf_percent.set_label(&tr!("percent", n = self.pdf.percent()));
         set_class(&self.pdf_width, "on", self.pdf.fit() == Fit::Width);
         set_class(&self.pdf_whole, "on", self.pdf.fit() == Fit::Page);
     }
@@ -925,7 +933,7 @@ impl QuickLook {
     /// Schriftgröße, Umbruch oder Darstellung geändert: Knöpfe im Fuß.
     fn text_changed(&self) {
         let t = &self.text;
-        self.text_percent.set_label(&format!("{} %", t.percent()));
+        self.text_percent.set_label(&tr!("percent", n = t.percent()));
         self.modes.set_visible(t.has_markdown());
         set_class(&self.formatted, "on", t.formatted());
         set_class(&self.source, "on", !t.formatted());
@@ -949,7 +957,7 @@ impl QuickLook {
     /// Zoom, Drehung oder Größe geändert: Anzeige im Fuß und, wenn nötig, die volle Auflösung holen.
     fn view_changed(self: &Rc<Self>) {
         let Some(v) = self.canvas.view() else { return };
-        self.percent.set_text(&format!("{} %", (v.zoom * 100.0).round().max(1.0)));
+        self.percent.set_text(&tr!("percent", n = (v.zoom * 100.0).round().max(1.0) as u32));
         set_class(&self.fit, "on", v.fitted);
         set_class(&self.full_size, "on", !v.fitted && (v.zoom - 1.0).abs() < 0.001);
         if v.needs_more && !self.full_requested.replace(true) {
@@ -1120,17 +1128,14 @@ fn timing(entry: &Entry, text: &str) {
 
 /// „18 Dateien, 5 Ordner“
 fn contents(c: preview::Children) -> String {
-    let files = format!("{} {}", c.files, if c.files == 1 { "Datei" } else { "Dateien" });
-    let mut t = match (c.files, c.dirs) {
-        (0, 0) => "leer".to_string(),
+    let files = tr!("count-files", n = c.files);
+    let t = match (c.files, c.dirs) {
+        (0, 0) => tr!("quick-empty"),
         (_, 0) => files,
-        (0, d) => format!("{d} Ordner"),
-        (_, d) => format!("{files}, {d} Ordner"),
+        (0, d) => tr!("count-folders", n = d),
+        (_, d) => format!("{files}, {}", tr!("count-folders", n = d)),
     };
-    if c.hidden > 0 {
-        t.push_str(&format!(" (dazu {} versteckte)", c.hidden));
-    }
-    t
+    if c.hidden > 0 { tr!("preview-hidden-too", items = t, n = c.hidden) } else { t }
 }
 
 fn tool(path: &str, size: i32, width: f32, tip: &str) -> gtk::Button {

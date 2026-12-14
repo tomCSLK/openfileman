@@ -181,21 +181,21 @@ pub fn remove_bookmark(text: &str, uri: &str) -> String {
 }
 
 /// Grobe Prüfung einer eingegebenen Adresse; Fehlertext für den Dialog.
-pub fn check_address(text: &str) -> Result<String, &'static str> {
+pub fn check_address(text: &str) -> Result<String, String> {
     let t = text.trim();
     if t.is_empty() {
-        return Err("Adresse fehlt");
+        return Err(tr!("address-missing"));
     }
     // ohne Schema: wie Nautilus als SMB-Freigabe deuten wäre geraten; lieber nachfragen
     if !t.contains("://") {
-        return Err("Adresse mit Art angeben, z. B. smb://rechner/freigabe oder sftp://rechner/");
+        return Err(tr!("address-scheme-missing"));
     }
     if target_of(t).is_none() {
         let scheme = t.split("://").next().unwrap_or("");
         return Err(if default_port(&scheme.to_lowercase()).is_none() {
-            "Diese Art wird nicht unterstützt (smb, sftp, ftp, dav, davs, afp, nfs)"
+            tr!("address-scheme-unknown")
         } else {
-            "Rechner fehlt"
+            tr!("address-host-missing")
         });
     }
     Ok(t.to_string())

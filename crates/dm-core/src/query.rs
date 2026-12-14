@@ -9,6 +9,7 @@
 //! Die Umlaute dürfen auch als ae/oe/ue/ss geschrieben werden (`groesser:`), englische Schlüssel gehen auch
 //! (`size>`, `larger:`, `modified:`, `type:`).
 
+use dm_i18n::tr;
 use gio::glib;
 
 use crate::index::{Periods, fold};
@@ -46,16 +47,16 @@ impl TypeGroup {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Folder => "Ordner",
-            Self::Image => "Bilder",
-            Self::Document => "Dokumente",
-            Self::Video => "Videos",
-            Self::Audio => "Audio",
-            Self::Archive => "Archive",
-            Self::Code => "Code",
-            Self::Other => "Andere",
+            Self::Folder => tr!("kind-folders"),
+            Self::Image => tr!("kind-images"),
+            Self::Document => tr!("kind-documents"),
+            Self::Video => tr!("kind-video"),
+            Self::Audio => tr!("kind-audio"),
+            Self::Archive => tr!("kind-archives"),
+            Self::Code => tr!("kind-code"),
+            Self::Other => tr!("kind-other"),
         }
     }
 
@@ -153,17 +154,17 @@ fn tokens(text: &str) -> Vec<String> {
     out
 }
 
-/// Größe für Chips wie im Entwurf: „1 MB“, „1,5 GB“, „500 kB“ (1000er-Schritte, deutsch).
+/// Größe für Chips wie im Entwurf: „1 MB“, „1,5 GB“, „500 kB“ (1000er-Schritte).
 pub fn short_size(v: u64) -> String {
     let units = [(1e12, "TB"), (1e9, "GB"), (1e6, "MB"), (1e3, "kB")];
     for (f, u) in units {
         if v as f64 >= f {
             let x = v as f64 / f;
-            let t = if (x - x.round()).abs() < 0.05 { format!("{}", x.round()) } else { format!("{x:.1}").replace('.', ",") };
+            let t = if (x - x.round()).abs() < 0.05 { format!("{}", x.round()) } else { dm_i18n::decimal(x, 1) };
             return format!("{t} {u}");
         }
     }
-    format!("{v} Bytes")
+    tr!("find-bytes", n = v)
 }
 
 /// „1M“, „1,5G“, „500k“, „2MB“ → Bytes (1000er-Schritte).
@@ -190,12 +191,12 @@ pub fn parse_period(s: &str, p: Periods) -> Option<(Option<i64>, Option<i64>, St
     let s = s.trim().to_lowercase();
     let now = glib::DateTime::now_local().ok()?;
     Some(match s.as_str() {
-        "heute" | "today" => (Some(p.today), None, "heute".into()),
-        "gestern" | "yesterday" => (Some(p.today - 86_400), Some(p.today), "gestern".into()),
-        "woche" | "week" => (Some(p.week), None, "diese Woche".into()),
-        "monat" | "month" => (local(now.year(), now.month(), 1), None, "dieser Monat".into()),
-        "jahr" | "year" => (Some(p.year), None, "dieses Jahr".into()),
-        "älter" | "aelter" | "older" => (None, Some(p.year), "älter".into()),
+        "heute" | "today" => (Some(p.today), None, tr!("find-when-today")),
+        "gestern" | "yesterday" => (Some(p.today - 86_400), Some(p.today), tr!("find-when-yesterday")),
+        "woche" | "week" => (Some(p.week), None, tr!("find-when-week")),
+        "monat" | "month" => (local(now.year(), now.month(), 1), None, tr!("find-when-month")),
+        "jahr" | "year" => (Some(p.year), None, tr!("find-when-year")),
+        "älter" | "aelter" | "older" => (None, Some(p.year), tr!("find-when-older")),
         _ => {
             let parts: Vec<i32> = s.split('-').map(|x| x.parse().ok()).collect::<Option<Vec<_>>>()?;
             match parts.as_slice() {
@@ -314,34 +315,34 @@ impl Query {
             let handled = match key.as_str() {
                 "groesser" | "larger" | "bigger" | "size>" | "groesse>" => parse_size(&value).map(|v| {
                     q.min_size = Some(v);
-                    q.chips.push(Chip { text: format!("Größe: über {}", short_size(v)), token: tok.clone() });
+                    q.chips.push(Chip { text: tr!("find-chip-larger", size = short_size(v)), token: tok.clone() });
                 }),
                 "kleiner" | "smaller" | "size<" | "groesse<" => parse_size(&value).map(|v| {
                     q.max_size = Some(v);
-                    q.chips.push(Chip { text: format!("Größe: unter {}", short_size(v)), token: tok.clone() });
+                    q.chips.push(Chip { text: tr!("find-chip-smaller", size = short_size(v)), token: tok.clone() });
                 }),
                 "geaendert" | "modified" | "datum" | "date" => parse_period(&value, p).map(|(a, b, t)| {
                     q.after = a;
                     q.before = b;
-                    q.chips.push(Chip { text: format!("Geändert: {t}"), token: tok.clone() });
+                    q.chips.push(Chip { text: tr!("find-chip-modified", when = t), token: tok.clone() });
                 }),
                 "typ" | "type" | "art" => parse_types(&value).map(|(t, files)| {
-                    let mut text: Vec<&str> = t.iter().map(|g| g.label()).collect();
+                    let mut text: Vec<String> = t.iter().map(|g| g.label()).collect();
                     if files {
-                        text.push("Dateien");
+                        text.push(tr!("kind-files"));
                     }
                     q.types.extend(t);
                     q.files_only |= files;
-                    q.chips.push(Chip { text: format!("Typ: {}", text.join(", ")), token: tok.clone() });
+                    q.chips.push(Chip { text: tr!("find-chip-type", types = text.join(", ")), token: tok.clone() });
                 }),
                 "inhalt" | "content" | "text" => {
-                    q.chips.push(Chip { text: format!("Inhalt: {value}"), token: tok.clone() });
+                    q.chips.push(Chip { text: tr!("find-chip-content", text = value.as_str()), token: tok.clone() });
                     q.content.push(fold(&value));
                     Some(())
                 }
                 "ext" | "endung" | "extension" => {
                     let e = fold(value.trim_start_matches('.'));
-                    q.chips.push(Chip { text: format!("Endung: .{e}"), token: tok.clone() });
+                    q.chips.push(Chip { text: tr!("find-chip-extension", ext = format!(".{e}")), token: tok.clone() });
                     q.globs.push(format!("*.{e}"));
                     Some(())
                 }
@@ -352,7 +353,7 @@ impl Query {
             }
             let t = fold(&tok);
             if t.contains(['*', '?']) {
-                q.chips.push(Chip { text: format!("Name: {tok}"), token: tok.clone() });
+                q.chips.push(Chip { text: tr!("find-chip-name", name = tok.as_str()), token: tok.clone() });
                 q.globs.push(t);
             } else {
                 q.terms.push(t);

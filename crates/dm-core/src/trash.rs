@@ -10,6 +10,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+use dm_i18n::tr;
 use gio::glib::translate::ToGlibPtr;
 use gio::prelude::*;
 
@@ -83,7 +84,7 @@ pub(crate) fn restore(id: JobId, uris: &[String], control: &Control, updates: &a
         let found = info.ok().and_then(|i| Some((i.attribute_string("standard::target-uri")?, trashed(&i)?.from)));
         match found {
             Some((real, from)) => items.push(Item { uri: uri.clone(), real: file(&real), from }),
-            None => r.errors.push(format!("{}: nicht mehr im Papierkorb oder ohne Ursprungsort", label(&f))),
+            None => r.errors.push(format!("{}: {}", label(&f), tr!("error-no-origin"))),
         }
     }
     restore_items(id, items, control, updates, r);
@@ -101,7 +102,8 @@ fn restore_items(id: JobId, items: Vec<Item>, control: &Control, updates: &async
             Err(e) => {
                 let name = it.from.file_name().unwrap_or_default().to_string_lossy();
                 let e = crate::transfer::io_error(e);
-                r.errors.push(format!("{name}: der Ordner „{}“ lässt sich nicht anlegen ({})", parent.display(), e.message()));
+                let reason = tr!("error-parent", place = parent.display().to_string(), error = e.message());
+                r.errors.push(format!("{name}: {reason}"));
                 continue;
             }
         }
@@ -161,7 +163,7 @@ pub(crate) fn empty(id: JobId, control: &Control, updates: &async_channel::Sende
         match root.enumerate_children("standard::name", gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, None::<&gio::Cancellable>) {
             Ok(en) => std::iter::from_fn(|| en.next_file(None::<&gio::Cancellable>).ok().flatten()).map(|i| i.name()).collect(),
             Err(e) => {
-                r.errors.push(format!("Papierkorb nicht lesbar: {}", e.message()));
+                r.errors.push(tr!("error-trash-unreadable", error = e.message()));
                 return;
             }
         };

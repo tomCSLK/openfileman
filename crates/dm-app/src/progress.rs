@@ -12,12 +12,12 @@ use std::time::{Duration, Instant};
 use adw::prelude::*;
 use dm_core::ops::{JobId, Progress};
 use dm_core::tempo::{self, Point};
+use dm_i18n::tr;
 use gtk::{cairo, gdk, gio, glib, pango};
 
 use crate::icons::{self, draw};
-use crate::search::thousands;
 use crate::settings;
-use crate::transfers::{self, Phase, Transfer};
+use crate::transfers::{self, About, Phase, Transfer, Verb};
 
 const OPEN_AFTER: Duration = Duration::from_secs(1);
 /// So oft werden Zahlen und Diagramm nachgeführt.
@@ -39,7 +39,7 @@ thread_local! {
 
 /// Ein beendeter Auftrag, bei dem etwas nicht ging.
 struct Failed {
-    verb: &'static str,
+    verb: Verb,
     what: String,
     to: Option<String>,
     progress: Progress,
@@ -145,13 +145,13 @@ pub fn failed(t: &Transfer, errors: &[String]) -> bool {
 }
 
 fn elements(n: u64) -> String {
-    if n == 1 { "1 Element".into() } else { format!("{} Elemente", thousands(n as usize)) }
+    tr!("count-items", n = n)
 }
 
 /// Womit der Auftrag zu tun hat: „3.412 Elemente“; ein einzelnes und Archive mit Namen.
 fn subject(t: &Transfer) -> String {
     match &t.route {
-        Some(r) if t.progress.items_total <= 1 || t.verb == "Entpacken" => r.what.clone(),
+        Some(r) if t.progress.items_total <= 1 || t.verb == Verb::Extract => r.what.clone(),
         Some(_) => elements(t.progress.items_total),
         None => t.what.clone(),
     }
@@ -162,18 +162,20 @@ fn amount(done: u64, total: u64) -> String {
     let (a, b) = (glib::format_size(done).to_string(), glib::format_size(total).to_string());
     let unit = |s: &str| s.rfind(char::is_whitespace).map(|i| s[i..].to_string());
     match unit(&a) {
-        Some(u) if Some(&u) == unit(&b).as_ref() => format!("{} von {b}", a.strip_suffix(u.as_str()).unwrap_or(&a)),
-        _ => format!("{a} von {b}"),
+        Some(u) if Some(&u) == unit(&b).as_ref() => {
+            tr!("part-of", part = a.strip_suffix(u.as_str()).unwrap_or(&a), total = b.as_str())
+        }
+        _ => tr!("part-of", part = a, total = b),
     }
 }
 
 /// „8,3 GB von 14,3 GB“ noch zu tun, mit Anzahl
 fn remaining(p: &Progress) -> String {
     let items = elements(p.items_total.saturating_sub(p.items_done));
-    let bytes = format!(
-        "{} von {}",
-        glib::format_size(p.bytes_total.saturating_sub(p.bytes_done)),
-        glib::format_size(p.bytes_total)
+    let bytes = tr!(
+        "part-of",
+        part = glib::format_size(p.bytes_total.saturating_sub(p.bytes_done)).as_str(),
+        total = glib::format_size(p.bytes_total).as_str()
     );
     match (p.items_total, p.bytes_total) {
         (0, 0) => "–".into(),
@@ -183,16 +185,15 @@ fn remaining(p: &Progress) -> String {
     }
 }
 
-fn failed_text(verb: &str, n: usize) -> String {
-    let n = elements(n as u64);
+fn failed_text(verb: Verb, n: usize) -> String {
     match verb {
-        "Kopieren" => format!("{n} nicht kopiert"),
-        "Verschieben" => format!("{n} nicht verschoben"),
-        "Entpacken" => format!("{n} nicht entpackt"),
-        "Komprimieren" => "Archiv nicht erstellt".into(),
-        "Wiederherstellen" => format!("{n} nicht wiederhergestellt"),
-        "Leeren" => format!("{n} nicht gelöscht"),
-        _ => format!("{n} nicht erledigt"),
+        Verb::Copy => tr!("progress-failed-copy", n = n),
+        Verb::Move => tr!("progress-failed-move", n = n),
+        Verb::Extract => tr!("progress-failed-extract", n = n),
+        Verb::Compress => tr!("progress-failed-compress"),
+        Verb::Restore => tr!("progress-failed-restore", n = n),
+        Verb::Empty => tr!("progress-failed-empty", n = n),
+        Verb::Undo | Verb::Redo => tr!("progress-failed-other", n = n),
     }
 }
 
@@ -219,7 +220,7 @@ struct View {
     rate: Option<f64>,
     history: Vec<Point>,
     question: Option<String>,
-    waiting: Vec<(JobId, &'static str, String)>,
+    waiting: Vec<(JobId, Verb, String)>,
 }
 
 fn running_view(jobs: &[Transfer]) -> Option<View> {
@@ -228,31 +229,29 @@ fn running_view(jobs: &[Transfer]) -> Option<View> {
     let p = &t.progress;
     let now = Instant::now();
     let share = transfers::fraction(p);
-    let percent = format!("{} %", (share * 100.0).floor() as u32);
+    let percent = transfers::percent(share);
     let counting = p.items_total == 0 && p.bytes_total == 0;
     let (paused, question) = (t.is_paused(), matches!(t.phase, Phase::Question(..)));
     let mut title = match () {
-        () if question => format!("Eine Frage – {}", t.verb),
-        () if counting => t.verb.to_string(),
-        () if paused => format!("Angehalten bei {percent} – {}", t.verb),
-        () => format!("{percent} – {}", t.verb),
+        () if question => tr!("progress-title-question", verb = t.verb.label()),
+        () if counting => t.verb.label(),
+        () if paused => tr!("progress-title-paused", percent = percent.as_str(), verb = t.verb.label()),
+        () => tr!("progress-title", percent = percent.as_str(), verb = t.verb.label()),
     };
-    match rest.len() {
-        0 => {}
-        1 => title.push_str(", 1 wartet"),
-        n => title.push_str(&format!(", {n} warten")),
+    if !rest.is_empty() {
+        title = tr!("progress-title-waiting", title = title, n = rest.len());
     }
     let status = match () {
-        () if question => format!("{percent} · wartet auf Antwort"),
-        () if paused && counting => "angehalten".into(),
-        () if paused => format!("{percent} · angehalten"),
-        () if counting => "wird gezählt …".into(),
-        () => format!("{percent} fertig"),
+        () if question => format!("{percent} · {}", tr!("progress-question")),
+        () if paused && counting => tr!("transfer-paused"),
+        () if paused => format!("{percent} · {}", tr!("transfer-paused")),
+        () if counting => tr!("transfer-counting"),
+        () => tr!("progress-done", percent = percent),
     };
     let still = paused || question;
     let mut short = match (p.items_total, p.bytes_total) {
         (0, 0) => String::new(),
-        (n, 0) => format!("{} von {}", thousands(p.items_done as usize), elements(n)),
+        (n, 0) => tr!("items-of", part = p.items_done, total = n),
         (_, total) => amount(p.bytes_done.min(total), total),
     };
     if !still && let Some(s) = transfers::speed(t) {
@@ -274,9 +273,10 @@ fn running_view(jobs: &[Transfer]) -> Option<View> {
         current: if p.current.is_empty() { "–".into() } else { p.current.clone() },
         left: left.map_or_else(
             || "–".into(),
-            |s| {
-                let (n, _, unit) = transfers::about(s);
-                format!("etwa {n} {unit}")
+            |s| match transfers::about(s) {
+                About::Seconds(n) => tr!("progress-left-seconds", n = n),
+                About::Minutes(n) => tr!("progress-left-minutes", n = n),
+                About::Hours(n) => tr!("progress-left-hours", n = n),
             },
         ),
         remaining: remaining(p),
@@ -295,21 +295,21 @@ fn failed_view(failed: &[Failed]) -> Option<View> {
     let n: usize = failed.iter().map(|f| f.errors.len()).sum();
     if !more.is_empty() {
         return Some(View {
-            title: "Mit Hinweisen fertig".into(),
-            what: format!("{} Übertragungen", failed.len()),
-            status: format!("{} nicht übertragen", elements(n as u64)),
+            title: tr!("progress-title-notes"),
+            what: tr!("progress-transfers", n = failed.len()),
+            status: tr!("progress-failed-several", n = n),
             warn: true,
             ..View::default()
         });
     }
     let p = &first.progress;
-    let what = if p.items_total > 1 && p.items_done < p.items_total && first.verb != "Entpacken" {
-        format!("{} von {} Elementen", thousands(p.items_done as usize), thousands(p.items_total as usize))
+    let what = if p.items_total > 1 && p.items_done < p.items_total && first.verb != Verb::Extract {
+        tr!("items-of", part = p.items_done, total = p.items_total)
     } else {
         first.what.clone()
     };
     Some(View {
-        title: format!("Mit Hinweisen fertig – {}", first.verb),
+        title: tr!("progress-title-notes-verb", verb = first.verb.label()),
         what,
         to: first.to.clone(),
         status: failed_text(first.verb, n),
@@ -384,7 +384,7 @@ impl Window {
         let handle = gtk::WindowHandle::builder().child(&header).build();
 
         let what = gtk::Label::builder().ellipsize(pango::EllipsizeMode::Middle).build();
-        let to_word = dim("nach");
+        let to_word = dim(&tr!("progress-to"));
         let to = gtk::Label::builder().ellipsize(pango::EllipsizeMode::Start).xalign(0.0).build();
         to.add_css_class("dm-progress-to");
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 4);
@@ -412,18 +412,23 @@ impl Window {
 
         let bar = gtk::ProgressBar::new();
         bar.add_css_class("dm-progress-bar");
-        crate::access::name(&bar, "Fortschritt");
+        crate::access::name(&bar, &tr!("progress-name"));
         let short = dim("");
         short.set_ellipsize(pango::EllipsizeMode::End);
         short.add_css_class("numeric");
 
         let chart = Chart::new();
         let details = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        let rows = ["Von", "Datei", "Restzeit", "Verbleibend"].map(|key| {
+        let rows = [
+            (tr!("progress-from"), pango::EllipsizeMode::Start),
+            (tr!("progress-file"), pango::EllipsizeMode::Middle),
+            (tr!("progress-left"), pango::EllipsizeMode::Middle),
+            (tr!("progress-remaining"), pango::EllipsizeMode::Middle),
+        ];
+        let rows = rows.map(|(key, ellipsize)| {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            let k = dim(key);
+            let k = dim(&key);
             crate::access::on_text_scale(&k, |k| k.set_width_request(crate::access::scaled(84)));
-            let ellipsize = if key == "Von" { pango::EllipsizeMode::Start } else { pango::EllipsizeMode::Middle };
             let v = gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(ellipsize).build();
             v.add_css_class("numeric");
             row.append(&k);
@@ -470,8 +475,8 @@ impl Window {
         more.add_css_class("flat");
         more.add_css_class("dm-progress-btn");
         let space = gtk::Box::builder().hexpand(true).build();
-        let hide = text_button("Im Hintergrund");
-        let stop = text_button("Abbrechen");
+        let hide = text_button(&tr!("progress-hide"));
+        let stop = text_button(&tr!("action-cancel"));
         let foot = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         foot.add_css_class("dm-progress-foot");
         foot.append(&more);
@@ -666,16 +671,18 @@ impl Window {
         set_class(&self.window, "warn", v.warn);
         set_class(&self.window, "dark", adw::StyleManager::default().is_dark());
         let whole = match &v.to {
-            Some(to) => format!("{} nach {to}, {}", v.what, v.status),
+            Some(to) => {
+                tr!("progress-say-state", what = v.what.as_str(), to = to.as_str(), state = v.status.as_str())
+            }
             None => format!("{}, {}", v.what, v.status),
         };
         self.status.update_property(&[gtk::accessible::Property::Label(&whole)]);
 
         self.pause.set_visible(runs);
         self.pause_icon.set_path(if v.paused { RESUME } else { PAUSE });
-        let name = if v.paused { "Fortsetzen" } else { "Pausieren" };
-        self.pause.set_tooltip_text(Some(name));
-        crate::access::name(&self.pause, name);
+        let name = if v.paused { tr!("transfer-resume") } else { tr!("transfer-pause") };
+        self.pause.set_tooltip_text(Some(&name));
+        crate::access::name(&self.pause, &name);
 
         let open = if v.question.is_some() { self.open_in_question.get() } else { settings::get().progress_details };
         let chart = runs && open && v.measurable;
@@ -694,9 +701,9 @@ impl Window {
 
         self.more.set_visible(runs);
         self.more_icon.set_path(if open { CHEVRON_UP } else { draw::DOWN });
-        self.more_text.set_text(if open { "Weniger Details" } else { "Mehr Details" });
+        self.more_text.set_text(&if open { tr!("progress-less") } else { tr!("progress-more") });
         self.more.update_state(&[gtk::accessible::State::Expanded(Some(open))]);
-        self.hide.set_label(if runs { "Im Hintergrund" } else { "Schließen" });
+        self.hide.set_label(&if runs { tr!("progress-hide") } else { tr!("action-dismiss") });
         self.stop.set_visible(runs);
 
         self.show_question(v);
@@ -727,7 +734,7 @@ impl Window {
             });
             if let Some((card, name)) = card {
                 self.question.append(&card);
-                crate::access::say(&self.window, &format!("„{name}“ gibt es im Ziel schon. Ersetzen, beide behalten oder überspringen?"));
+                crate::access::say(&self.window, &tr!("conflict-say", name = name));
             }
         }
         self.question_key.replace(v.question.clone());
@@ -742,11 +749,11 @@ impl Window {
         for (i, (id, verb, what)) in v.waiting.iter().enumerate() {
             let title = gtk::Label::builder()
                 .use_markup(true)
-                .label(format!("<b>{verb}</b> · {}", glib::markup_escape_text(what)))
+                .label(format!("<b>{}</b> · {}", glib::markup_escape_text(&verb.label()), glib::markup_escape_text(what)))
                 .xalign(0.0)
                 .ellipsize(pango::EllipsizeMode::Middle)
                 .build();
-            let state = dim(if i == 0 { "wartet, startet nach der Übertragung darüber" } else { "wartet" });
+            let state = dim(&if i == 0 { tr!("transfer-waiting-next") } else { tr!("transfer-waiting") });
             state.add_css_class("dm-progress-small");
             let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
             text.set_hexpand(true);
@@ -755,8 +762,8 @@ impl Window {
             let stop = gtk::Button::builder().child(&icons::widget(draw::CLOSE, 12, 2.6)).valign(gtk::Align::Center).build();
             stop.add_css_class("flat");
             stop.add_css_class("dm-progress-drop");
-            stop.set_tooltip_text(Some("Abbrechen"));
-            crate::access::name(&stop, &format!("{verb} abbrechen: {what}"));
+            stop.set_tooltip_text(Some(&tr!("action-cancel")));
+            crate::access::name(&stop, &tr!("progress-say-cancel", verb = verb.label(), what = what.as_str()));
             let id = *id;
             stop.connect_clicked(move |_| transfers::cancel(id));
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -783,7 +790,7 @@ impl Window {
             let wrapped = |text: &str| {
                 gtk::Label::builder().label(text).xalign(0.0).wrap(true).wrap_mode(pango::WrapMode::WordChar).selectable(false).build()
             };
-            let head = wrapped(if name.is_empty() { verb } else { name });
+            let head = wrapped(&if name.is_empty() { verb.label() } else { name.to_string() });
             head.add_css_class("dm-progress-strong");
             let reason = wrapped(reason);
             reason.add_css_class("dim-label");
@@ -792,11 +799,11 @@ impl Window {
             self.errors.append(&item);
         }
         if total > MAX_ERRORS {
-            self.errors.append(&dim(&format!("… und {} weitere", thousands(total - MAX_ERRORS))));
+            self.errors.append(&dim(&tr!("and-more", n = total - MAX_ERRORS)));
         }
         self.error_scroller.set_visible(total > 0);
-        let text = if total == 1 { "Ein Element ging nicht".to_string() } else { format!("{total} Elemente gingen nicht") };
-        crate::access::say(&self.window, &if runs { text } else { format!("Fertig. {text}") });
+        let text = tr!("progress-say-failed", n = total);
+        crate::access::say(&self.window, &if runs { text } else { tr!("progress-say-finished", text = text) });
     }
 }
 
@@ -868,14 +875,14 @@ impl Chart {
     fn set(&self, v: &View) {
         use gtk::subclass::prelude::ObjectSubclassIsExt;
         let text = match v.rate {
-            _ if v.warn && v.paused => "angehalten".to_string(),
-            Some(r) => format!("Geschwindigkeit: {}", transfers::rate_text(r)),
+            _ if v.warn && v.paused => tr!("transfer-paused"),
+            Some(r) => tr!("progress-rate", rate = transfers::rate_text(r)),
             None => String::new(),
         };
-        let name = match v.rate {
-            Some(_) => format!("Verlauf der Geschwindigkeit, {}, {text}", v.status),
-            None => format!("Verlauf der Geschwindigkeit, {}", v.status),
-        };
+        let mut name = tr!("progress-say-chart", state = v.status.as_str());
+        if v.rate.is_some() {
+            name = format!("{name}, {text}");
+        }
         self.update_property(&[gtk::accessible::Property::Label(&name)]);
         self.imp().state.replace(State { history: v.history.clone(), share: v.share, rate: v.rate, text });
         self.queue_draw();
@@ -991,10 +998,10 @@ pub fn sample(window: &adw::ApplicationWindow) {
             window: window.clone(),
         };
         let id = 1_000_000;
-        transfers::register(id, "Kopieren", "3.412 Elemente → Fotos".into(), Some(route("3 Elemente")));
+        transfers::register(id, Verb::Copy, "3.412 Elemente → Fotos".into(), Some(route("3 Elemente")));
         if state == "mehrere" {
-            transfers::register(id + 1, "Verschieben", "„Belege 2026“ → USB-Stick".into(), Some(route("„Belege 2026“")));
-            transfers::register(id + 2, "Entpacken", "„verein-backup.tar.gz“ → Dokumente".into(), None);
+            transfers::register(id + 1, Verb::Move, "„Belege 2026“ → USB-Stick".into(), Some(route("„Belege 2026“")));
+            transfers::register(id + 2, Verb::Extract, "„verein-backup.tar.gz“ → Dokumente".into(), None);
         }
         settings::update(|s| s.progress_details = state != "kompakt");
         let percent: u32 = match state.as_str() {
@@ -1083,7 +1090,7 @@ mod tests {
 
     #[test]
     fn fehlertexte() {
-        assert_eq!(failed_text("Kopieren", 2), "2 Elemente nicht kopiert");
-        assert_eq!(failed_text("Verschieben", 1), "1 Element nicht verschoben");
+        assert_eq!(failed_text(Verb::Copy, 2), "2 Elemente nicht kopiert");
+        assert_eq!(failed_text(Verb::Move, 1), "1 Element nicht verschoben");
     }
 }

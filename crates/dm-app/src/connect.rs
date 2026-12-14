@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use adw::prelude::*;
 use dm_core::net;
+use dm_i18n::tr;
 use gtk::{gio, glib};
 
 use crate::fileops::test_env;
@@ -35,7 +36,7 @@ pub async fn change_bookmarks(f: impl FnOnce(&str) -> String + Send + 'static) -
         std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
     })
     .await
-    .map_err(|_| "Lesezeichen konnten nicht geschrieben werden".to_string())?
+    .map_err(|_| tr!("connect-not-saved"))?
 }
 
 /// Vorschlag für den Namen in der Seitenleiste: „Fotos auf nas“ bzw. der Rechner.
@@ -44,17 +45,19 @@ fn suggested_name(uri: &str) -> String {
 }
 
 /// Arten zum schnellen Einsetzen vor der Adresse.
-const KINDS: [(&str, &str, &str); 4] = [
-    ("SMB", "smb://", "Windows-Freigabe, NAS"),
-    ("SFTP", "sftp://", "SSH-Server"),
-    ("WebDAV", "davs://", "WebDAV über HTTPS"),
-    ("FTP", "ftp://", "FTP-Server"),
-];
+fn kinds() -> [(&'static str, &'static str, String); 4] {
+    [
+        ("SMB", "smb://", tr!("connect-smb")),
+        ("SFTP", "sftp://", tr!("connect-sftp")),
+        ("WebDAV", "davs://", tr!("connect-webdav")),
+        ("FTP", "ftp://", tr!("connect-ftp")),
+    ]
+}
 
 pub fn dialog(window: &impl IsA<gtk::Widget>, saved: Vec<(String, Option<String>)>, open: impl Fn(gio::File) + 'static) {
-    let d = adw::Dialog::builder().title("Mit Server verbinden").content_width(500).build();
-    let cancel = gtk::Button::with_label("Abbrechen");
-    let go = gtk::Button::with_label("Verbinden");
+    let d = adw::Dialog::builder().title(tr!("connect-title")).content_width(500).build();
+    let cancel = gtk::Button::with_label(&tr!("action-cancel"));
+    let go = gtk::Button::with_label(&tr!("action-connect"));
     go.add_css_class("suggested-action");
     go.set_sensitive(false);
     let header = adw::HeaderBar::builder().show_start_title_buttons(false).show_end_title_buttons(false).build();
@@ -64,15 +67,15 @@ pub fn dialog(window: &impl IsA<gtk::Widget>, saved: Vec<(String, Option<String>
     let page = adw::PreferencesPage::new();
 
     // Adresse mit Arten zum Einsetzen und Ergebnis der Probe
-    let address = adw::EntryRow::builder().title("Adresse").build();
+    let address = adw::EntryRow::builder().title(tr!("connect-address")).build();
     address.set_input_purpose(gtk::InputPurpose::Url);
-    let kinds = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    kinds.set_margin_bottom(8);
-    for (label, prefix, tip) in KINDS {
+    let kind_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    kind_row.set_margin_bottom(8);
+    for (label, prefix, tip) in kinds() {
         let b = gtk::Button::with_label(label);
         b.add_css_class("pill");
         b.add_css_class("dm-kind");
-        b.set_tooltip_text(Some(tip));
+        b.set_tooltip_text(Some(&tip));
         let a = address.downgrade();
         b.connect_clicked(move |_| {
             let Some(a) = a.upgrade() else { return };
@@ -82,7 +85,7 @@ pub fn dialog(window: &impl IsA<gtk::Widget>, saved: Vec<(String, Option<String>
             a.grab_focus();
             a.set_position(-1);
         });
-        kinds.append(&b);
+        kind_row.append(&b);
     }
     let state = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     state.add_css_class("dm-net-check");
@@ -96,17 +99,17 @@ pub fn dialog(window: &impl IsA<gtk::Widget>, saved: Vec<(String, Option<String>
     state.set_visible(false);
 
     let g = adw::PreferencesGroup::builder()
-        .title("Server")
-        .description("z. B. smb://rechner/freigabe oder sftp://benutzer@rechner/ordner")
+        .title(tr!("connect-server"))
+        .description(tr!("connect-example"))
         .build();
-    g.add(&kinds);
+    g.add(&kind_row);
     g.add(&address);
     g.add(&state);
     page.add(&g);
 
     // Merken
-    let remember = adw::SwitchRow::builder().title("In der Seitenleiste merken").active(true).build();
-    let name = adw::EntryRow::builder().title("Name").build();
+    let remember = adw::SwitchRow::builder().title(tr!("connect-remember")).active(true).build();
+    let name = adw::EntryRow::builder().title(tr!("field-name")).build();
     remember.bind_property("active", &name, "sensitive").sync_create().build();
     let g = adw::PreferencesGroup::new();
     g.add(&remember);
@@ -115,14 +118,14 @@ pub fn dialog(window: &impl IsA<gtk::Widget>, saved: Vec<(String, Option<String>
 
     // Gespeicherte Verbindungen: Klick setzt die Adresse, Papierkorb-Knopf entfernt das Lesezeichen
     if !saved.is_empty() {
-        let g = adw::PreferencesGroup::builder().title("Gespeichert").build();
+        let g = adw::PreferencesGroup::builder().title(tr!("connect-saved")).build();
         for (uri, label) in &saved {
             let title = label.clone().unwrap_or_else(|| suggested_name(uri));
             let row = adw::ActionRow::builder().title(glib::markup_escape_text(&title)).subtitle(glib::markup_escape_text(uri)).activatable(true).build();
             let del = gtk::Button::from_icon_name("user-trash-symbolic");
             del.add_css_class("flat");
             del.set_valign(gtk::Align::Center);
-            del.set_tooltip_text(Some("Aus der Seitenleiste entfernen"));
+            del.set_tooltip_text(Some(&tr!("side-forget")));
             row.add_suffix(&del);
             let (a, n, u, t) = (address.downgrade(), name.downgrade(), uri.clone(), title.clone());
             row.connect_activated(move |_| {
@@ -150,13 +153,13 @@ pub fn dialog(window: &impl IsA<gtk::Widget>, saved: Vec<(String, Option<String>
 
     // Im Netzwerk gefunden (3.3): Suche im Hintergrund, Treffer erscheinen, sobald sie da sind
     let found = adw::PreferencesGroup::builder()
-        .title("Im Netzwerk gefunden")
-        .description("Server, die sich im Netz melden (WS-Discovery wie bei Windows, mDNS)")
+        .title(tr!("connect-found"))
+        .description(tr!("connect-found-sub"))
         .build();
     let again = gtk::Button::from_icon_name("view-refresh-symbolic");
     again.add_css_class("flat");
     again.set_valign(gtk::Align::Center);
-    again.set_tooltip_text(Some("Erneut suchen"));
+    again.set_tooltip_text(Some(&tr!("connect-again")));
     let spinner = gtk::Spinner::new();
     let suffix = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     suffix.append(&spinner);
@@ -172,7 +175,7 @@ pub fn dialog(window: &impl IsA<gtk::Widget>, saved: Vec<(String, Option<String>
         move || {
             let (Some(list), Some(spinner), Some(again)) = (list.upgrade(), spinner.upgrade(), again.upgrade()) else { return };
             list.remove_all();
-            let waiting = adw::ActionRow::builder().title("Suche im Netzwerk …").build();
+            let waiting = adw::ActionRow::builder().title(tr!("connect-searching")).build();
             waiting.add_css_class("dim-label");
             list.append(&waiting);
             spinner.start();
@@ -209,8 +212,8 @@ pub fn dialog(window: &impl IsA<gtk::Widget>, saved: Vec<(String, Option<String>
                     list.append(&row);
                 }
                 if n == 0 {
-                    waiting.set_title("Nichts gefunden");
-                    waiting.set_subtitle("Adresse oben selbst eingeben, z. B. smb://rechner/");
+                    waiting.set_title(&tr!("side-found-none"));
+                    waiting.set_subtitle(&tr!("connect-none-sub"));
                 }
                 spinner.stop();
                 again.set_sensitive(true);
@@ -222,7 +225,7 @@ pub fn dialog(window: &impl IsA<gtk::Widget>, saved: Vec<(String, Option<String>
     search();
 
     let hint = gtk::Label::builder()
-        .label("Benutzer und Passwort werden beim Verbinden abgefragt; gemerkte Passwörter liegen im Schlüsselbund.")
+        .label(tr!("connect-note"))
         .wrap(true)
         .xalign(0.0)
         .build();
@@ -260,7 +263,7 @@ pub fn dialog(window: &impl IsA<gtk::Widget>, saved: Vec<(String, Option<String>
                 Err(why) => {
                     go.set_sensitive(false);
                     state.set_visible(!a.text().trim().is_empty());
-                    state_label.set_text(why);
+                    state_label.set_text(&why);
                 }
                 Ok(uri) => {
                     go.set_sensitive(true);
@@ -270,7 +273,7 @@ pub fn dialog(window: &impl IsA<gtk::Widget>, saved: Vec<(String, Option<String>
                         name.set_text(&s);
                     }
                     state.set_visible(true);
-                    state_label.set_text("prüfe …");
+                    state_label.set_text(&tr!("connect-checking"));
                     let Some(target) = net::target_of(&uri) else { return };
                     let (generation, dot, state_label) = (generation.clone(), dot.clone(), state_label.clone());
                     // kurz warten, damit nicht jeder Tastendruck eine Probe startet
@@ -287,13 +290,10 @@ pub fn dialog(window: &impl IsA<gtk::Widget>, saved: Vec<(String, Option<String>
                             match r {
                                 Ok(lat) => {
                                     dot.add_css_class("ok");
-                                    state_label.set_text(&format!(
-                                        "„{}“ antwortet ({} ms)",
-                                        target.host,
-                                        lat.as_millis().max(1)
-                                    ));
+                                    let ms = lat.as_millis().max(1) as u64;
+                                    state_label.set_text(&tr!("connect-answers", host = target.host.as_str(), ms = ms));
                                 }
-                                Err(e) => state_label.set_text(&format!("„{}“ {}", target.host, e.describe())),
+                                Err(e) => state_label.set_text(&tr!("net-state", host = target.host.as_str(), why = e.describe())),
                             }
                         });
                     });

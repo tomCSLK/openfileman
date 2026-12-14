@@ -10,6 +10,7 @@ use adw::prelude::*;
 use dm_core::listing::Source;
 use dm_core::ops::{self, Job};
 use dm_core::tree::DirNode;
+use dm_i18n::tr;
 use gtk::{gdk, gio, glib, pango};
 
 use crate::access;
@@ -67,7 +68,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, o: Options, start: &gio::File, done:
         .content_width(access::scaled(760))
         .content_height(access::scaled(540))
         .build();
-    let cancel = gtk::Button::with_label("Abbrechen");
+    let cancel = gtk::Button::with_label(&tr!("action-cancel"));
     let accept = gtk::Button::with_label(&o.accept);
     accept.add_css_class("suggested-action");
     let header = adw::HeaderBar::builder().show_start_title_buttons(false).show_end_title_buttons(false).build();
@@ -77,7 +78,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, o: Options, start: &gio::File, done:
     // Orte
     let places = gtk::ListBox::new();
     places.add_css_class("dm-pick-places");
-    access::name(&places, "Orte");
+    access::name(&places, &tr!("side-name"));
     let mut place_files = Vec::new();
     for (label, icon, file) in crate::sidebar::places(!o.write) {
         let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
@@ -94,7 +95,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, o: Options, start: &gio::File, done:
         .width_request(access::scaled(196))
         .build();
     left.add_css_class("dm-pick-side");
-    access::name(&left, "Orte");
+    access::name(&left, &tr!("side-name"));
 
     // Pfad, darunter die Unterordner
     let round = |icon: &str, tip: &str| {
@@ -103,8 +104,8 @@ pub fn show(parent: &impl IsA<gtk::Widget>, o: Options, start: &gio::File, done:
         access::name(&b, tip);
         b
     };
-    let up = round(draw::UP, "Übergeordneter Ordner (Alt+Hoch)");
-    let new = round(draw::NEW_FOLDER, "Neuer Ordner (Strg+Umschalt+N)");
+    let up = round(draw::UP, &tr!("pick-up"));
+    let new = round(draw::NEW_FOLDER, &tr!("pick-new"));
     let bar = PathBar::new();
     bar.set_compact();
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -116,12 +117,12 @@ pub fn show(parent: &impl IsA<gtk::Widget>, o: Options, start: &gio::File, done:
     let selection = gtk::SingleSelection::builder().model(&store).autoselect(false).can_unselect(true).build();
     let list = gtk::ListView::new(Some(selection.clone()), Some(factory()));
     list.add_css_class("dm-pick-list");
-    access::name(&list, "Ordner");
+    access::name(&list, &tr!("pick-list"));
     let empty = gtk::Label::builder().wrap(true).justify(gtk::Justification::Center).visible(false).build();
     empty.add_css_class("dim-label");
     empty.set_can_target(false);
     let scroller = gtk::ScrolledWindow::builder().child(&list).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
-    access::name(&scroller, "Ordner");
+    access::name(&scroller, &tr!("pick-list"));
     let area = gtk::Overlay::builder().child(&scroller).build();
     area.add_overlay(&empty);
     let right = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -325,10 +326,10 @@ impl Picker {
                         None if p.in_list() => p.focus_list(),
                         None => {}
                     }
-                    p.say(if items.is_empty() { "Keine Unterordner" } else { "" });
+                    p.say(&if items.is_empty() { tr!("pick-empty") } else { String::new() });
                 }
                 Ok(Err(e)) => {
-                    p.say(&format!("Der Ordner lässt sich nicht lesen.\n{e}"));
+                    p.say(&format!("{}\n{e}", tr!("pick-unreadable")));
                     p.accept.set_sensitive(false);
                     p.new.set_sensitive(false);
                 }
@@ -357,7 +358,7 @@ impl Picker {
     fn show_target(self: &Rc<Self>) {
         let f = self.chosen();
         let path = pathbar::display_path(&f);
-        self.target.set_text(&format!("Ziel: {path}"));
+        self.target.set_text(&tr!("pick-target", path = path.as_str()));
         self.target.set_tooltip_text(Some(&path));
         let g = self.target_generation.get() + 1;
         self.target_generation.set(g);
@@ -367,7 +368,7 @@ impl Picker {
         self.accept.set_sensitive(false);
         if self.write && !f.is_native() {
             self.new.set_sensitive(false);
-            return self.refuse("Nur Ordner auf diesem Rechner");
+            return self.refuse(&tr!("pick-local-only"));
         }
         let here = self.here.borrow().clone();
         let w = Rc::downgrade(self);
@@ -381,10 +382,10 @@ impl Picker {
             let Some(p) = w.upgrade().filter(|p| p.target_generation.get() == g) else { return };
             p.new.set_sensitive(in_here.as_ref().is_ok_and(writable));
             match info {
-                Ok(i) if i.file_type() != gio::FileType::Directory => p.refuse("Kein Ordner"),
-                Ok(i) if p.write && !writable(&i) => p.refuse("Keine Schreibrechte"),
+                Ok(i) if i.file_type() != gio::FileType::Directory => p.refuse(&tr!("pick-no-folder")),
+                Ok(i) if p.write && !writable(&i) => p.refuse(&tr!("pick-read-only")),
                 Ok(_) => p.accept.set_sensitive(true),
-                Err(_) => p.refuse("Nicht erreichbar"),
+                Err(_) => p.refuse(&tr!("pick-unreachable")),
             }
         });
     }
@@ -428,11 +429,11 @@ impl Picker {
         let w = Rc::downgrade(self);
         crate::fileops::name_popover(
             self.new.upcast_ref(),
-            "Neuer Ordner",
+            &tr!("create-folder"),
             &initial,
             false,
-            "Anlegen",
-            move |name| names.iter().any(|x| x == name).then(|| format!("„{name}“ gibt es hier schon.")),
+            &tr!("create-do"),
+            move |name| names.iter().any(|x| x == name).then(|| tr!("name-taken", name = name)),
             move |name| {
                 let Some(p) = w.upgrade() else { return };
                 let here = p.here.borrow().clone();

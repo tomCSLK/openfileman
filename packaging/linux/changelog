@@ -1,3 +1,9 @@
+openfileman (0.6.1-1) stable; urgency=medium
+
+  * The file list shows renamed and changed files at once; a click on an empty spot clears the selection. All changes: /usr/share/doc/openfileman/CHANGELOG.md
+
+ -- tomCSLK <tomCSLK@users.noreply.github.com>  Tue, 15 Dec 2026 18:20:00 +0100
+
 openfileman (0.6.0-1) stable; urgency=medium
 
   * File dialog for the whole system, search in the start menu, replace "Files" completely. All changes: /usr/share/doc/openfileman/CHANGELOG.md

@@ -1227,7 +1227,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      - *Abweichung vom Entwurf:* keine Entwürfe für Schalter und Schnellansicht-Fenster; beide folgen den vorhandenen Mustern.
 
 11. **Zwei Fehler aus dem Alltag** (gemeldet vom Nutzer 2026-12-15, untersucht in einer Sitzung im Ordner `opentypeman/`). „go“ am selben Tag,
-   **beide umgesetzt 2026-12-15, Test durch den Nutzer offen** (noch nicht in einem Paket).
+   **beide umgesetzt 2026-12-15**, als Testpaket `0.6.1~test1` vom Nutzer angenommen, erschienen als v0.6.1.
    - 11.1 **Geänderte Einträge bleiben veraltet stehen** (Meldung: „nach dem Umbenennen muss ich manuell aktualisieren“). **Nachgestellt** unter
      Broadway in einem Testordner (Release-Build vom 2026-12-14, `pane.rs` seither unverändert):
      - F2 im Programm, `beta-neu.txt` → `beta-zwei.txt`: auf der Platte umbenannt, die Liste zeigt weiter `beta-neu.txt`.
@@ -1287,5 +1287,7 @@ Adressen der Bilder), `README.md` (Dateiname).
   sonst offen wie bei 0.5.0.
 - **v0.6.0** (2026-12-15): openfileman im ganzen System (Phase 10: Auswahldialog, Suche im Startmenü, „Dateien“ ganz ersetzen), vom Nutzer als Testpaket
   0.5.3~test3 abgenommen. Nicht geprüft: echter USB-Stick, mehrere Bildschirme, Vorlesen, Suchtreffer über `org.gnome.Nautilus`; sonst offen wie bei 0.5.0.
+- **v0.6.1** (2026-12-15): zwei Fehler behoben (11.1 veraltete Einträge, 11.2 Klick ins Leere), vom Nutzer als Testpaket abgenommen. Nicht geprüft: Klick ins Leere
+  in der geteilten Ansicht und im Auswahldialog.
 
 Danach: Arbeitsbereiche (noch nicht näher beschrieben) und die Einbindung in die eigene Distro.

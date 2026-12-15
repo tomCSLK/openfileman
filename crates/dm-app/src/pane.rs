@@ -19,7 +19,7 @@ use gtk::{gdk, gio, glib};
 
 use crate::format;
 use crate::icons;
-use crate::item::{Item, entry_of};
+use crate::item::{Fill, Item, entry_of};
 
 type OpenFn = Rc<dyn Fn(gio::File)>;
 
@@ -316,6 +316,27 @@ pub fn single_click(cell: &impl IsA<gtk::Widget>, li: &gtk::ListItem, open: impl
     cell.add_controller(click);
 }
 
+/// `bind` füllt die Zelle und meldet sie am Eintrag an, damit sie sich nach einer Änderung neu füllt (11.1);
+/// `unbind` meldet sie wieder ab und löst die Zelle vom Eintrag.
+fn bind_fill(factory: &gtk::SignalListItemFactory, fill: Fill) {
+    factory.connect_bind(move |_, obj| {
+        let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
+        fill(li);
+        if let Some(item) = li.item().and_downcast::<Item>() {
+            item.watch(li, &fill);
+        }
+    });
+    factory.connect_unbind(|_, obj| {
+        let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
+        if let Some(item) = li.item().and_downcast::<Item>() {
+            item.unwatch(li);
+            if let Some(w) = li.child() {
+                item.clear_widget(&w);
+            }
+        }
+    });
+}
+
 impl Pane {
     pub fn new(start: gio::File, notify: impl Fn(&str) + 'static) -> Rc<Self> {
         let s = crate::settings::get();
@@ -463,9 +484,8 @@ impl Pane {
             li.set_child(Some(&row));
         });
         let weak = Rc::downgrade(self);
-        factory.connect_bind(move |_, obj| {
-            let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
-            let item = li.item().and_downcast::<Item>().expect("Item");
+        let fill: Fill = Rc::new(move |li| {
+            let Some(item) = li.item().and_downcast::<Item>() else { return };
             let e = item.entry();
             let pale = weak.upgrade().is_some_and(|p| p.is_pale(&e));
             let row = li.child().and_downcast::<gtk::Box>().expect("Box");
@@ -493,12 +513,7 @@ impl Pane {
             drop(e);
             item.set_widget(&row);
         });
-        factory.connect_unbind(|_, obj| {
-            let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
-            if let (Some(item), Some(w)) = (li.item().and_downcast::<Item>(), li.child()) {
-                item.clear_widget(&w);
-            }
-        });
+        bind_fill(&factory, fill);
         let col = gtk::ColumnViewColumn::new(Some(&tr!("field-name")), Some(factory));
         col.set_expand(true);
         col.set_resizable(true);
@@ -527,13 +542,13 @@ impl Pane {
             li.set_child(Some(&cell));
         });
         let weak = Rc::downgrade(self);
-        factory.connect_bind(move |_, obj| {
-            let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
+        let fill: Fill = Rc::new(move |li| {
             let (Some(p), Some(item)) = (weak.upgrade(), li.item().and_downcast::<Item>()) else { return };
             if let Some(b) = li.child().and_then(|c| c.first_child()).and_downcast::<gtk::Label>() {
                 paint_badge(&b, p.compare.borrow().as_ref(), &item.entry().name);
             }
         });
+        bind_fill(&factory, fill);
         let col = gtk::ColumnViewColumn::new(Some(&tr!("field-compare")), Some(factory));
         crate::access::on_text_scale(&col, |c| c.set_fixed_width(crate::access::scaled(100)));
         col.set_visible(false);
@@ -589,9 +604,8 @@ impl Pane {
                 li.set_child(Some(&cell));
             });
             let weak = Rc::downgrade(self);
-            factory.connect_bind(move |_, obj| {
-                let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
-                let item = li.item().and_downcast::<Item>().expect("Item");
+            let fill: Fill = Rc::new(move |li| {
+                let Some(item) = li.item().and_downcast::<Item>() else { return };
                 let e = item.entry();
                 let cell = li.child().and_downcast::<gtk::Box>().expect("Box");
                 let first = cell.first_child().expect("Symbol");
@@ -631,11 +645,9 @@ impl Pane {
                 } else if e.symlink { tr!("list-link", name = e.display.as_str()) } else { e.display.clone() };
                 cell.set_tooltip_text(Some(&tip));
             });
+            bind_fill(&factory, fill);
             factory.connect_unbind(|_, obj| {
                 let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
-                if let (Some(item), Some(w)) = (li.item().and_downcast::<Item>(), li.child()) {
-                    item.clear_widget(&w);
-                }
                 if let Some(tile) = li.child().and_then(|c| c.first_child()).and_then(|f| tile_of(&f)) {
                     crate::thumbs::cancel(&tile);
                 }
@@ -665,11 +677,11 @@ impl Pane {
             Self::setup_cell(&weak, &label, li);
             li.set_child(Some(&label));
         });
-        factory.connect_bind(move |_, obj| {
-            let li = obj.downcast_ref::<gtk::ListItem>().expect("ListItem");
-            let item = li.item().and_downcast::<Item>().expect("Item");
+        let fill: Fill = Rc::new(move |li| {
+            let Some(item) = li.item().and_downcast::<Item>() else { return };
             li.child().and_downcast::<gtk::Label>().expect("Label").set_text(&text(&item.entry()));
         });
+        bind_fill(&factory, fill);
         let col = gtk::ColumnViewColumn::new(Some(title), Some(factory));
         crate::access::on_text_scale(&col, move |c| c.set_fixed_width(crate::access::scaled(width)));
         col.set_resizable(true);
@@ -933,8 +945,41 @@ impl Pane {
         cell.add_controller(right);
     }
 
-    /// Rechtsklick ins Leere: Auswahl aufheben, Menü für den Ordner.
+    /// Liegt der Punkt (in Koordinaten von `root`) auf freier Fläche der Liste? Nicht auf einer Zeile oder Kachel,
+    /// nicht auf den Spaltenköpfen oder Bildlaufleisten.
+    fn empty_at(&self, x: f64, y: f64) -> bool {
+        let view = self.current_view();
+        let Some(p) = self.root.compute_point(&view, &gtk::graphene::Point::new(x as f32, y as f32)) else { return false };
+        let mut cur = view.pick(p.x() as f64, p.y() as f64, gtk::PickFlags::DEFAULT);
+        while let Some(w) = cur {
+            if w.is::<gtk::ListView>() || w.is::<gtk::GridView>() {
+                return true;
+            }
+            let parent = w.parent();
+            // Zeile bzw. Kachel (auch ihr Rand zwischen den Zellen)
+            if parent.as_ref().is_some_and(|p| p.is::<gtk::ListView>() || p.is::<gtk::GridView>()) || w == view {
+                return false;
+            }
+            cur = parent;
+        }
+        false
+    }
+
+    /// Rechtsklick ins Leere: Auswahl aufheben, Menü für den Ordner. Linksklick ins Leere ohne Strg/Umschalt hebt
+    /// die Auswahl auf wie in „Dateien“ (11.2); ein aufgezogener Rahmen meldet kein Loslassen und bleibt unberührt.
     fn background_click(self: &Rc<Self>) {
+        let left = gtk::GestureClick::builder().button(1).build();
+        let w = Rc::downgrade(self);
+        left.connect_released(move |g, n, x, y| {
+            use gdk::ModifierType as M;
+            let Some(pane) = w.upgrade() else { return };
+            if n != 1 || g.current_event_state().intersects(M::CONTROL_MASK | M::SHIFT_MASK) || !pane.empty_at(x, y) {
+                return;
+            }
+            pane.selection.unselect_all();
+        });
+        self.root.add_controller(left);
+
         let right = gtk::GestureClick::builder().button(3).build();
         let w = Rc::downgrade(self);
         right.connect_pressed(move |g, _, x, y| {
@@ -1528,6 +1573,7 @@ impl Pane {
         let mut fresh: HashMap<OsString, Option<dm_core::Entry>> = entries.into_iter().collect();
         let mut changed: Vec<u32> = Vec::new();
         let mut removed: Vec<(u32, OsString)> = Vec::new();
+        let mut refresh: Vec<Item> = Vec::new();
         let mut index = self.index.borrow_mut();
 
         for (old, new) in renames {
@@ -1540,6 +1586,7 @@ impl Pane {
                     }
                     if let Some(item) = index.remove(&old) {
                         item.set_entry(e);
+                        refresh.push(item.clone());
                         index.insert(new.clone(), item);
                     }
                     changed.push(p);
@@ -1555,6 +1602,7 @@ impl Pane {
                 (Some(&p), Some(e)) => {
                     if let Some(item) = index.get(&name) {
                         item.set_entry(e);
+                        refresh.push(item.clone());
                     }
                     changed.push(p);
                 }
@@ -1596,6 +1644,10 @@ impl Pane {
             self.store.extend_from_slice(&added);
         }
         self.sorted.set_incremental(true);
+        // Zellen, die an ihrer Stelle bleiben, füllt GTK nicht neu (11.1)
+        for item in refresh {
+            item.refresh();
+        }
         self.apply_pending_select();
     }
 

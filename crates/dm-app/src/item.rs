@@ -1,6 +1,7 @@
 //! GObject-Hülle um einen [`dm_core::Entry`], damit er in GTK-Listenmodellen liegen kann.
 
 use std::cell::Ref;
+use std::rc::Rc;
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -16,6 +17,8 @@ mod imp {
         pub entry: RefCell<Option<dm_core::Entry>>,
         /// Die Zelle, die den Eintrag gerade zeigt (für das Umbenennen-Feld an Ort und Stelle)
         pub widget: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
+        /// Zellen, die den Eintrag gerade zeigen, mit ihrer Füll-Funktion (11.1)
+        pub watchers: RefCell<Vec<(glib::WeakRef<gtk::ListItem>, super::Fill)>>,
     }
 
     #[glib::object_subclass]
@@ -30,6 +33,9 @@ mod imp {
 glib::wrapper! {
     pub struct Item(ObjectSubclass<imp::Item>);
 }
+
+/// Füllt eine Zelle aus ihrem Eintrag; dieselbe Funktion für `bind` und für [`Item::refresh`].
+pub type Fill = Rc<dyn Fn(&gtk::ListItem)>;
 
 impl Item {
     pub fn new(entry: dm_core::Entry) -> Self {
@@ -46,6 +52,34 @@ impl Item {
     /// erhalten bleibt; das Modell muss danach `items_changed` melden.
     pub fn set_entry(&self, entry: dm_core::Entry) {
         self.imp().entry.replace(Some(entry));
+    }
+
+    /// Zelle anmelden (in `bind`): sie wird bei [`Item::refresh`] neu gefüllt.
+    pub fn watch(&self, li: &gtk::ListItem, fill: &Fill) {
+        let mut watchers = self.imp().watchers.borrow_mut();
+        watchers.retain(|(l, _)| l.upgrade().is_some_and(|l| &l != li));
+        watchers.push((li.downgrade(), fill.clone()));
+    }
+
+    /// Zelle abmelden (in `unbind`).
+    pub fn unwatch(&self, li: &gtk::ListItem) {
+        self.imp().watchers.borrow_mut().retain(|(l, _)| l.upgrade().is_some_and(|l| &l != li));
+    }
+
+    /// Nach [`Item::set_entry`]: alle Zellen neu füllen, die den Eintrag zeigen. GTK ruft `bind` für dasselbe
+    /// Objekt an derselben Stelle nicht noch einmal auf, auch nicht nach `items_changed`.
+    pub fn refresh(&self) {
+        let me = self.upcast_ref::<glib::Object>();
+        let cells: Vec<(gtk::ListItem, Fill)> = self
+            .imp()
+            .watchers
+            .borrow()
+            .iter()
+            .filter_map(|(l, f)| l.upgrade().filter(|l| l.item().as_ref() == Some(me)).map(|l| (l, f.clone())))
+            .collect();
+        for (li, fill) in cells {
+            fill(&li);
+        }
     }
 
     pub fn set_widget(&self, widget: &impl IsA<gtk::Widget>) {

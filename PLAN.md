@@ -1226,6 +1226,40 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
        waren unten abgeschnitten; `openfileman DATEI` zeigt die Datei in ihrem Ordner bzw. entpackt ein Archiv.
      - *Abweichung vom Entwurf:* keine Entwürfe für Schalter und Schnellansicht-Fenster; beide folgen den vorhandenen Mustern.
 
+11. **Zwei Fehler aus dem Alltag** (gemeldet vom Nutzer 2026-12-15, untersucht in einer Sitzung im Ordner `opentypeman/`). „go“ am selben Tag,
+   **beide umgesetzt 2026-12-15, Test durch den Nutzer offen** (noch nicht in einem Paket).
+   - 11.1 **Geänderte Einträge bleiben veraltet stehen** (Meldung: „nach dem Umbenennen muss ich manuell aktualisieren“). **Nachgestellt** unter
+     Broadway in einem Testordner (Release-Build vom 2026-12-14, `pane.rs` seither unverändert):
+     - F2 im Programm, `beta-neu.txt` → `beta-zwei.txt`: auf der Platte umbenannt, die Liste zeigt weiter `beta-neu.txt`.
+     - Von außen `alpha.txt` → `zeta.txt` (wandert ans Ende der Liste): richtig angezeigt.
+     - Von außen 5000 Bytes in `gamma.txt` geschrieben: die Liste zeigt weiter 6 Bytes und die alte Uhrzeit.
+     *Ursache:* `apply_live` (`pane.rs`) behält absichtlich dasselbe `Item` (wegen der Markierung), setzt nur `set_entry` und meldet
+     `store.items_changed(p, 1, 1)`. Bleibt der Eintrag nach dem Sortieren an derselben Stelle, verwendet GTK 4.14 die Zeile weiter, ohne `bind`
+     erneut aufzurufen; die Zellen lesen den Eintrag aber nur in `bind`. Rutscht er an eine andere Stelle, entsteht die Zeile neu und alles stimmt.
+     Betrifft also auch Größe, Datum, Typ und Symbol nach dem Speichern einer Datei, in allen drei Ansichten (Details, Liste, Symbole).
+     *Vorschlag:* `Item` meldet Änderungen selbst (eigenes Signal oder Eigenschaft); jede Zelle verbindet sich in `bind` damit, löst in `unbind`, und
+     füllt sich bei der Meldung neu (Füllen aus `bind` in eine eigene Funktion je Spalte bzw. Ansicht ziehen). Markierung bleibt, weil das Objekt bleibt.
+     Prüfen wie oben (Umbenennen per F2 mit `DM_MARKIEREN`, `DM_AKTIONEN="x,x,x,x,x,x,rename"`, `DM_EINGABE`; Änderung von außen während
+     `DM_SCHNAPPSCHUSS_MS`), dazu Vorschau rechts und Statuszeile.
+     *Umgesetzt wie vorgeschlagen, ohne eigenes Signal:* Jede Spalte bzw. Ansicht hat eine Füll-Funktion (`Fill`), `bind_fill` in `pane.rs` ruft sie in `bind`
+     und meldet die Zelle mit ihr am `Item` an (`watch`, in `unbind` `unwatch`); `apply_live` ruft nach den Modelländerungen `Item::refresh` für jeden
+     geänderten Eintrag, das füllt nur Zellen neu, die ihn noch zeigen. In der Symbolansicht wird dabei auch das Vorschaubild neu angefragt.
+     *Geprüft* unter Broadway in allen drei Ansichten: Umbenennen per F2 an derselben Stelle (Name, Symbol, Typ, Vorschau, Statuszeile richtig, Markierung
+     bleibt) und von außen geänderte Größe (6 Bytes → 5,0 KB).
+   - 11.2 **Linksklick ins Leere hebt die Markierung nicht auf.** Nur im Quelltext geprüft (Mausklick braucht die unsichtbare GNOME-Sitzung):
+     `background_click` (`pane.rs`) behandelt nur den Rechtsklick ins Leere (Auswahl aufheben, Ordnermenü); für Taste 1 fehlt eine Behandlung, und GTK
+     hebt die Auswahl nur beim Aufziehen eines Rahmens auf, nicht bei einem einfachen Klick.
+     *Vorschlag:* Linksklick ohne Strg/Umschalt auf eine Stelle ohne Eintrag (`item_at` liefert nichts) hebt die Auswahl auf, wie in „Dateien“. Nicht
+     betroffen sein dürfen: Spaltenköpfe (Sortieren, Breite ziehen), Rahmen aufziehen, Doppelklick, Einfachklick-Öffnen, Ablegen. Prüfen mit echter Maus in
+     der unsichtbaren GNOME-Sitzung, alle drei Ansichten und geteilte Ansicht.
+     *Umgesetzt:* `background_click` hat dazu einen Linksklick (beim Loslassen, nur Einfachklick ohne Strg/Umschalt); `empty_at` sucht vom getroffenen
+     Widget aufwärts und zählt nur die Fläche der Liste bzw. des Rasters selbst als leer, nicht Zeilen samt Rand, Spaltenköpfe oder Bildlaufleisten.
+     Ein aufgezogener Rahmen löst kein Loslassen aus (GTK bricht den Klick beim Ziehen ab).
+     *Geprüft* mit echter Maus in der unsichtbaren GNOME-Sitzung (heiße Ecke dort abschalten, sonst öffnet das Ausrichten der Maus oben links die
+     Übersicht): Klick ins Leere hebt die Auswahl auf (Details, Liste, Symbole), Strg+Klick ins Leere nicht, Klick auf den Rand einer Zeile wählt sie,
+     Spaltenkopf sortiert und lässt die Auswahl stehen, Rahmen aufziehen wählt aus, Doppelklick auf einen Ordner öffnet ihn. *Nicht geprüft:* geteilte
+     Ansicht (derselbe Code je Bereich), Einfachklick-Öffnen, Auswahldialog.
+
 **Vorbereitung auf das öffentliche Repo** (Auftrag des Nutzers 2026-12-13, umgesetzt am selben Tag; Aufbau wie bei den
 Schwesterprojekten): README auf Englisch mit Bildern (`docs/images/`), `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`,
 `THIRD-PARTY-LICENSES.txt` (`dev/third-party-licenses.py`, auch im Paket), `deny.toml`, CI (`.github/workflows/ci.yml`), Vorlagen für

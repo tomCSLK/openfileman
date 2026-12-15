@@ -7,6 +7,12 @@ before it were test packages.
 
 ## [Unreleased]
 
+### Fixed
+
+- After renaming a file, or when another program changed it, the list sometimes kept showing the old name, size or date until it was
+  reloaded.
+- A click on an empty part of the file list now clears the selection, as in other file managers.
+
 ## [0.6.0] - 2026-12-15
 
 ### Added

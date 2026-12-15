@@ -1251,5 +1251,7 @@ Adressen der Bilder), `README.md` (Dateiname).
 - **v0.5.1** (2026-12-14): Feinschliff der Gestaltung (9.2), vom Nutzer als Testpaket abgenommen. Nicht geprüft: wie bei 0.5.0.
 - **v0.5.2** (2026-12-14): Wechseldatenträger formatieren (7.7c), vom Nutzer als Testpaket abgenommen. Von Claude nur an nachgebildeten Laufwerken geprüft;
   sonst offen wie bei 0.5.0.
+- **v0.6.0** (2026-12-15): openfileman im ganzen System (Phase 10: Auswahldialog, Suche im Startmenü, „Dateien“ ganz ersetzen), vom Nutzer als Testpaket
+  0.5.3~test3 abgenommen. Nicht geprüft: echter USB-Stick, mehrere Bildschirme, Vorlesen, Suchtreffer über `org.gnome.Nautilus`; sonst offen wie bei 0.5.0.
 
 Danach: Arbeitsbereiche (noch nicht näher beschrieben) und die Einbindung in die eigene Distro.

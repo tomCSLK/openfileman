@@ -22,6 +22,8 @@
       <li xml:lang="de">Netzordner über SMB, SFTP und WebDAV</li>
       <li>Transfer queue, undo, batch renaming, compressing and extracting</li>
       <li xml:lang="de">Warteschlange beim Kopieren, Rückgängig, mehrere Dateien umbenennen, Komprimieren und Entpacken</li>
+      <li>Optionally in place of "Files" everywhere: file dialog of the browsers, search in the start menu, desktop and USB icon</li>
+      <li xml:lang="de">Auf Wunsch überall anstelle von „Dateien“: Dateidialog der Browser, Suche im Startmenü, Schreibtisch und USB-Symbol</li>
     </ul>
   </description>
   <developer id="io.github.tomcslk">
@@ -49,32 +51,32 @@
     <screenshot type="default">
       <caption>Tabs, folder tree, file list and preview</caption>
       <caption xml:lang="de">Tabs, Ordnerbaum, Dateiliste und Vorschau</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.5.2/docs/images/main-light.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.0/docs/images/main-light.png</image>
     </screenshot>
     <screenshot>
       <caption>Instant search with filters</caption>
       <caption xml:lang="de">Sofortsuche mit Filtern</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.5.2/docs/images/search.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.0/docs/images/search.png</image>
     </screenshot>
     <screenshot>
       <caption>Two folders compared side by side</caption>
       <caption xml:lang="de">Zwei Ordner im Vergleich</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.5.2/docs/images/compare.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.0/docs/images/compare.png</image>
     </screenshot>
     <screenshot>
       <caption>Quick look at a PDF file</caption>
       <caption xml:lang="de">Schnellansicht einer PDF-Datei</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.5.2/docs/images/quick-look.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.0/docs/images/quick-look.png</image>
     </screenshot>
     <screenshot>
       <caption>Icon view with thumbnails</caption>
       <caption xml:lang="de">Symbolansicht mit Vorschaubildern</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.5.2/docs/images/icons.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.0/docs/images/icons.png</image>
     </screenshot>
     <screenshot>
       <caption>Dark appearance</caption>
       <caption xml:lang="de">Dunkle Darstellung</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.5.2/docs/images/main-dark.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.0/docs/images/main-dark.png</image>
     </screenshot>
   </screenshots>
   <branding>
@@ -87,6 +89,13 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.6.0" date="2026-12-15">
+      <url type="details">https://github.com/tomCSLK/openfileman/releases/tag/v0.6.0</url>
+      <description>
+        <p>New: openfileman can be the file dialog of the whole system, find files in the start menu and the overview, and replace "Files" completely, including the desktop icons. Each of these is switched on in the settings.</p>
+        <p xml:lang="de">Neu: openfileman kann der Dateidialog des ganzen Systems sein, Dateien im Startmenü und in der Übersicht finden und „Dateien“ ganz ersetzen, auch bei den Symbolen auf dem Schreibtisch. Alles lässt sich einzeln in den Einstellungen einschalten.</p>
+      </description>
+    </release>
     <release version="0.5.2" date="2026-12-14">
       <url type="details">https://github.com/tomCSLK/openfileman/releases/tag/v0.5.2</url>
       <description>

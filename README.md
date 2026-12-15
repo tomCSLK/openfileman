@@ -50,7 +50,7 @@ which also fetches what it needs:
 
 ```sh
 sha256sum -c SHA256SUMS
-sudo apt install ./openfileman_0.5.2-1_amd64.deb
+sudo apt install ./openfileman_0.6.0-1_amd64.deb
 ```
 
 ### Build it yourself

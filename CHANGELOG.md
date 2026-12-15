@@ -7,6 +7,8 @@ before it were test packages.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
 ### Added
 
 - openfileman can be the file dialog of the whole system: browsers and other programs then use it for choosing, uploading and saving files
@@ -193,7 +195,8 @@ First public release.
 - Views, tabs, split view, folder tree, preview, file operations with queue and undo, batch renaming, folder comparison,
   network folders and instant search.
 
-[Unreleased]: https://github.com/tomCSLK/openfileman/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/tomCSLK/openfileman/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/tomCSLK/openfileman/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/tomCSLK/openfileman/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/tomCSLK/openfileman/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/tomCSLK/openfileman/compare/v0.4.1...v0.5.0

@@ -158,11 +158,11 @@ Das Paket ersetzt das frühere Testpaket `dateimanager` (Conflicts/Replaces). In
 ## Arbeitsrechner (Umzug am 2026-12-13)
 
 Der Nutzer arbeitet jetzt an einem anderen Laptop mit demselben Zorin OS. Er ist eingerichtet und geprüft (Bau, Tests, Lizenzen, Sandbox).
-`umzug/` (gitignoriert, nie ins Repo) enthält, was außerhalb des Ordners liegt: Claude-Gedächtnis, globale und übergeordnete `CLAUDE.md`,
-Prüfliste, Paket 0.4.0 und `einrichten.sh` (prüft und installiert Werkzeuge, kopiert die Dateien, überschreibt nichts). `umzug/` wird
-nicht mehr gebraucht, gelöscht wird es, wenn der Nutzer es sagt. `CLAUDE.local.md` gibt es hier nicht.
+Die Umzugsbeilage `umzug/` und das Archiv `~/Claude/Projekte/openfileman.tar.gz` hat der Nutzer am 2026-12-16 löschen lassen (der Eintrag
+in `.gitignore` bleibt). `CLAUDE.local.md` gibt es hier nicht.
 - Die Prüfhelfer für die unsichtbare GNOME-Sitzung (Tasten schicken, Vorlesenamen auslesen, Abbilder einhängen) lagen im Scratchpad und sind weg; Rezepte oben
-  bei „Bauen und starten“. Erste Taste je Verbindung geht verloren, vor dem Prüfen Umschalt und Esc schicken (schließt die GNOME-Übersicht).
+  bei „Bauen und starten“. Erste Taste je Verbindung geht verloren, vor dem Prüfen Umschalt und Esc schicken (schließt die GNOME-Übersicht). Für die Maus
+  die heiße Ecke abschalten (`enable-hot-corners false`), sonst öffnet das Ausrichten oben links die Übersicht.
 - `python3 -I dev/entwurf-rendern.py docs/entwurf/ui NAME BREITE HÖHE /pfad/bild.png` macht aus einem Entwurf der Leinwand ein Bild (Chrome; für `Fortschritt*` und Entwürfe ohne Einbindungen).
 
 ## Nebenbei: Arke-Probe

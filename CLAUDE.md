@@ -171,3 +171,17 @@ Probe-Build von Arke (`github.com/Koimsurai/Arke`), nicht mehr vorhanden (lag im
 mit Rust 1.100.0; ohne das GPUI-Feature `wayland` (lokal in `crates/app/Cargo.toml` zugeschaltet) läuft GPUI
 headless und zeigt kein Fenster. Nur die Oberfläche funktioniert, die Systemfunktionen sind Platzhalter.
 Arke plant selbst eine Linux-Fassung (Issue #65, Discussion #640).
+
+## Agent skills
+
+### Issue tracker
+
+Aufgaben, Fehler und Vorhaben stehen als Phasen und Schritte in `PLAN.md`, nicht in GitHub Issues. Siehe `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Deutsche Vermerke am Schritt: gemeldet, Rückfrage offen, bereit nach „go“, macht der Nutzer, nicht gewählt. Siehe `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Ein Fachbereich: `GLOSSARY.md` und `docs/adr/` im Wurzelordner (entstehen erst bei Bedarf). Siehe `docs/agents/domain.md`.

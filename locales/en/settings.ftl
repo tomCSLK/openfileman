@@ -17,7 +17,7 @@ settings-language-english = English
 # $error: message from the system
 settings-language-restart-failed = openfileman could not be restarted: { $error }
 settings-group-start = Start
-settings-start = Open new windows with
+settings-start = Open new windows and tabs with
 settings-start-sub = Also: the last opened folder or one of your own
 settings-start-home = Home folder
 settings-start-last = Last opened folder

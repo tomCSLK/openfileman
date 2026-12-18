@@ -1186,6 +1186,17 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
        eigenen Fenster loslassen (Liste, freie Tableiste), Esc darüber, einziger Tab, Verschieben in der Leiste, Strg+W und
        Strg+Umschalt+T bei geteiltem Tab. Nicht geprüft: echtes Zorin mit Leiste unten und mehreren Bildschirmen.
 
+   - 9.4 **Neuer Tab öffnet den Startordner** (Wunsch des Nutzers 2026-12-18: „wenn ich einen neuen Tab öffne, ist der selbe Ordner offen
+     wie im bereits offenen; ein neuer Tab soll den vorgegebenen Startordner öffnen“). **Umgesetzt 2026-12-18, Test durch den Nutzer offen.**
+     - *Bisher:* „+“ und Strg+T öffneten den Ordner des aktiven Tabs (wie Nautilus, seit 1.6, Aktion `new-tab` in `window.rs`).
+     - *Umsetzung:* „+“ und Strg+T öffnen den Ordner aus Einstellungen → „Neue Fenster öffnen mit“ (persönlicher Ordner, zuletzt
+       geöffneter oder eigener; fehlt er, der persönliche Ordner), wie ein neues Fenster. Unverändert: Mittelklick bzw. „In neuem Tab
+       öffnen“ auf einen Ordner öffnet diesen Ordner. Die Beschriftung der Einstellung wird „Neue Fenster und Tabs öffnen mit“
+       (Deutsch und Englisch), damit klar ist, dass sie für beides gilt.
+     - *Geprüft* unter Broadway (Aktion `new-tab`, wie „+“ und Strg+T) je Einstellung: persönlicher Ordner, zuletzt geöffneter (= der
+       gerade offene), eigener Ordner; Einstellungen auf Deutsch und Englisch ohne Platzprobleme (DM_MASSE). Mittelklick unverändert
+       (Code nicht berührt).
+
 10. **openfileman im ganzen System** (Wunsch des Nutzers 2026-12-14: auch beim Hochladen im Browser usw. nur noch openfileman). Umsetzung je Schritt nach „go“.
    - *Befund (nur gelesen):* Der Dialog in Brave und Chrome ist nicht „Dateien“, sondern der von `xdg-desktop-portal-gnome`. Ersetzbar über eine eigene
      `.portal`-Datei (`org.freedesktop.impl.portal.FileChooser`: OpenFile, SaveFile, SaveFiles) und `portals.conf`; die des Nutzers in `~/.config/xdg-desktop-portal/`

@@ -2023,12 +2023,12 @@ fn add_actions(win: &Rc<Win>) {
             .present(Some(&w.window));
     });
 
-    // Neuer Tab: derselbe Ordner, rechts neben dem aktiven (wie in Nautilus)
+    // Neuer Tab: der eingestellte Startordner wie bei einem neuen Fenster (9.4), rechts neben dem aktiven
     let action = gio::SimpleAction::new("new-tab", None);
     let weak = Rc::downgrade(win);
     action.connect_activate(move |_, _| {
         if let Some(w) = weak.upgrade() {
-            w.add_tab(w.pane().location(), w.active.get() + 1, true);
+            w.add_tab(crate::settings::start_folder(), w.active.get() + 1, true);
         }
     });
     window.add_action(&action);

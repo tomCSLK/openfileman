@@ -14,6 +14,8 @@ before it were test packages.
 
 ### Changed
 
+- A new tab (+ or Ctrl+T) opens the start folder from the settings, like a new window, instead of the folder of the current tab.
+  The setting is now called "Open new windows and tabs with".
 - A tab restored with Ctrl+Shift+T keeps the view of each of its panes.
 
 ## [0.6.1] - 2026-12-15

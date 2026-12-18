@@ -1161,6 +1161,31 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      - Geprüft: `DM_MASSE=2` über alle Ansichten ohne `SCHIEF`; Bilder in Zorin und Adwaita, hell/dunkel, hoher Kontrast; 680 px auf Deutsch und Englisch, auch mit
        Schrift 150 %; echte Maus (Tabs ziehen, schließen, Datei auf Tab, Fenster ziehen, Server merken). Bekannt: mit künstlich verlängerten Texten braucht
        der geteilte Vergleich 699 statt 680 px (keine der beiden Sprachen betroffen).
+   - 9.3 **Tab aus dem Fenster ziehen öffnet ein neues Fenster** (Wunsch des Nutzers 2026-12-18: „wenn ich einen Tab aus dem Programmfenster
+     rausziehe, passiert einfach nichts“; erwartet wie im Browser). **Umgesetzt 2026-12-18, Test durch den Nutzer offen.**
+     - *Verhalten:* Außerhalb aller openfileman-Fenster losgelassen (Schreibtisch, Leiste, anderes Programm), kommt der Tab in ein neues
+       Fenster, mit Verlauf, Ansicht, Sortierung, versteckten Dateien und, war er geteilt, beiden Bereichen; im alten Fenster wird der
+       rechte Nachbar aktiv. Auf der Tableiste eines anderen openfileman-Fensters losgelassen, wandert er dorthin an die Stelle unter dem
+       Zeiger (war er dort der einzige, schließt sich das alte Fenster). Im eigenen Fenster losgelassen (Liste, Seitenleiste, freie Fläche
+       der Tableiste) bleibt er; Verschieben in der Leiste wie bisher. Der einzige Tab eines Fensters löst sich nicht (das Fenster
+       verschiebt man an der Leiste). Esc über dem eigenen Fenster bricht ab.
+     - *Technik:* Unter Wayland meldet GTK „außerhalb losgelassen“ und „Esc“ beide als Abbruch mit Fehler. Zwei Erkennungen:
+       (1) die Ziehdaten bieten zusätzlich `application/x-rootwindow-drop` an; GNOME holt das ab, wenn auf keinem Fenster losgelassen
+       wird, dann endet das Ziehen regulär (dieselbe Abmachung nutzt libadwaita, kein Code übernommen); (2) unter Zorin deckt das
+       Fenster der Schreibtisch-Symbole den ganzen Schreibtisch ab und lehnt Tabs ab, dort gilt ein Abbruch als „außerhalb“, wenn der
+       Zeiger die eigenen Fenster mindestens 150 ms vorher verlassen hat (Ablageziele über jedem Fenster melden Betreten und Verlassen).
+       Zustand eines Tabs (`TabState` in `window.rs`) dient jetzt auch Strg+Umschalt+T: ein wiederhergestellter Tab behält je Bereich
+       seine eigene Ansicht (bisher übernahm der rechte die des linken).
+     - *Grenzen:* Unter Wayland bestimmt GNOME die Lage des neuen Fensters (meist oben links bzw. versetzt), nicht der Mauszeiger. Esc
+       erst *außerhalb* der eigenen Fenster löst den Tab trotzdem (nicht zu unterscheiden). Das aufnehmende Fenster bekommt beim Hinüberziehen
+       nicht den Fokus (GNOME lässt es sich nicht vordrängen), ein Klick genügt. Keine Einfügemarke beim Hinüberziehen auf eine fremde
+       Tableiste (Vorschlag). Seit 4b.1 (also schon in 0.6.1) erscheinen beim Ziehen eines Tabs aus dem Fenster GTK-Warnungen
+       („gdk_content_provider_get_value“) im Terminal, ohne Folgen.
+     - *Geprüft* mit echter Maus in der unsichtbaren GNOME-Sitzung (ohne und mit Zorins Schreibtisch-Symbolen): herausziehen (einfach,
+       geteilt mit Symbolansicht), auf den Schreibtisch, auf ein zweites Fenster (auch der einzige Tab, Fenster schließt sich), im
+       eigenen Fenster loslassen (Liste, freie Tableiste), Esc darüber, einziger Tab, Verschieben in der Leiste, Strg+W und
+       Strg+Umschalt+T bei geteiltem Tab. Nicht geprüft: echtes Zorin mit Leiste unten und mehreren Bildschirmen.
+
 10. **openfileman im ganzen System** (Wunsch des Nutzers 2026-12-14: auch beim Hochladen im Browser usw. nur noch openfileman). Umsetzung je Schritt nach „go“.
    - *Befund (nur gelesen):* Der Dialog in Brave und Chrome ist nicht „Dateien“, sondern der von `xdg-desktop-portal-gnome`. Ersetzbar über eine eigene
      `.portal`-Datei (`org.freedesktop.impl.portal.FileChooser`: OpenFile, SaveFile, SaveFiles) und `portals.conf`; die des Nutzers in `~/.config/xdg-desktop-portal/`

@@ -5,9 +5,12 @@
 //!
 //! Ziehen (4b.1): ein Tab lässt sich in der Leiste verschieben (er wandert beim Ziehen mit, wie im Browser);
 //! auf einen Tab gezogene Dateien landen in dessen Ordner, und verweilt man darüber, wechselt die Ansicht.
+//! Außerhalb aller Fenster losgelassen, löst er sich in ein neues Fenster (9.3); auf der Tableiste eines anderen
+//! Fensters losgelassen, wandert er dorthin.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use dm_i18n::tr;
@@ -25,13 +28,39 @@ const PLUS: &str = "M12 5v14M5 12h14";
 
 type IndexFn = Rc<dyn Fn(usize)>;
 type MoveFn = Rc<dyn Fn(usize, usize)>;
+/// Tab eines anderen Fensters (seine Wurzel in dessen Leiste) an Stelle `at` aufnehmen.
+type ReceiveFn = Rc<dyn Fn(gtk::Box, usize)>;
 type LocationFn = Rc<dyn Fn(usize) -> Option<gio::File>>;
 
 /// Gezogener Tab (nur innerhalb des Programms; der Inhalt der Ziehdaten ist nur eine Marke).
 struct DraggedTab;
 
+/// Unter Wayland fragt GNOME dieses Format ab, wenn etwas auf keinem Fenster losgelassen wird; bietet man es an,
+/// endet das Ziehen dort regulär statt als Abbruch (wie Esc). So erkennt das Programm „außerhalb losgelassen“.
+const ROOT_DROP: &str = "application/x-rootwindow-drop";
+
 thread_local! {
     static DRAGGED: RefCell<Option<gtk::Box>> = const { RefCell::new(None) };
+    /// Ein Ablageziel des Programms hat den gezogenen Tab genommen (dann nicht herauslösen).
+    static TAKEN: Cell<bool> = const { Cell::new(false) };
+    /// Das Ziehen wurde abgebrochen (Esc, oder ein fremdes Programm wollte ihn nicht).
+    static CANCELLED: Cell<bool> = const { Cell::new(false) };
+    /// Wann der Zeiger beim Ziehen zuletzt ein Fenster des Programms verlassen hat (`None`: er ist darüber).
+    static LEFT_AT: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// So lange muss der Zeiger draußen sein, damit ein Abbruch als „außerhalb losgelassen“ gilt. Bei Esc über einem
+/// eigenen Fenster meldet GNOME das Verlassen erst mit dem Abbruch.
+const OUTSIDE: Duration = Duration::from_millis(150);
+
+/// Ein Ablageziel außerhalb der Leiste (das eigene Fenster) hat den gezogenen Tab genommen: er bleibt.
+pub fn keep_drop() {
+    TAKEN.with(|t| t.set(true));
+}
+
+/// Der gezogene Tab ist über einem Fenster des Programms (`true`) bzw. hat es verlassen.
+pub fn drag_over(inside: bool) {
+    LEFT_AT.with(|l| l.set(if inside { None } else { Some(Instant::now()) }));
 }
 
 struct TabView {
@@ -53,6 +82,8 @@ pub struct TabBar {
     on_close: RefCell<Option<IndexFn>>,
     on_move: RefCell<Option<MoveFn>>,
     on_location: RefCell<Option<LocationFn>>,
+    on_detach: RefCell<Option<IndexFn>>,
+    on_receive: RefCell<Option<ReceiveFn>>,
 }
 
 impl TabBar {
@@ -99,9 +130,12 @@ impl TabBar {
             on_close: RefCell::new(None),
             on_move: RefCell::new(None),
             on_location: RefCell::new(None),
+            on_detach: RefCell::new(None),
+            on_receive: RefCell::new(None),
         });
         this.paint();
         this.reorder_target();
+        this.receive_target();
         let w = Rc::downgrade(&this);
         adw::StyleManager::default().connect_dark_notify(move |_| {
             if let Some(t) = w.upgrade() {
@@ -127,6 +161,26 @@ impl TabBar {
     /// Ordner, den Tab `i` zeigt (Ziel beim Ablegen auf den Tab).
     pub fn connect_location(&self, f: impl Fn(usize) -> Option<gio::File> + 'static) {
         *self.on_location.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Tab `i` wurde außerhalb aller Fenster losgelassen: in ein neues Fenster lösen (nur bei mehr als einem Tab).
+    pub fn connect_detach(&self, f: impl Fn(usize) + 'static) {
+        *self.on_detach.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Tab eines anderen Fensters wurde auf dieser Leiste losgelassen.
+    pub fn connect_receive(&self, f: impl Fn(gtk::Box, usize) + 'static) {
+        *self.on_receive.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Stelle des Tabs mit dieser Wurzel, wenn er zu dieser Leiste gehört.
+    pub fn position(&self, root: &gtk::Box) -> Option<usize> {
+        self.index_of(root)
+    }
+
+    /// Wird gerade ein Tab dieser Leiste gezogen?
+    pub fn owns_drag(&self) -> bool {
+        DRAGGED.with(|d| d.borrow().as_ref().is_some_and(|r| self.index_of(r).is_some()))
     }
 
     /// Tab `from` an Stelle `to` setzen (nur die Leiste; die Ansichten ordnet das Fenster).
@@ -192,10 +246,68 @@ impl TabBar {
             }
         };
         let mo = motion.clone();
-        target.connect_enter(move |_, x, _| mo(x));
-        target.connect_motion(move |_, x, _| motion(x));
-        target.connect_drop(move |_, _, _, _| mine().is_some());
+        target.connect_enter(move |_, x, _| {
+            drag_over(true);
+            mo(x)
+        });
+        target.connect_motion(move |_, x, _| {
+            drag_over(true);
+            motion(x)
+        });
+        target.connect_leave(|_| drag_over(false));
+        target.connect_drop(move |_, _, _, _| {
+            let ok = mine().is_some();
+            if ok {
+                keep_drop();
+            }
+            ok
+        });
         self.strip.add_controller(target);
+    }
+
+    /// Tab eines anderen Fensters aufnehmen: Ablegen irgendwo auf der Leiste, er kommt an die Stelle unter dem Zeiger.
+    fn receive_target(self: &Rc<Self>) {
+        let target = gtk::DropTarget::new(glib::BoxedAnyObject::static_type(), gdk::DragAction::MOVE);
+        let w = Rc::downgrade(self);
+        let foreign = move || -> Option<(Rc<TabBar>, gtk::Box)> {
+            let t = w.upgrade()?;
+            let dragged = DRAGGED.with(|d| d.borrow().clone())?;
+            t.index_of(&dragged).is_none().then_some((t, dragged))
+        };
+        let f = foreign.clone();
+        target.connect_accept(move |_, _| f().is_some());
+        target.connect_enter(|_, _, _| {
+            drag_over(true);
+            gdk::DragAction::MOVE
+        });
+        target.connect_motion(|_, _, _| {
+            drag_over(true);
+            gdk::DragAction::MOVE
+        });
+        target.connect_leave(|_| drag_over(false));
+        target.connect_drop(move |_, _, x, y| {
+            let Some((t, dragged)) = foreign() else { return false };
+            keep_drop();
+            let at = t
+                .root
+                .compute_point(&t.strip, &gtk::graphene::Point::new(x as f32, y as f32))
+                .map_or(usize::MAX, |p| t.insert_slot(f64::from(p.x())));
+            let cb = t.on_receive.borrow().clone();
+            // Erst nach dem Ziehen: das andere Fenster baut dabei den Tab ab, an dem das Ziehen hängt
+            if let Some(cb) = cb {
+                glib::idle_add_local_once(move || cb(dragged, at));
+            }
+            true
+        });
+        self.root.add_controller(target);
+    }
+
+    /// Stelle für einen fremden Tab bei `x` (in Koordinaten des Streifens): vor dem ersten Tab, dessen Mitte rechts liegt.
+    fn insert_slot(&self, x: f64) -> usize {
+        let tabs = self.tabs.borrow();
+        tabs.iter()
+            .position(|t| t.root.compute_bounds(&self.strip).is_some_and(|b| x < f64::from(b.x() + b.width() / 2.0)))
+            .unwrap_or(tabs.len())
     }
 
     /// Ziehen eines Tabs beginnen (an seinem Hauptteil; ein kurzer Klick wählt ihn weiterhin).
@@ -205,7 +317,12 @@ impl TabBar {
         let r = root.clone();
         source.connect_prepare(move |_, _, _| {
             DRAGGED.with(|d| *d.borrow_mut() = Some(r.clone()));
-            Some(gdk::ContentProvider::for_value(&glib::BoxedAnyObject::new(DraggedTab).to_value()))
+            TAKEN.with(|t| t.set(false));
+            CANCELLED.with(|c| c.set(false));
+            drag_over(true);
+            let tab = gdk::ContentProvider::for_value(&glib::BoxedAnyObject::new(DraggedTab).to_value());
+            let root = gdk::ContentProvider::for_bytes(ROOT_DROP, &glib::Bytes::from_static(b""));
+            Some(gdk::ContentProvider::new_union(&[tab, root]))
         });
         let (w, r) = (Rc::downgrade(self), root.clone());
         source.connect_drag_begin(move |_, drag| {
@@ -226,8 +343,40 @@ impl TabBar {
             drag.set_hotspot(r.width() / 2, r.height() / 2);
             r.add_css_class("dragging");
         });
-        let r = root.clone();
+        // Abbruch: Esc, oder ein fremdes Fenster wollte ihn nicht (Wayland meldet beides als Fehler; unter Zorin ist
+        // auch der Schreibtisch ein solches Fenster). War der Zeiger da schon eine Weile außerhalb der eigenen Fenster,
+        // gilt es als „außerhalb losgelassen“ (Esc draußen damit leider auch). Unter X11 heißt „kein Ziel“: außerhalb.
+        source.connect_drag_cancel(move |_, _, reason| {
+            let away = LEFT_AT.with(Cell::get).is_some_and(|t| t.elapsed() >= OUTSIDE);
+            if std::env::var_os("DM_ZEIT").is_some() {
+                eprintln!("Tab-Ziehen abgebrochen: {reason:?}, draußen={away}");
+            }
+            if reason != gdk::DragCancelReason::NoTarget && !away {
+                CANCELLED.with(|c| c.set(true));
+            }
+            false
+        });
+        // Kein Fenster des Programms hat ihn genommen und nichts brach ab: in ein neues Fenster lösen (9.3)
+        let (w, r) = (Rc::downgrade(self), root.clone());
         source.connect_drag_end(move |_, _, _| {
+            let outside = !TAKEN.with(Cell::get) && !CANCELLED.with(Cell::get);
+            if std::env::var_os("DM_ZEIT").is_some() {
+                eprintln!("Tab-Ziehen beendet: außerhalb={outside}");
+            }
+            if let Some(t) = w.upgrade()
+                && outside
+                && t.index_of(&r).is_some()
+                && t.tabs.borrow().len() > 1
+            {
+                // Erst nach dem Ziehen: der Tab, an dem es hängt, verschwindet dabei
+                let r = r.clone();
+                glib::idle_add_local_once(move || {
+                    let cb = t.on_detach.borrow().clone();
+                    if let (Some(i), Some(cb)) = (t.index_of(&r), cb) {
+                        cb(i);
+                    }
+                });
+            }
             r.remove_css_class("dragging");
             DRAGGED.with(|d| d.borrow_mut().take());
         });

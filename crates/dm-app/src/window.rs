@@ -30,11 +30,48 @@ const CLOSED_MAX: usize = 20;
 /// So lange nach dem letzten Zeichen gehört die Leertaste in der Liste noch zum getippten Suchtext.
 pub(crate) const TYPING: std::time::Duration = std::time::Duration::from_millis(1000);
 
-/// Geschlossener Tab: Stelle, je Bereich Ort und Verlauf, welcher Bereich aktiv war.
+/// Ein Bereich zum Neuaufbau: Ort, Verlauf und Ansicht.
+struct PaneState {
+    location: gio::File,
+    back: Vec<gio::File>,
+    forward: Vec<gio::File>,
+    hidden: bool,
+    sort: (dm_core::SortColumn, bool),
+    view: ViewMode,
+}
+
+/// Ein Tab zum Neuaufbau (wiederherstellen, in ein anderes Fenster ziehen): je Bereich der Zustand, welcher aktiv war.
+struct TabState {
+    panes: Vec<PaneState>,
+    active: usize,
+}
+
+impl TabState {
+    fn of(tab: &Tab) -> Self {
+        let panes = tab
+            .panels()
+            .iter()
+            .map(|p| {
+                let pane = &p.pane;
+                let (back, forward) = pane.history();
+                PaneState {
+                    location: pane.location(),
+                    back,
+                    forward,
+                    hidden: pane.show_hidden(),
+                    sort: pane.sort_state(),
+                    view: pane.view_mode(),
+                }
+            })
+            .collect();
+        Self { panes, active: tab.active_index() }
+    }
+}
+
+/// Geschlossener Tab: Stelle und Zustand.
 struct ClosedTab {
     at: usize,
-    panes: Vec<(gio::File, Vec<gio::File>, Vec<gio::File>)>,
-    active: usize,
+    state: TabState,
 }
 
 struct Win {
@@ -192,6 +229,20 @@ pub fn open_places() -> Vec<String> {
         out.extend(order.map(|t| t.active_panel().pane.location().uri().to_string()));
     }
     out
+}
+
+/// Gemerkten Zustand auf einen neuen Bereich übertragen (Einstellungen nur anfassen, wo sie abweichen).
+fn adopt(pane: &Rc<Pane>, s: PaneState) {
+    if pane.show_hidden() != s.hidden {
+        pane.set_show_hidden(s.hidden);
+    }
+    if pane.sort_state() != s.sort {
+        pane.set_sort(s.sort.0, s.sort.1);
+    }
+    if pane.view_mode() != s.view {
+        pane.set_view_mode(s.view);
+    }
+    pane.set_history(s.back, s.forward);
 }
 
 /// Neues Fenster; jede Angabe wird ein Tab (ohne Angabe der eingestellte Ordner, 6.3).
@@ -684,6 +735,18 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
         }
     });
     let w = Rc::downgrade(&win);
+    tabbar.connect_detach(move |i| {
+        if let Some(w) = w.upgrade() {
+            w.detach_tab(i);
+        }
+    });
+    let w = Rc::downgrade(&win);
+    tabbar.connect_receive(move |root, at| {
+        if let Some(w) = w.upgrade() {
+            w.receive_tab(&root, at);
+        }
+    });
+    let w = Rc::downgrade(&win);
     tabbar.connect_location(move |i| {
         let w = w.upgrade()?;
         let tab = w.tabs.borrow().get(i).cloned()?;
@@ -696,6 +759,26 @@ fn open_window(app: &adw::Application, start: &[gio::File], id: &str) -> Rc<Win>
         win.add_tab(f.clone(), i, false);
     }
     win.select(0);
+
+    // Ein eigener Tab, irgendwo im Fenster losgelassen, bleibt einfach (sonst löste er sich in ein neues Fenster, 9.3)
+    let keep = gtk::DropTarget::new(glib::BoxedAnyObject::static_type(), gtk::gdk::DragAction::MOVE);
+    let w = Rc::downgrade(&win);
+    keep.connect_accept(move |_, _| w.upgrade().is_some_and(|w| w.tabbar.owns_drag()));
+    keep.connect_enter(|_, _, _| {
+        crate::tabs::drag_over(true);
+        gtk::gdk::DragAction::MOVE
+    });
+    keep.connect_motion(|_, _, _| {
+        crate::tabs::drag_over(true);
+        gtk::gdk::DragAction::MOVE
+    });
+    keep.connect_leave(|_| crate::tabs::drag_over(false));
+    keep.connect_drop(|_, _, _, _| {
+        crate::tabs::keep_drop();
+        true
+    });
+    layers.add_css_class("dm-tab-home");
+    layers.add_controller(keep);
 
     add_actions(&win);
     win.refresh();
@@ -1150,29 +1233,91 @@ impl Win {
             self.window.close();
             return;
         }
-        let tab = self.tabs.borrow_mut().remove(index);
+        let state = self.remove_tab(index);
         {
-            let panes = tab
-                .panels()
-                .iter()
-                .map(|p| {
-                    let (back, forward) = p.pane.history();
-                    (p.pane.location(), back, forward)
-                })
-                .collect();
             let mut closed = self.closed.borrow_mut();
-            closed.push(ClosedTab { at: index, panes, active: tab.active_index() });
+            closed.push(ClosedTab { at: index, state });
             if closed.len() > CLOSED_MAX {
                 closed.remove(0);
             }
         }
         self.update_restore();
+    }
+
+    /// Tab `index` aus Fenster und Leiste nehmen (nicht den letzten); danach ist der rechte Nachbar aktiv.
+    fn remove_tab(&self, index: usize) -> TabState {
+        let n = self.tabs.borrow().len();
+        let tab = self.tabs.borrow_mut().remove(index);
+        let state = TabState::of(&tab);
         self.stack.remove(&tab.root);
         self.tabbar.remove(index);
         let active = self.active.get();
         let next = if index < active { active - 1 } else { active.min(n - 2) };
         self.active.set(next);
         self.select(next);
+        state
+    }
+
+    /// Tab an Stelle `at` aus einem gemerkten Zustand aufbauen und zeigen.
+    fn insert_state(self: &Rc<Self>, state: TabState, at: usize) {
+        let Some(first) = state.panes.first() else { return };
+        let at = at.min(self.tabs.borrow().len());
+        self.add_tab(first.location.clone(), at, false);
+        let Some(tab) = self.tabs.borrow().get(at).cloned() else { return };
+        self.apply_state(&tab, state);
+        self.select(at);
+    }
+
+    /// Gemerkten Zustand auf einen frischen Tab übertragen, der schon am Ort des ersten Bereichs steht.
+    fn apply_state(self: &Rc<Self>, tab: &Rc<Tab>, state: TabState) {
+        let mut panes = state.panes.into_iter();
+        let Some(first) = panes.next() else { return };
+        adopt(&tab.active_panel().pane, first);
+        if let Some(second) = panes.next() {
+            let panel = self.new_panel(second.location.clone());
+            adopt(&panel.pane, second);
+            tab.split(panel);
+            tab.activate(state.active);
+        }
+        self.update_tab(tab);
+    }
+
+    /// Tab `index` außerhalb aller Fenster losgelassen (9.3): er kommt in ein neues Fenster.
+    fn detach_tab(self: &Rc<Self>, index: usize) {
+        if self.tabs.borrow().len() < 2 || index >= self.tabs.borrow().len() {
+            return;
+        }
+        let Some(app) = self.window.application().and_downcast::<adw::Application>() else { return };
+        let state = self.remove_tab(index);
+        let first = state.panes[0].location.clone();
+        let win = open_window(&app, std::slice::from_ref(&first), "");
+        // Verlauf, Ansicht und geteilte Ansicht kommen mit
+        let Some(tab) = win.tabs.borrow().first().cloned() else { return };
+        win.apply_state(&tab, state);
+        win.refresh();
+        win.pane().focus_list();
+    }
+
+    /// Tab eines anderen Fensters auf der Tableiste losgelassen (9.3): er wandert an Stelle `at`. War er dort der
+    /// einzige, schließt sich das andere Fenster.
+    fn receive_tab(self: &Rc<Self>, root: &gtk::Box, at: usize) {
+        let open: Vec<Rc<Win>> = WINDOWS.with(|w| w.borrow().clone());
+        let Some((from, index)) = open.iter().filter(|w| !Rc::ptr_eq(w, self)).find_map(|w| Some((w.clone(), w.tabbar.position(root)?)))
+        else {
+            return;
+        };
+        let state = if from.tabs.borrow().len() < 2 {
+            let state = from.tabs.borrow().first().map(|t| TabState::of(t));
+            from.window.close();
+            state
+        } else {
+            Some(from.remove_tab(index))
+        };
+        if let Some(state) = state {
+            self.insert_state(state, at);
+            // Unter GNOME/Wayland bleibt der Fokus trotzdem beim anderen Fenster (keine Erlaubnis, sich vorzudrängen)
+            self.window.present();
+        }
     }
 
     /// Zuletzt geschlossenen Tab wieder öffnen (Strg+Umschalt+T): an seiner alten Stelle, mit Verlauf und,
@@ -1180,25 +1325,7 @@ impl Win {
     fn restore_tab(self: &Rc<Self>) {
         let Some(c) = self.closed.borrow_mut().pop() else { return };
         self.update_restore();
-        let mut panes = c.panes.into_iter();
-        let Some((loc, back, forward)) = panes.next() else { return };
-        let at = c.at.min(self.tabs.borrow().len());
-        self.add_tab(loc, at, false);
-        let Some(tab) = self.tabs.borrow().get(at).cloned() else { return };
-        tab.active_panel().pane.set_history(back, forward);
-        if let Some((loc, back, forward)) = panes.next() {
-            let first = tab.active_panel().pane.clone();
-            let panel = self.new_panel(loc);
-            panel.pane.set_show_hidden(first.show_hidden());
-            let (col, desc) = first.sort_state();
-            panel.pane.set_sort(col, desc);
-            panel.pane.set_view_mode(first.view_mode());
-            panel.pane.set_history(back, forward);
-            tab.split(panel);
-            tab.activate(c.active);
-        }
-        self.update_tab(&tab);
-        self.select(at);
+        self.insert_state(c.state, c.at);
     }
 
     /// „Tab wiederherstellen“ nur anbieten, wenn einer geschlossen wurde (nicht während der Sofortsuche,

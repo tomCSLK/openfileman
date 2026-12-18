@@ -573,6 +573,8 @@ columnview.dm-list > listview > row.dm-drop, gridview.dm-grid > child.dm-drop {
 .dm-tab.dragging { opacity: 0.35; }
 /* Kein Rahmen um die ganze Leiste, solange ein Tab darüber gezogen wird */
 .dm-tabstrip:drop(active) { box-shadow: none; }
+/* Ein Tab, im eigenen Fenster losgelassen, bleibt (9.3): kein Rahmen um das ganze Fenster */
+.dm-tab-home:drop(active) { box-shadow: none; }
 picture.dm-tab-ghost { opacity: 0.9; }
 .dm-drag-count {
   min-width: 20px; min-height: 20px; padding: 0 5px; border-radius: 10px;

@@ -7,6 +7,15 @@ before it were test packages.
 
 ## [Unreleased]
 
+### Added
+
+- Drag a tab out of the window to open it in a new window, like in a browser. History, view, sorting and a split view come along.
+  Dropping it on the tab bar of another openfileman window moves it there. The only tab of a window stays put.
+
+### Changed
+
+- A tab restored with Ctrl+Shift+T keeps the view of each of its panes.
+
 ## [0.6.1] - 2026-12-15
 
 ### Fixed

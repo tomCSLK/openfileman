@@ -51,32 +51,32 @@
     <screenshot type="default">
       <caption>Tabs, folder tree, file list and preview</caption>
       <caption xml:lang="de">Tabs, Ordnerbaum, Dateiliste und Vorschau</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.1/docs/images/main-light.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.2/docs/images/main-light.png</image>
     </screenshot>
     <screenshot>
       <caption>Instant search with filters</caption>
       <caption xml:lang="de">Sofortsuche mit Filtern</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.1/docs/images/search.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.2/docs/images/search.png</image>
     </screenshot>
     <screenshot>
       <caption>Two folders compared side by side</caption>
       <caption xml:lang="de">Zwei Ordner im Vergleich</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.1/docs/images/compare.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.2/docs/images/compare.png</image>
     </screenshot>
     <screenshot>
       <caption>Quick look at a PDF file</caption>
       <caption xml:lang="de">Schnellansicht einer PDF-Datei</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.1/docs/images/quick-look.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.2/docs/images/quick-look.png</image>
     </screenshot>
     <screenshot>
       <caption>Icon view with thumbnails</caption>
       <caption xml:lang="de">Symbolansicht mit Vorschaubildern</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.1/docs/images/icons.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.2/docs/images/icons.png</image>
     </screenshot>
     <screenshot>
       <caption>Dark appearance</caption>
       <caption xml:lang="de">Dunkle Darstellung</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.1/docs/images/main-dark.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.2/docs/images/main-dark.png</image>
     </screenshot>
   </screenshots>
   <branding>
@@ -89,6 +89,13 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.6.2" date="2026-12-18">
+      <url type="details">https://github.com/tomCSLK/openfileman/releases/tag/v0.6.2</url>
+      <description>
+        <p>Drag a tab out of the window to open it in a new window, or onto another openfileman window to move it there. A new tab opens the start folder from the settings.</p>
+        <p xml:lang="de">Einen Tab aus dem Fenster ziehen öffnet ihn in einem neuen Fenster, auf ein anderes openfileman-Fenster gezogen wandert er dorthin. Ein neuer Tab öffnet den Startordner aus den Einstellungen.</p>
+      </description>
+    </release>
     <release version="0.6.1" date="2026-12-15">
       <url type="details">https://github.com/tomCSLK/openfileman/releases/tag/v0.6.1</url>
       <description>

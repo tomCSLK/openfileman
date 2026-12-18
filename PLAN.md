@@ -1162,7 +1162,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
        Schrift 150 %; echte Maus (Tabs ziehen, schließen, Datei auf Tab, Fenster ziehen, Server merken). Bekannt: mit künstlich verlängerten Texten braucht
        der geteilte Vergleich 699 statt 680 px (keine der beiden Sprachen betroffen).
    - 9.3 **Tab aus dem Fenster ziehen öffnet ein neues Fenster** (Wunsch des Nutzers 2026-12-18: „wenn ich einen Tab aus dem Programmfenster
-     rausziehe, passiert einfach nichts“; erwartet wie im Browser). **Umgesetzt 2026-12-18, Test durch den Nutzer offen.**
+     rausziehe, passiert einfach nichts“; erwartet wie im Browser). **Umgesetzt 2026-12-18, erschienen als v0.6.2.**
      - *Verhalten:* Außerhalb aller openfileman-Fenster losgelassen (Schreibtisch, Leiste, anderes Programm), kommt der Tab in ein neues
        Fenster, mit Verlauf, Ansicht, Sortierung, versteckten Dateien und, war er geteilt, beiden Bereichen; im alten Fenster wird der
        rechte Nachbar aktiv. Auf der Tableiste eines anderen openfileman-Fensters losgelassen, wandert er dorthin an die Stelle unter dem
@@ -1187,7 +1187,7 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
        Strg+Umschalt+T bei geteiltem Tab. Nicht geprüft: echtes Zorin mit Leiste unten und mehreren Bildschirmen.
 
    - 9.4 **Neuer Tab öffnet den Startordner** (Wunsch des Nutzers 2026-12-18: „wenn ich einen neuen Tab öffne, ist der selbe Ordner offen
-     wie im bereits offenen; ein neuer Tab soll den vorgegebenen Startordner öffnen“). **Umgesetzt 2026-12-18, Test durch den Nutzer offen.**
+     wie im bereits offenen; ein neuer Tab soll den vorgegebenen Startordner öffnen“). **Umgesetzt 2026-12-18, erschienen als v0.6.2.**
      - *Bisher:* „+“ und Strg+T öffneten den Ordner des aktiven Tabs (wie Nautilus, seit 1.6, Aktion `new-tab` in `window.rs`).
      - *Umsetzung:* „+“ und Strg+T öffnen den Ordner aus Einstellungen → „Neue Fenster öffnen mit“ (persönlicher Ordner, zuletzt
        geöffneter oder eigener; fehlt er, der persönliche Ordner), wie ein neues Fenster. Unverändert: Mittelklick bzw. „In neuem Tab
@@ -1325,5 +1325,8 @@ Adressen der Bilder), `README.md` (Dateiname).
   0.5.3~test3 abgenommen. Nicht geprüft: echter USB-Stick, mehrere Bildschirme, Vorlesen, Suchtreffer über `org.gnome.Nautilus`; sonst offen wie bei 0.5.0.
 - **v0.6.1** (2026-12-15): zwei Fehler behoben (11.1 veraltete Einträge, 11.2 Klick ins Leere), vom Nutzer als Testpaket abgenommen. Nicht geprüft: Klick ins Leere
   in der geteilten Ansicht und im Auswahldialog.
+- **v0.6.2** (2026-12-18): 9.3 (Tab aus dem Fenster ziehen öffnet ein neues Fenster, auf ein anderes Fenster ziehen) und 9.4 (neuer Tab
+  öffnet den Startordner); als Testpaket `0.6.2~test2` vom Nutzer angesehen („viel besser so“), Veröffentlichung auf Ansage. Nicht
+  geprüft: echtes Zorin mit Leiste unten und mehreren Bildschirmen.
 
 Danach: Arbeitsbereiche (noch nicht näher beschrieben) und die Einbindung in die eigene Distro.

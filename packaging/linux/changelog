@@ -1,3 +1,9 @@
+openfileman (0.6.2-1) stable; urgency=medium
+
+  * Drag a tab out of the window to open it in a new window; a new tab opens the start folder. All changes: /usr/share/doc/openfileman/CHANGELOG.md
+
+ -- tomCSLK <tomCSLK@users.noreply.github.com>  Fri, 18 Dec 2026 12:00:00 +0100
+
 openfileman (0.6.1-1) stable; urgency=medium
 
   * The file list shows renamed and changed files at once; a click on an empty spot clears the selection. All changes: /usr/share/doc/openfileman/CHANGELOG.md

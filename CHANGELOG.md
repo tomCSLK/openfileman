@@ -7,6 +7,24 @@ before it were test packages.
 
 ## [Unreleased]
 
+### Added
+
+- On Linux Mint (Cinnamon), openfileman can replace Nemo in the menu and at the pinned panel icon, see Settings > General. Nemo stays
+  installed and still shows the desktop icons.
+
+### Changed
+
+- The settings name the file manager that is really meant ("Files" or "Nemo") instead of always "Files".
+- The switch for the search in the start menu is only shown on desktops that have such a search.
+
+### Fixed
+
+- "Show in folder" on Linux Mint no longer extracts an archive instead of showing it.
+- `openfileman FILE` ended without a window if openfileman was not running yet.
+- openfileman no longer crashes when the session bus goes away, for example at the end of a session.
+- "Open in terminal" finds the terminal on Linux Mint: the one chosen in the Cinnamon settings, otherwise the system's default terminal
+  (`x-terminal-emulator`). Mint's own terminal `velocitty` is supported.
+
 ## [0.6.2] - 2026-12-18
 
 ### Added

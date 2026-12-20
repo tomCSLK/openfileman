@@ -1296,6 +1296,45 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
      Spaltenkopf sortiert und lässt die Auswahl stehen, Rahmen aufziehen wählt aus, Doppelklick auf einen Ordner öffnet ihn. *Nicht geprüft:* geteilte
      Ansicht (derselbe Code je Bereich), Einfachklick-Öffnen, Auswahldialog.
 
+12. **Andere Derivate** (Wunsch des Nutzers 2026-12-20: openfileman soll auch zu anderen Ubuntu-/Debian-Derivaten passen, bisher nur unter Zorin OS 18
+   entwickelt). Erster Prüfrechner: Linux Mint 27, Cinnamon, X11 (GTK 4.22, libadwaita 1.9 mit Mint-Anpassung). Umsetzung je Schritt nach „go“.
+   - *Befund mit 0.6.2 auf Mint 27:* Clippy, Tests und `dev/sandbox-pruefen.sh` (frei) bestanden; Hauptfenster und Einstellungen stimmen auf der echten Anzeige
+     samt Akzentfarbe des Mint-Themas. Unter Broadway fehlt dort die Akzentfarbe (aktiver Reiter, Schalter, blaue Texte unsichtbar): liegt an der Prüfumgebung,
+     Farben deshalb auf der echten Anzeige prüfen.
+   - 12.1 **Absturz, wenn der Sitzungsbus endet**: **umgesetzt 2026-12-20, Test durch den Nutzer offen**. Nicht auf Mint beschränkt.
+     *Ursache:* GLib meldet „Name verloren“ dann ohne Verbindung, gio 0.22.11 (`own_closure`, `vanished_closure`) liest sie trotzdem aus und bricht das Programm ab
+     (SIGABRT). Betroffen: alle vier Dienste (`portal.rs`, `shellsearch.rs`, `service.rs`, `desktop.rs`) und die Beobachtung des Portals im Auswahldialog.
+     *Umgesetzt:* `bus.rs` meldet Namen an und beobachtet sie, ohne die Angaben auszulesen. `gio::bus_own_name` schied aus: es meldet sich erst mit der
+     Hauptschleife an, zu spät gegenüber „Dateien“ unter Zorin.
+     *Geprüft:* neuer Test `bus_endet` (eigener `dbus-daemon`); 0.6.2 und neuer Stand in abgeschotteter Sitzung, Bus beendet: vorher Abbruch, jetzt reguläres Ende (SIGTERM).
+     *Nicht geprüft:* echtes Abmelden, Bus-Ende bei offenem Auswahldialog.
+   - 12.2 **„Im Terminal öffnen“: „Kein Terminal gefunden“**: **umgesetzt 2026-12-20, Test durch den Nutzer offen**.
+     *Ursache:* Mint 27 bringt `velocitty` mit, das in der Liste fehlte; die GNOME-Einstellung nennt dort `xdg-terminal-exec`, das nicht installiert ist.
+     *Umgesetzt:* unter Cinnamon zuerst dessen Einstellung, überall danach `x-terminal-emulator` vor der festen Liste, `velocitty` mit seinen Schaltern
+     (`--working-directory=`, `--`).
+     *Geprüft:* Ordner öffnen und Skript ausführen mit einem Platzhalter, der die Angaben mitschreibt (Cinnamon und eine Oberfläche ohne eigene Einstellung);
+     echtes `velocitty` mit denselben Schaltern. *Nicht geprüft:* Klick im Kontextmenü mit echtem `velocitty`; `xdg-terminal-exec`, wo es installiert ist.
+   - 12.3 **Nemo ersetzen, „Im Ordner anzeigen“** (Wunsch des Nutzers 2026-12-20: die Einstellungen sollen nicht „Dateien“ sagen, wenn Nemo gemeint ist, und Nemo soll
+     sich ersetzen lassen): **umgesetzt 2026-12-20, Test durch den Nutzer offen**.
+     - *Befund:* Nemo heißt im Menü von Mint selbst „Dateien“, daher „Zurück zu „Dateien““. `nemo-desktop` hält `org.freedesktop.FileManager1` ohne Erlaubnis zum Ersetzen,
+       reicht „Im Ordner anzeigen“ aber an die Standardanwendung weiter (die erste Vermutung, es lande bei Nemo, war falsch). Auch Schreibtisch, USB-Sticks und
+       Ortsliste richten sich nach dem Standard. Fest auf `nemo.desktop` zeigen nur Menüeintrag und angeheftetes Symbol.
+     - *Zwei Fehler dabei gefunden:* `nemo-desktop` ruft `openfileman DATEI`, und das entpackte Archive statt sie zu zeigen; lief openfileman noch nicht, endete
+       `openfileman DATEI` sofort ohne Fenster (das Programm hielt sich erst in der Aufgabe selbst am Leben).
+     - *Umgesetzt:* `desktop.rs` kennt zwei Dateimanager (`FILES`, `NEMO`; `rival()` wählt nach der Oberfläche). Für Nemo genügen der unsichtbare Menüeintrag
+       `~/.local/share/applications/nemo.desktop` und die Startdatei für `FileManager1`, beide mit Weiche zurück zu Nemo, falls das Paket fehlt. Entpackt wird
+       beim Öffnen nur noch, wenn openfileman für „Dateien“ einsteht (`answers_for_files`). Alle Texte nennen den gemeinten Dateimanager; kennt
+       openfileman keinen der beiden, fehlt die Zeile „ganz ersetzen“ (Standard werden geht trotzdem).
+     - *Geprüft* im eigenen X-Server (Xephyr) mit echter Maus: Schalter ein, Start über den Nemo-Eintrag, „Zurück zu Nemo“ räumt alles weg; „Im Ordner anzeigen“
+       für eine ZIP mit dem echten `nemo-desktop`, mit und ohne laufendes openfileman. *Nicht geprüft:* angeheftetes Symbol in der echten Cinnamon-Leiste,
+       Abmelden, Entfernen des Pakets, Englisch im Bild, GNOME/Zorin nach dem Umbau (nur Tests).
+     - *Bleibt:* Das Fenster erscheint in der Leiste vermutlich neben dem angehefteten Nemo-Symbol; der Befehl `nemo` öffnet weiter Nemo.
+   - 12.4 **Wirkungslose Schalter und README**: **umgesetzt 2026-12-20, Test durch den Nutzer offen**. „Suche im Startmenü“ erscheint nur noch auf Oberflächen von GNOME;
+     „Zurück zu …“ trägt sie auch dort wieder aus, wo 0.6.2 sie unnötig eingeschaltet hat. README um Linux Mint ergänzt.
+   - *Testpaket* für 12.1 bis 12.4: `0.6.3~test1-1`, gebaut auf Mint 27.
+   - Nächste Dateimanager für „ganz ersetzen“: Caja, Thunar, Dolphin (je Oberfläche erst untersuchen).
+   - Danach möglich: Debian 13, Ubuntu mit GNOME, weitere Oberflächen.
+
 **Vorbereitung auf das öffentliche Repo** (Auftrag des Nutzers 2026-12-13, umgesetzt am selben Tag; Aufbau wie bei den
 Schwesterprojekten): README auf Englisch mit Bildern (`docs/images/`), `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`,
 `THIRD-PARTY-LICENSES.txt` (`dev/third-party-licenses.py`, auch im Paket), `deny.toml`, CI (`.github/workflows/ci.yml`), Vorlagen für

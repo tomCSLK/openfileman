@@ -319,8 +319,18 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
         shell.set_subtitle(&if crate::portal::installed() { tr!("settings-shell-none") } else { tr!("settings-manager-no-package") });
         shell_on.set_sensitive(false);
     }
-    // Auch Startknopf, Leiste und Schreibtisch (10.3)
-    let (replace, replace_on) = switch(tr!("settings-replace"), String::new(), crate::desktop::is_on());
+    // Diese Oberfläche fragt niemanden: dann gibt es hier nichts einzustellen (12.4)
+    shell.set_visible(crate::shellsearch::supported());
+    // Auch Startknopf, Leiste und Schreibtisch (10.3) bzw. unter Cinnamon Menü und Leiste (12.3)
+    let rival = crate::desktop::rival();
+    let rival_name = rival.map(service::name_of_rival).unwrap_or_default();
+    let (replace, replace_on) = switch(tr!("settings-replace", name = rival_name.as_str()), String::new(), crate::desktop::is_on());
+    replace.set_visible(rival.is_some());
+    let replace_sub = if rival == Some(&crate::desktop::NEMO) {
+        tr!("settings-replace-sub-nemo", name = rival_name)
+    } else {
+        tr!("settings-replace-sub", name = rival_name)
+    };
     let own = Rc::new(Cell::new(false));
     let refresh: Rc<dyn Fn()> = {
         let (manager, button, toggle, own) = (manager.downgrade(), button.downgrade(), toggle.downgrade(), own.clone());
@@ -343,9 +353,8 @@ fn general(dialog: &adw::Dialog, window: &adw::ApplicationWindow, notify: &Notif
                 s.set_active(on);
                 s.set_sensitive(on || m.own && crate::desktop::available());
                 r.set_subtitle(&match () {
-                    () if on || m.own && crate::desktop::available() => tr!("settings-replace-sub"),
+                    () if on || m.own && crate::desktop::available() => replace_sub.clone(),
                     () if !crate::portal::installed() => tr!("settings-manager-no-package"),
-                    () if !crate::desktop::available() => tr!("settings-replace-none"),
                     () => tr!("settings-replace-first"),
                 });
             }

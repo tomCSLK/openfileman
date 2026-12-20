@@ -68,7 +68,7 @@ pub fn start(app: &adw::Application) {
 fn register(app: &adw::Application) -> Result<(), glib::Error> {
     let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)?;
     serve_at(&bus, app, PATH)?;
-    gio::bus_own_name_on_connection(&bus, NAME, gio::BusNameOwnerFlags::NONE, |_, _| (), |_, _| ());
+    crate::bus::own(&bus, NAME, gio::BusNameOwnerFlags::NONE, || (), || ());
     Ok(())
 }
 
@@ -260,9 +260,18 @@ fn list(s: &gio::Settings, key: &str) -> Vec<String> {
     s.strv(key).iter().map(|v| v.to_string()).collect()
 }
 
+/// Fragt diese Oberfläche Suchanbieter? Die Einstellungen von GNOME gibt es auch unter Cinnamon, sie bewirken dort nur nichts.
+pub fn supported() -> bool {
+    asks_providers(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default()) && gnome().is_some()
+}
+
+fn asks_providers(desktop: &str) -> bool {
+    desktop.is_empty() || desktop.split(':').any(|d| d.eq_ignore_ascii_case("GNOME"))
+}
+
 /// Ist das Paket da, und gibt es die Suche von GNOME?
 pub fn installed() -> bool {
-    Path::new(INI_FILE).is_file() && gnome().is_some()
+    Path::new(INI_FILE).is_file() && supported()
 }
 
 pub fn is_on() -> bool {
@@ -338,6 +347,12 @@ impl Lists {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oberflaechen() {
+        assert!(asks_providers("zorin:GNOME") && asks_providers("ubuntu:GNOME") && asks_providers(""));
+        assert!(!asks_providers("X-Cinnamon") && !asks_providers("XFCE"));
+    }
 
     fn v(l: &[&str]) -> Vec<String> {
         l.iter().map(|s| s.to_string()).collect()

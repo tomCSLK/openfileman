@@ -47,7 +47,7 @@ thread_local! {
 struct Announced {
     bus: gio::DBusConnection,
     object: gio::RegistrationId,
-    name: gio::OwnerId,
+    name: crate::bus::Owned,
 }
 
 /// Läuft openfileman weiter, wenn kein Fenster mehr offen ist?
@@ -120,20 +120,20 @@ pub fn announce(app: &adw::Application) {
         Err(e) => return eprintln!("„Im Ordner anzeigen“ nicht verfügbar: {e}"),
     };
     let log = |what: &'static str| {
-        move |_: gio::DBusConnection, _: &str| {
+        move || {
             if std::env::var_os("DM_ZEIT").is_some() {
                 eprintln!("{NAME}: {what}");
             }
         }
     };
-    let name = gio::bus_own_name_on_connection(&bus, NAME, gio::BusNameOwnerFlags::REPLACE, log("übernommen"), log("hält ein anderes Programm"));
+    let name = crate::bus::own(&bus, NAME, gio::BusNameOwnerFlags::REPLACE, log("übernommen"), log("hält ein anderes Programm"));
     ANNOUNCED.with(|a| a.replace(Some(Announced { bus, object, name })));
 }
 
 /// Dienst abmelden; „Dateien“ rückt nach.
 fn withdraw() {
     if let Some(a) = ANNOUNCED.with(|a| a.take()) {
-        gio::bus_unown_name(a.name);
+        a.name.release();
         let _ = a.bus.unregister_object(a.object);
     }
 }
@@ -265,7 +265,10 @@ pub(crate) fn show_folders(app: &adw::Application, files: Vec<gio::File>, id: &s
 /// Ordner der Dateien öffnen und die Dateien darin markieren.
 pub(crate) fn show_items(app: &adw::Application, files: Vec<gio::File>, id: &str) {
     let (app, id) = (app.clone(), id.to_string());
+    // Ohne Fenster endete das Programm, bevor die Aufgabe drankommt
+    let hold = app.hold();
     glib::spawn_future_local(async move {
+        let _hold = hold;
         let mut places: Vec<crate::window::Place> = Vec::new();
         for f in files {
             // Die Wurzel hat keinen Ordner über sich: dann sie selbst zeigen
@@ -348,7 +351,6 @@ fn sync_autostart(on: bool) {
 // ─── Standard-Dateimanager (6.4) ───
 
 const FOLDER: &str = "inode/directory";
-const NAUTILUS: &str = "org.gnome.Nautilus.desktop";
 
 fn own_id() -> String {
     format!("{}.desktop", crate::APP_ID)
@@ -366,19 +368,29 @@ pub struct Manager {
     pub installed: bool,
 }
 
+/// Name eines Dateimanagers. Nemo nennt sich im Menü nur „Dateien“ (wie der von GNOME), hier soll klar sein, wer gemeint ist.
+fn name_of(app: &gio::AppInfo) -> String {
+    if app.id().is_some_and(|i| i == crate::desktop::NEMO.id) { "Nemo".into() } else { app.display_name().to_string() }
+}
+
+/// Name eines Dateimanagers, den openfileman ganz ersetzen kann
+pub fn name_of_rival(rival: &crate::desktop::Rival) -> String {
+    app_by_id(rival.id).map_or_else(|| tr!("settings-manager-files"), |a| name_of(&a))
+}
+
 pub fn manager() -> Manager {
     let current = gio::AppInfo::default_for_type(FOLDER, false);
     let own = current.as_ref().and_then(|a| a.id()).is_some_and(|i| i == own_id().as_str());
     let other = if own { previous() } else { current };
-    let other = other.map_or_else(|| tr!("settings-manager-files"), |a| a.display_name().to_string());
+    let other = other.map_or_else(|| tr!("settings-manager-files"), |a| name_of(&a));
     Manager { own, other, installed: own || app_by_id(&own_id()).is_some() }
 }
 
-/// Wohin „Zurück“ führt: der gemerkte Dateimanager, sonst „Dateien“, sonst irgendeiner für Ordner.
+/// Wohin „Zurück“ führt: der gemerkte Dateimanager, sonst der dieser Oberfläche, sonst irgendeiner für Ordner.
 fn previous() -> Option<gio::AppInfo> {
     let kept = crate::settings::get().previous_manager;
     let others = || gio::AppInfo::all_for_type(FOLDER).into_iter().find(|a| a.id().is_none_or(|i| i != own_id().as_str()));
-    Some(kept).filter(|k| !k.is_empty()).and_then(|k| app_by_id(&k)).or_else(|| app_by_id(NAUTILUS)).or_else(others)
+    Some(kept).filter(|k| !k.is_empty()).and_then(|k| app_by_id(&k)).or_else(|| app_by_id(crate::desktop::rival()?.id)).or_else(others)
 }
 
 /// openfileman als Standard eintragen bzw. den vorigen wieder; der Hintergrundbetrieb geht mit.
@@ -402,8 +414,8 @@ pub fn set_manager(app: &adw::Application, own: bool) -> Result<(), String> {
     if crate::portal::installed() && crate::portal::is_on() != own {
         crate::portal::set(own)?;
     }
-    // Ebenso die Dateisuche im Startmenü (10.2)
-    if crate::shellsearch::installed() && crate::shellsearch::is_on() != own {
+    // Ebenso die Dateisuche im Startmenü (10.2); ausschalten auch dort, wo sie nichts bewirkt (bis 0.6.2 ging sie unter Cinnamon mit an)
+    if (crate::shellsearch::installed() || !own) && crate::shellsearch::is_on() != own {
         crate::shellsearch::set(own)?;
     }
     set_background(app, own)

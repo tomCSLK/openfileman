@@ -8,6 +8,10 @@
 //! Eingeschaltet ist es, wenn die Startdateien im Ordner des Nutzers liegen ([`files`]): sie gehen denen des Systems vor, und
 //! D-Bus startet openfileman statt „Dateien“, wenn es nicht läuft. Läuft „Dateien“ beim Umschalten noch, rückt openfileman
 //! nach, sobald es endet.
+//!
+//! Unter Cinnamon geht es um Nemo (12.3), und da genügt weniger: Schreibtisch, USB-Sticks und Ortsliste richten sich nach der
+//! Standardanwendung. Fest auf Nemo zeigen nur der Menüeintrag und das angeheftete Symbol in der Leiste, beide über
+//! `nemo.desktop`. Den Schreibtisch zeichnet weiter `nemo-desktop`. Welcher Dateimanager gemeint ist, sagt [`rival`].
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -64,13 +68,13 @@ struct Held {
     bus: gio::DBusConnection,
     objects: Vec<gio::RegistrationId>,
     actions: Option<gio::ActionGroupExportId>,
-    names: Vec<gio::OwnerId>,
+    names: Vec<crate::bus::Owned>,
 }
 
 impl Held {
     fn release(self) {
         for n in self.names {
-            gio::bus_unown_name(n);
+            n.release();
         }
         for o in self.objects {
             let _ = self.bus.unregister_object(o);
@@ -81,9 +85,9 @@ impl Held {
     }
 }
 
-/// Anmelden, wenn es eingeschaltet ist. Geht wie `service::announce` schon vor GTK; Aufrufe warten auf die Hauptschleife.
+/// Anmelden, wenn „Dateien“ ersetzt ist (Nemo braucht das nicht). Geht wie `service::announce` schon vor GTK; Aufrufe warten auf die Hauptschleife.
 pub fn announce(app: &adw::Application) {
-    if std::env::var_os("DM_SCHNAPPSCHUSS").is_some() || HELD.with(|h| h.borrow().is_some()) || !is_on() {
+    if std::env::var_os("DM_SCHNAPPSCHUSS").is_some() || HELD.with(|h| h.borrow().is_some()) || !answers_for_files() {
         return;
     }
     match register(app) {
@@ -94,9 +98,11 @@ pub fn announce(app: &adw::Application) {
 
 /// Beim Start (GTK ist bereit).
 pub fn start(app: &adw::Application) {
-    if std::env::var_os("DM_SCHNAPPSCHUSS").is_none() && is_on() {
+    if std::env::var_os("DM_SCHNAPPSCHUSS").is_none()
+        && let Some(r) = replaced()
+    {
         // Die Startdateien kann eine ältere Fassung geschrieben haben
-        match write(&glib::user_data_dir(), Path::new(SYSTEM)) {
+        match write(r, &glib::user_data_dir(), Path::new(SYSTEM)) {
             Ok(true) => reload(),
             Ok(false) => (),
             Err(e) => eprintln!("{e}"),
@@ -158,13 +164,13 @@ fn register(app: &adw::Application) -> Result<Held, glib::Error> {
     // eine ältere an
     for name in [NAME, PREVIEWER] {
         let log = |what: &'static str| {
-            move |_: gio::DBusConnection, _: &str| {
+            move || {
                 if std::env::var_os("DM_ZEIT").is_some() {
                     eprintln!("{name}: {what}");
                 }
             }
         };
-        held.names.push(gio::bus_own_name_on_connection(
+        held.names.push(crate::bus::own(
             &bus,
             name,
             gio::BusNameOwnerFlags::NONE,
@@ -289,8 +295,10 @@ pub fn open(app: &adw::Application, files: Vec<gio::File>, id: &str, extract: bo
         return crate::window::open_for(app, &[], id);
     }
     let (app, id) = (app.clone(), id.to_string());
+    // Schon hier: ohne Fenster endete das Programm, bevor die Aufgabe drankommt
+    let hold = app.hold();
     glib::spawn_future_local(async move {
-        let _hold = app.hold();
+        let _hold = hold;
         let (mut dirs, mut items, mut archives) = (Vec::new(), Vec::new(), Vec::new());
         for f in files {
             let info = f.query_info_future("standard::type,standard::content-type", gio::FileQueryInfoFlags::NONE, glib::Priority::DEFAULT).await;
@@ -321,19 +329,53 @@ const PROGRAM: &str = "/usr/bin/openfileman";
 const SYSTEM: &str = "/usr/share";
 /// Erste Zeile unserer Dateien; andere fassen wir nicht an
 const MARK: &str = "# Written by openfileman (Settings > General). Safe to delete.";
-/// Dienst, Datei des Systems dazu und was startet, wenn es openfileman nicht mehr gibt
-const SERVICES: [(&str, &str); 3] = [
-    (NAME, "/usr/bin/nautilus --gapplication-service"),
-    ("org.freedesktop.FileManager1", "/usr/bin/nautilus --gapplication-service"),
-    (PREVIEWER, "/usr/libexec/org.gnome.NautilusPreviewer"),
-];
+
+/// Ein Dateimanager, den openfileman ganz ersetzen kann
+#[derive(Debug, PartialEq)]
+pub struct Rival {
+    /// Menüeintrag
+    pub id: &'static str,
+    /// Dienste und was startet, wenn es openfileman nicht mehr gibt
+    services: &'static [(&'static str, &'static str)],
+    /// Befehl im Menüeintrag, wenn es openfileman nicht mehr gibt; `None`: der Eintrag startet über D-Bus
+    otherwise: Option<&'static str>,
+}
+
+/// „Dateien“ von GNOME und Zorin
+pub const FILES: Rival = Rival {
+    id: "org.gnome.Nautilus.desktop",
+    services: &[
+        (NAME, "/usr/bin/nautilus --gapplication-service"),
+        ("org.freedesktop.FileManager1", "/usr/bin/nautilus --gapplication-service"),
+        (PREVIEWER, "/usr/libexec/org.gnome.NautilusPreviewer"),
+    ],
+    otherwise: None,
+};
+
+/// Nemo von Cinnamon
+pub const NEMO: Rival = Rival {
+    id: "nemo.desktop",
+    services: &[("org.freedesktop.FileManager1", "/usr/bin/nemo --no-default-window")],
+    otherwise: Some("/usr/bin/nemo"),
+};
+
+/// Der Dateimanager dieser Oberfläche zuerst. Auf anderen Oberflächen kann trotzdem einer der beiden eingerichtet sein.
+fn rivals(desktop: &str) -> [&'static Rival; 2] {
+    if desktop.split(':').any(|d| d.eq_ignore_ascii_case("X-Cinnamon")) { [&NEMO, &FILES] } else { [&FILES, &NEMO] }
+}
+
+/// Wen openfileman hier ganz ersetzt oder ersetzen könnte; `None`: keinen, den es dafür gut genug kennt.
+pub fn rival() -> Option<&'static Rival> {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    replaced().or_else(|| rivals(&desktop).into_iter().find(|r| menu_file(Path::new(SYSTEM), r).is_file()))
+}
 
 fn service_file(data: &Path, name: &str) -> PathBuf {
     data.join("dbus-1/services").join(format!("{name}.service"))
 }
 
-fn menu_file(data: &Path) -> PathBuf {
-    data.join("applications").join(format!("{NAME}.desktop"))
+fn menu_file(data: &Path, rival: &Rival) -> PathBuf {
+    data.join("applications").join(rival.id)
 }
 
 fn service_text(name: &str, otherwise: &str) -> String {
@@ -344,9 +386,9 @@ Exec=/bin/sh -c '[ -x {PROGRAM} ] && exec {PROGRAM} --gapplication-service; exec
     )
 }
 
-/// Menüeintrag von „Dateien“ mit seinem Namen, aber unsichtbar und mit openfileman dahinter. Die Leiste und das Symbol für
+/// Menüeintrag des anderen mit seinem Namen, aber unsichtbar und mit openfileman dahinter. Die Leiste und das Symbol für
 /// USB-Sticks suchen ihn unter seiner Kennung.
-fn menu_text(system: &str) -> String {
+fn menu_text(rival: &Rival, system: &str) -> String {
     let keep = |l: &&str| {
         let key = l.split(['=', '[']).next().unwrap_or_default().trim();
         // Ubuntu und Zorin übersetzen den Namen über einen eigenen Katalog statt mit `Name[de]`
@@ -355,20 +397,36 @@ fn menu_text(system: &str) -> String {
     let group = system.lines().skip_while(|l| l.trim() != "[Desktop Entry]").skip(1).take_while(|l| !l.starts_with('['));
     let names: Vec<&str> = group.filter(keep).collect();
     let names = names.join("\n");
-    // Gestartet wird über D-Bus, also über `open`; `Exec` ist nur für Programme, die das nicht können
-    format!("{MARK}\n[Desktop Entry]\nType=Application\n{names}\nExec={PROGRAM} %U\nDBusActivatable=true\nStartupNotify=true\nNoDisplay=true\n")
+    let start = match rival.otherwise {
+        // Gestartet wird über D-Bus, also über `open`; `Exec` ist nur für Programme, die das nicht können
+        None => format!("Exec={PROGRAM} %U\nDBusActivatable=true"),
+        // Wie bei den Diensten: ohne openfileman startet wieder der andere
+        Some(o) => format!("Exec=/bin/sh -c '[ -x {PROGRAM} ] && exec {PROGRAM} \"$@\"; exec {o} \"$@\"' sh %U"),
+    };
+    format!("{MARK}\n[Desktop Entry]\nType=Application\n{names}\n{start}\nStartupNotify=true\nNoDisplay=true\n")
 }
 
 fn ours(file: &Path) -> bool {
     std::fs::read_to_string(file).is_ok_and(|t| t.starts_with(MARK))
 }
 
-/// Lässt es sich hier einschalten? Nur mit dem Paket und mit „Dateien“, sonst gibt es nichts zu ersetzen.
+/// Lässt es sich hier einschalten? Nur mit dem Paket und mit einem bekannten Dateimanager, sonst gibt es nichts zu ersetzen.
 pub fn available() -> bool {
-    crate::portal::installed() && Path::new(PROGRAM).is_file() && service_file(Path::new(SYSTEM), NAME).is_file()
+    crate::portal::installed() && Path::new(PROGRAM).is_file() && rival().is_some()
+}
+
+/// Wen openfileman gerade ersetzt, erkennbar an der Startdatei bzw. (Nemo) am Menüeintrag
+fn replaced() -> Option<&'static Rival> {
+    let data = glib::user_data_dir();
+    if answers_for_files() { Some(&FILES) } else { ours(&menu_file(&data, &NEMO)).then_some(&NEMO) }
 }
 
 pub fn is_on() -> bool {
+    replaced().is_some()
+}
+
+/// Steht openfileman für „Dateien“ ein? Dann ist es auch die Anwendung für Archive, ein Doppelklick entpackt sie.
+pub fn answers_for_files() -> bool {
     ours(&service_file(&glib::user_data_dir(), NAME))
 }
 
@@ -376,7 +434,8 @@ pub fn is_on() -> bool {
 pub fn set(app: &adw::Application, on: bool) -> Result<(), String> {
     let data = glib::user_data_dir();
     if on {
-        write(&data, Path::new(SYSTEM))?;
+        let rival = rival().ok_or_else(|| tr!("settings-manager-none"))?;
+        write(rival, &data, Path::new(SYSTEM))?;
         reload();
         // Antworten kann nur, was läuft
         service::set_background(app, true)?;
@@ -392,21 +451,21 @@ pub fn set(app: &adw::Application, on: bool) -> Result<(), String> {
 }
 
 /// `true`: es hat sich etwas geändert.
-fn write(data: &Path, system: &Path) -> Result<bool, String> {
+fn write(rival: &Rival, data: &Path, system: &Path) -> Result<bool, String> {
     let failed = |e: io::Error| tr!("settings-replace-failed", error = e.to_string());
     let mut files: HashMap<PathBuf, String> = HashMap::new();
-    for (name, otherwise) in SERVICES {
+    for (name, otherwise) in rival.services {
         let file = service_file(data, name);
         if file.exists() && !ours(&file) {
             return Err(tr!("settings-replace-foreign", file = file.display().to_string()));
         }
         files.insert(file, service_text(name, otherwise));
     }
-    // Einen selbst geänderten Menüeintrag lassen wir stehen; ohne unseren bleibt „Dateien“ nur im Menü
-    let menu = menu_file(data);
+    // Einen selbst geänderten Menüeintrag lassen wir stehen; ohne unseren bleibt der andere nur im Menü
+    let menu = menu_file(data, rival);
     if !menu.exists() || ours(&menu) {
-        let text = std::fs::read_to_string(menu_file(system)).unwrap_or_default();
-        files.insert(menu, menu_text(&text));
+        let text = std::fs::read_to_string(menu_file(system, rival)).unwrap_or_default();
+        files.insert(menu, menu_text(rival, &text));
     }
     files.retain(|f, text| std::fs::read_to_string(f).ok().as_ref() != Some(text));
     let changed = !files.is_empty();
@@ -421,7 +480,8 @@ fn write(data: &Path, system: &Path) -> Result<bool, String> {
 }
 
 fn remove(data: &Path) -> Result<(), String> {
-    let files = SERVICES.iter().map(|(name, _)| service_file(data, name)).chain([menu_file(data)]);
+    // Der Dienst `FileManager1` steht bei beiden, deshalb kann er beim zweiten Mal schon weg sein
+    let files = [&FILES, &NEMO].into_iter().flat_map(|r| r.services.iter().map(|(name, _)| service_file(data, name)).chain([menu_file(data, r)]));
     for f in files.filter(|f| ours(f)) {
         std::fs::remove_file(&f).map_err(|e| tr!("settings-replace-failed", error = e.to_string()))?;
     }
@@ -452,12 +512,12 @@ fn reload() {
 mod tests {
     use super::*;
 
-    const FILES: &str = "[Desktop Entry]\nName=Files\nName[de]=Dateien\nExec=nautilus --new-window %U\nIcon=org.gnome.Nautilus\n\
+    const ENTRY: &str = "[Desktop Entry]\nName=Files\nName[de]=Dateien\nExec=nautilus --new-window %U\nIcon=org.gnome.Nautilus\n\
 DBusActivatable=true\nX-Ubuntu-Gettext-Domain=nautilus\nMimeType=inode/directory;\nActions=new-window;\n\n[Desktop Action new-window]\nName=New Window\nExec=nautilus\n";
 
     #[test]
     fn menueeintrag() {
-        let t = menu_text(FILES);
+        let t = menu_text(&FILES, ENTRY);
         assert!(t.contains("\nName[de]=Dateien\n") && t.contains("\nMimeType=inode/directory;\n") && t.contains("\nNoDisplay=true\n"), "{t}");
         assert!(t.contains("\nExec=/usr/bin/openfileman %U\n") && t.contains("\nX-Ubuntu-Gettext-Domain=nautilus\n"));
         assert!(!t.contains("nautilus ") && !t.contains("New Window") && !t.contains("Actions"));
@@ -468,24 +528,51 @@ DBusActivatable=true\nX-Ubuntu-Gettext-Domain=nautilus\nMimeType=inode/directory
         let dir = tempfile::tempdir().unwrap();
         let (data, system) = (dir.path().join("data"), dir.path().join("system"));
         std::fs::create_dir_all(system.join("applications")).unwrap();
-        std::fs::write(menu_file(&system), FILES).unwrap();
-        assert!(write(&data, &system).unwrap());
-        assert!(!write(&data, &system).unwrap());
-        assert!(ours(&service_file(&data, NAME)) && ours(&menu_file(&data)));
+        std::fs::write(menu_file(&system, &FILES), ENTRY).unwrap();
+        assert!(write(&FILES, &data, &system).unwrap());
+        assert!(!write(&FILES, &data, &system).unwrap());
+        assert!(ours(&service_file(&data, NAME)) && ours(&menu_file(&data, &FILES)));
         let text = std::fs::read_to_string(service_file(&data, PREVIEWER)).unwrap();
         assert!(text.contains("\nName=org.gnome.NautilusPreviewer\n") && text.ends_with("exec /usr/libexec/org.gnome.NautilusPreviewer'\n"));
         remove(&data).unwrap();
-        assert!(!service_file(&data, NAME).exists() && !menu_file(&data).exists());
+        assert!(!service_file(&data, NAME).exists() && !menu_file(&data, &FILES).exists());
 
         // Fremdes bleibt
-        std::fs::write(menu_file(&data), "eigener Eintrag").unwrap();
-        write(&data, &system).unwrap();
+        std::fs::write(menu_file(&data, &FILES), "eigener Eintrag").unwrap();
+        write(&FILES, &data, &system).unwrap();
         remove(&data).unwrap();
-        assert_eq!(std::fs::read_to_string(menu_file(&data)).unwrap(), "eigener Eintrag");
+        assert_eq!(std::fs::read_to_string(menu_file(&data, &FILES)).unwrap(), "eigener Eintrag");
         std::fs::write(service_file(&data, NAME), "eigener Dienst").unwrap();
-        assert!(write(&data, &system).is_err());
+        assert!(write(&FILES, &data, &system).is_err());
         assert!(!service_file(&data, PREVIEWER).exists());
         assert_eq!(std::fs::read_to_string(service_file(&data, NAME)).unwrap(), "eigener Dienst");
+    }
+
+    #[test]
+    fn nemo_ersetzen() {
+        let dir = tempfile::tempdir().unwrap();
+        let (data, system) = (dir.path().join("data"), dir.path().join("system"));
+        std::fs::create_dir_all(system.join("applications")).unwrap();
+        let entry = "[Desktop Entry]\nName=Files\nName[de]=Dateien\nExec=nemo %U\nIcon=folder\nActions=open-home;\n\n[Desktop Action open-home]\nExec=nemo %U\n";
+        std::fs::write(menu_file(&system, &NEMO), entry).unwrap();
+        assert!(write(&NEMO, &data, &system).unwrap());
+        let text = std::fs::read_to_string(menu_file(&data, &NEMO)).unwrap();
+        // Über D-Bus ließe es sich nicht starten, `nemo` ist kein gültiger Name dafür
+        assert!(text.contains("\nNoDisplay=true\n") && !text.contains("DBusActivatable") && !text.contains("Actions"), "{text}");
+        let exec = text.lines().find_map(|l| l.strip_prefix("Exec=")).unwrap().replace("%U", "'/tmp/a b' /tmp/c");
+        let argv = glib::shell_parse_argv(&exec).unwrap();
+        assert_eq!(argv[..2], ["/bin/sh", "-c"]);
+        assert_eq!(argv[3..], ["sh", "/tmp/a b", "/tmp/c"]);
+        assert!(service_file(&data, "org.freedesktop.FileManager1").exists() && !service_file(&data, NAME).exists());
+        remove(&data).unwrap();
+        assert!(!menu_file(&data, &NEMO).exists() && !service_file(&data, "org.freedesktop.FileManager1").exists());
+    }
+
+    #[test]
+    fn dateimanager_der_oberflaeche() {
+        assert_eq!(rivals("X-Cinnamon")[0], &NEMO);
+        assert_eq!(rivals("zorin:GNOME")[0], &FILES);
+        assert_eq!(rivals("")[0], &FILES);
     }
 
     #[test]

@@ -36,24 +36,25 @@ settings-progress-sub = Opens when copying, moving, extracting or compressing ta
 settings-group-manager = Default file manager
 settings-manager-own = openfileman is the default
 settings-manager-own-sub = Folders, USB drives, the trash and Super+E open openfileman
-# $name: the other file manager, e.g. "Files"
+# $name: the other file manager, e.g. "Files" or "Nemo"
 settings-manager-back = Back to “{ $name }”
 settings-manager-other = “{ $name }” is the default
 settings-manager-other-sub = With openfileman, folders, USB drives, the trash and Super+E open here. “{ $name }” stays installed.
 settings-manager-no-package = Switching is only possible when openfileman is installed as a package
 settings-manager-use = Use openfileman
-# Name of the GNOME file manager if the system does not give one
-settings-manager-files = Files
-settings-replace = Replace “Files” completely
-settings-replace-sub = The start button, the taskbar, the USB icon and the desktop use openfileman as well. “Files” stays installed, but it is gone from the menu and cannot be opened in the meantime.
+# Stands in for the name if the system does not give another file manager
+settings-manager-files = File manager
+# $name in the next texts: the file manager of the desktop, "Files" (GNOME, Zorin) or "Nemo" (Cinnamon)
+settings-replace = Replace “{ $name }” completely
+settings-replace-sub = The start button, the taskbar, the USB icon and the desktop use openfileman as well. “{ $name }” stays installed, but it is gone from the menu and cannot be opened in the meantime.
+settings-replace-sub-nemo = The pinned icon in the panel opens openfileman as well. “{ $name }” is gone from the menu, but it stays installed and still shows the desktop icons.
 settings-replace-first = Only possible when openfileman is the default
-settings-replace-none = “Files” is not set up on this system
 settings-background = Ready in the background
 settings-background-sub = “Show in folder” in browsers and other programs opens openfileman. Starts when you log in and needs about 50 MB of memory without a window, 170 MB with the search index.
 settings-choose = File chooser for the whole system
 settings-choose-sub = Browsers and other programs show the openfileman window when you pick or save files, otherwise the one of the system
 settings-shell = Search in the start menu
-settings-shell-sub = openfileman finds and opens files in the start menu and the overview, otherwise “Files” does. Needs the search index.
+settings-shell-sub = openfileman finds and opens files in the start menu and the overview, otherwise the file manager of the system does. Needs the search index.
 
 ## Messages when switching fails ($error: message from the system)
 
@@ -63,7 +64,7 @@ settings-manager-none = No other file manager found
 settings-choose-failed = The file chooser could not be switched: { $error }
 settings-shell-none = This desktop has no GNOME-style search
 settings-shell-failed = The search in the start menu could not be switched: { $error }
-settings-replace-failed = “Files” could not be replaced: { $error }
+settings-replace-failed = The other file manager could not be replaced: { $error }
 # $file: path
 settings-replace-foreign = There already is a custom file { $file }
 settings-autostart-failed = Autostart ({ $file }): { $error }

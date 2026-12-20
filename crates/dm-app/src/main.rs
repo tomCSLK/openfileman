@@ -5,6 +5,7 @@
 
 mod access;
 mod archivepage;
+mod bus;
 mod chooser;
 mod compare;
 mod connect;
@@ -108,10 +109,11 @@ fn main() -> glib::ExitCode {
         fileops::shutdown();
     });
     // Mehrere Angaben: ein Fenster mit je einem Tab. Dateien statt Ordnern kommen von Programmen, die openfileman über den
-    // Menüeintrag von „Dateien“ starten (10.3)
+    // Menüeintrag von „Dateien“ starten (10.3), und vom Schreibtisch von Cinnamon bei „Im Ordner anzeigen“ (12.3): entpackt wird
+    // deshalb nur anstelle von „Dateien“
     app.connect_open(|app, files, _| {
         if files.iter().all(|f| f.is_native() && f.path().is_some_and(|p| p.is_file())) {
-            desktop::open(app, files.to_vec(), "", true);
+            desktop::open(app, files.to_vec(), "", desktop::answers_for_files());
         } else {
             window::open(app, files);
         }

@@ -19,7 +19,7 @@ fn workdir_args(program: &str, dir: &Path) -> Vec<String> {
     let name = Path::new(program).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     match name.as_str() {
         n if n.starts_with("gnome-terminal") => vec![format!("--working-directory={d}")],
-        "kgx" | "ptyxis" | "tilix" | "xfce4-terminal" | "mate-terminal" => vec![format!("--working-directory={d}")],
+        "kgx" | "ptyxis" | "tilix" | "xfce4-terminal" | "mate-terminal" | "velocitty" => vec![format!("--working-directory={d}")],
         "konsole" => vec!["--workdir".into(), d.into_owned()],
         _ => Vec::new(),
     }
@@ -32,21 +32,30 @@ fn which(program: &str) -> Option<PathBuf> {
     std::env::var_os("PATH")?.to_str()?.split(':').map(|d| Path::new(d).join(program)).find(|p| p.is_file())
 }
 
-/// Das eingestellte Terminal: `DM_TERMINAL`, sonst die GNOME-Einstellung (unter Debian/Zorin meist
-/// `x-terminal-emulator`, das auf das eigentliche Programm zeigt), sonst das erste bekannte vorhandene.
+/// Wo die Oberfläche ihr Terminal nennt. Unter Cinnamon gibt es auch die GNOME-Einstellung, sie kommt dort erst danach.
+fn terminal_schemas(desktop: &str) -> &'static [&'static str] {
+    const GNOME: &str = "org.gnome.desktop.default-applications.terminal";
+    const CINNAMON: &str = "org.cinnamon.desktop.default-applications.terminal";
+    if desktop.split(':').any(|d| d.eq_ignore_ascii_case("X-Cinnamon")) { &[CINNAMON, GNOME] } else { &[GNOME] }
+}
+
+/// Das eingestellte Terminal: `DM_TERMINAL`, sonst die Einstellung der Oberfläche, sonst `x-terminal-emulator` (Vorgabe von
+/// Debian, zeigt auf das eigentliche Programm), sonst das erste bekannte vorhandene.
 fn terminal() -> Option<PathBuf> {
     if let Some(t) = std::env::var_os("DM_TERMINAL") {
         return which(&t.to_string_lossy());
     }
-    let schema = "org.gnome.desktop.default-applications.terminal";
-    let configured = gio::SettingsSchemaSource::default()
-        .and_then(|s| s.lookup(schema, true))
-        .map(|_| gio::Settings::new(schema).string("exec").to_string())
-        .filter(|s| !s.is_empty());
+    let source = gio::SettingsSchemaSource::default();
+    let configured: Vec<String> = terminal_schemas(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())
+        .iter()
+        .filter(|schema| source.as_ref().is_some_and(|s| s.lookup(schema, true).is_some()))
+        .map(|schema| gio::Settings::new(schema).string("exec").to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
     configured
         .iter()
         .map(String::as_str)
-        .chain(["gnome-terminal", "kgx", "ptyxis", "konsole", "xfce4-terminal", "tilix", "mate-terminal", "xterm"])
+        .chain(["x-terminal-emulator", "gnome-terminal", "kgx", "ptyxis", "konsole", "xfce4-terminal", "tilix", "mate-terminal", "velocitty", "xterm"])
         .find_map(which)
         // x-terminal-emulator ist eine Verknüpfung (Alternativen); das Ziel verrät, welche Schalter gehen
         .map(|p| std::fs::canonicalize(&p).unwrap_or(p))
@@ -62,7 +71,7 @@ fn exec_args(program: &str) -> &'static [&'static str] {
     let name = Path::new(program).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     match name.as_str() {
         n if n.starts_with("gnome-terminal") => &["--"],
-        "kgx" | "ptyxis" => &["--"],
+        "kgx" | "ptyxis" | "velocitty" => &["--"],
         "xfce4-terminal" | "mate-terminal" => &["-x"],
         _ => &["-e"],
     }
@@ -277,6 +286,15 @@ mod tests {
         assert!(text.starts_with("Hallo\n") && text.contains("Code 3"), "{text}");
         assert_eq!(exec_args("/usr/bin/gnome-terminal"), ["--"]);
         assert_eq!(exec_args("xterm"), ["-e"]);
+        assert_eq!(exec_args("/usr/bin/velocitty"), ["--"]);
+        assert_eq!(workdir_args("/usr/bin/velocitty", Path::new("/a b")), ["--working-directory=/a b"]);
+    }
+
+    #[test]
+    fn terminal_der_oberflaeche() {
+        assert!(terminal_schemas("X-Cinnamon")[0].starts_with("org.cinnamon."));
+        assert_eq!(terminal_schemas("zorin:GNOME"), ["org.gnome.desktop.default-applications.terminal"]);
+        assert_eq!(terminal_schemas(""), terminal_schemas("GNOME"));
     }
 
     #[test]

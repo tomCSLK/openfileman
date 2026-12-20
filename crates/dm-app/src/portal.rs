@@ -96,7 +96,7 @@ fn register() -> Result<(), glib::Error> {
             glib::MainContext::default().invoke(move || receive(w));
         })
         .build()?;
-    gio::bus_own_name_on_connection(&bus, NAME, gio::BusNameOwnerFlags::NONE, |_, _| (), |_, _| ());
+    crate::bus::own(&bus, NAME, gio::BusNameOwnerFlags::NONE, || (), || ());
     Ok(())
 }
 
@@ -245,7 +245,7 @@ fn serve(app: &adw::Application, bus: &gio::DBusConnection, sender: &str, reques
         .build()
         .ok();
     // Das Portal ist weg: dann wartet niemand mehr auf die Antwort
-    let watch = gio::bus_watch_name_on_connection(bus, sender, gio::BusNameWatcherFlags::NONE, |_, _, _| (), move |_, _| cancel());
+    let watch = crate::bus::on_vanished(bus, sender, move || cancel());
     let cleanup = {
         let bus = bus.clone();
         let state = RefCell::new(Some((object, watch)));
@@ -254,7 +254,7 @@ fn serve(app: &adw::Application, bus: &gio::DBusConnection, sender: &str, reques
                 if let Some(o) = object {
                     let _ = bus.unregister_object(o);
                 }
-                gio::bus_unwatch_name(watch);
+                watch.release();
             }
         }
     };

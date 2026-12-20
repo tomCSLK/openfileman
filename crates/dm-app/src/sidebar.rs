@@ -155,12 +155,21 @@ pub struct Data {
     reachable: Option<bool>,
     /// Eingebunden: zum Aushängen, Auswerfen, Trennen (3.2)
     mount: Option<gio::Mount>,
+    /// Fest eingebaut und in `/etc/fstab`: wie die Systemplatte, ohne Aushängen. Auch, solange UDisks2 noch nicht geantwortet hat
+    permanent: bool,
     /// Nicht eingebundener Datenträger bzw. Online-Konto: Klick bindet ein (3.2)
     volume: Option<gio::Volume>,
     /// Netz-Lesezeichen (Adresse wie in der Datei): umbenennen, entfernen (3.2)
     bookmark: Option<String>,
     /// Eingestecktes Laufwerk ohne lesbares Dateisystem: Gerät, zum Formatieren (7.7c)
     blank: Option<String>,
+}
+
+impl Data {
+    /// Einbindung, die sich hier aushängen, auswerfen oder trennen lässt (Knopf ⏏ und Kontextmenü)
+    fn releasable(&self) -> Option<&gio::Mount> {
+        self.mount.as_ref().filter(|m| !self.permanent && (m.can_eject() || m.can_unmount()))
+    }
 }
 
 type TextFn = Rc<dyn Fn(&str)>;
@@ -766,7 +775,7 @@ impl Sidebar {
                 b.set_sensitive(!d.extra.is_empty());
             }
         }
-        if let Some(m) = d.mount.clone().filter(|m| m.can_eject() || m.can_unmount()) {
+        if let Some(m) = d.releasable().cloned() {
             menu.append(&separator());
             let label = release_label(net, &m);
             let (w2, label2) = (w.clone(), d.label.clone());
@@ -1559,15 +1568,20 @@ impl Sidebar {
                 crate::access::name(&bar, &tr!("side-usage"));
                 col.append(&bar);
                 outer.append(&col);
-                if let Some(b) = d.mount.as_ref().and_then(|m| eject_button(self, m, &d.label)) {
-                    outer.append(&b);
+                let eject = d.mount.as_ref().map(|m| eject_button(self, m, &d.label));
+                if let Some(b) = &eject {
+                    outer.append(b);
                 }
                 if d.volume.is_some() || d.blank.is_some() {
                     outer.add_css_class("dm-offline");
                 }
                 let apply = {
                     let (free, bar, outer) = (free.downgrade(), bar.downgrade(), outer.downgrade());
+                    let eject = eject.map(|b| b.downgrade());
                     move |d: &Data| {
+                        if let Some(b) = eject.as_ref().and_then(|b| b.upgrade()) {
+                            b.set_visible(d.releasable().is_some());
+                        }
                         let (Some(free), Some(bar), Some(outer)) = (free.upgrade(), bar.upgrade(), outer.upgrade()) else { return };
                         free.set_text(&d.extra);
                         bar.set_visible(d.usage.is_some());
@@ -1594,7 +1608,7 @@ impl Sidebar {
                 let l = gtk::Label::new(Some(&d.extra));
                 l.add_css_class("dm-count");
                 b.append(&l);
-                if let Some(e) = d.mount.as_ref().and_then(|m| eject_button(self, m, &d.label)) {
+                if let Some(e) = d.releasable().map(|m| eject_button(self, m, &d.label)) {
                     b.append(&e);
                 }
                 // Punkt: grün = antwortet (Probe) bzw. eingebunden, grau und blass = offline
@@ -1815,6 +1829,7 @@ impl Sidebar {
         mounts.sort_by_cached_key(|m| dm_core::sort::order(&m.name()));
         let mut net = Vec::new();
         let mut net_roots = Vec::new();
+        let mut mounted = Vec::new();
         for m in &mounts {
             let r = m.root();
             let scheme = r.uri_scheme().map(|s| s.to_string()).unwrap_or_default();
@@ -1831,7 +1846,12 @@ impl Sidebar {
                 net.push(n);
             } else {
                 let n = self.drive_node(&m.name(), r);
-                n.update(|d| d.mount = Some(m.clone()));
+                n.update(|d| {
+                    d.mount = Some(m.clone());
+                    // Bis UDisks2 antwortet, fehlt der Knopf lieber kurz, als dass er aufblitzt; bei Sticks ist er gleich da
+                    d.permanent = m.volume().is_some() && !m.can_eject();
+                });
+                mounted.push(n.downgrade());
                 items.push(n);
             }
         }
@@ -1917,6 +1937,14 @@ impl Sidebar {
         }
         self.continue_reveal();
         self.probe_net();
+        if !mounted.is_empty() {
+            glib::spawn_future_local(async move {
+                let permanent = crate::drives::permanent_mounts().await;
+                for n in mounted.iter().filter_map(|n| n.upgrade()) {
+                    n.update(|d| d.permanent = d.file.as_ref().and_then(|f| f.path()).is_some_and(|p| permanent.contains(&p)));
+                }
+            });
+        }
     }
 
     /// Auswahldialog: „Laufwerke und Netz“ neu, der Rest bleibt. Was noch nicht eingebunden ist, bindet ein Klick ein.
@@ -2226,10 +2254,7 @@ fn release_label(net: bool, m: &gio::Mount) -> String {
 }
 
 /// Knopf ⏏ rechts in der Zeile eines eingebundenen Orts.
-fn eject_button(s: &Rc<Sidebar>, m: &gio::Mount, name: &str) -> Option<gtk::Button> {
-    if !(m.can_eject() || m.can_unmount()) {
-        return None;
-    }
+fn eject_button(s: &Rc<Sidebar>, m: &gio::Mount, name: &str) -> gtk::Button {
     let net = m.root().uri_scheme().is_some_and(|x| x != "file") && m.drive().is_none();
     let b = gtk::Button::from_icon_name("media-eject-symbolic");
     b.add_css_class("flat");
@@ -2242,7 +2267,7 @@ fn eject_button(s: &Rc<Sidebar>, m: &gio::Mount, name: &str) -> Option<gtk::Butt
             s.unmount(m.clone(), name.clone());
         }
     });
-    Some(b)
+    b
 }
 
 fn name_label(text: &str) -> gtk::Label {

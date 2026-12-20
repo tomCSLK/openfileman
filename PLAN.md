@@ -1327,11 +1327,18 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
        openfileman keinen der beiden, fehlt die Zeile „ganz ersetzen“ (Standard werden geht trotzdem).
      - *Geprüft* im eigenen X-Server (Xephyr) mit echter Maus: Schalter ein, Start über den Nemo-Eintrag, „Zurück zu Nemo“ räumt alles weg; „Im Ordner anzeigen“
        für eine ZIP mit dem echten `nemo-desktop`, mit und ohne laufendes openfileman. *Nicht geprüft:* angeheftetes Symbol in der echten Cinnamon-Leiste,
-       Abmelden, Entfernen des Pakets, Englisch im Bild, GNOME/Zorin nach dem Umbau (nur Tests).
+       Abmelden, Entfernen des Pakets, Englisch im Bild, echtes GNOME/Zorin nach dem Umbau (in einer
+       Nachbildung auf Mint verhielt sich das Ersetzen von „Dateien“ wie in 0.6.2, die geschriebenen Dateien waren identisch).
      - *Bleibt:* Das Fenster erscheint in der Leiste vermutlich neben dem angehefteten Nemo-Symbol; der Befehl `nemo` öffnet weiter Nemo.
    - 12.4 **Wirkungslose Schalter und README**: **umgesetzt 2026-12-20, Test durch den Nutzer offen**. „Suche im Startmenü“ erscheint nur noch auf Oberflächen von GNOME;
      „Zurück zu …“ trägt sie auch dort wieder aus, wo 0.6.2 sie unnötig eingeschaltet hat. README um Linux Mint ergänzt.
-   - *Testpaket* für 12.1 bis 12.4: `0.6.3~test1-1`, gebaut auf Mint 27.
+   - 12.5 **Fest eingebaute Laufwerke ohne Aushängen** (Wunsch des Nutzers 2026-12-20): **umgesetzt 2026-12-20, Test durch den Nutzer offen**. Laufwerke aus `/etc/fstab`
+     erscheinen in der Seitenleiste wie die Systemplatte, ohne ⏏ und ohne „Aushängen“ im Kontextmenü.
+     - *Umgesetzt:* Maßgeblich ist UDisks2: `HintSystem` und ein Eintrag `fstab` in `Configuration` (`disks::permanent_mounts`, zugeordnet über den Einhängeort). `drives.rs` fragt
+       im Hintergrund einmal je Neuaufbau, höchstens 3 s; ohne Antwort bleibt Aushängen möglich. Knopf und Menü nutzen dieselbe Bedingung (`Data::releasable`).
+     - *Geprüft* mit zwei echten internen SSDs aus `fstab` und einem von Hand eingehängten Abbild (gilt als Systemgerät ohne `fstab`): nur das Abbild lässt sich aushängen.
+     - *Bleibt:* Auch Einträge mit `noauto` gelten als fest. Eine Änderung an `fstab` wirkt erst, wenn sich die Laufwerksliste das nächste Mal ändert, oder nach einem Neustart.
+   - *Testpakete*, gebaut auf Mint 27: `0.6.3~test1-1` (12.1 bis 12.4), `0.6.3~test2-1` (dazu 12.5).
    - Nächste Dateimanager für „ganz ersetzen“: Caja, Thunar, Dolphin (je Oberfläche erst untersuchen).
    - Danach möglich: Debian 13, Ubuntu mit GNOME, weitere Oberflächen.
 

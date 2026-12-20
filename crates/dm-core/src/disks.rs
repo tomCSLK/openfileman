@@ -26,6 +26,8 @@ pub struct Block {
     pub read_only: bool,
     /// Gehört zum Rechner (feste Platte)
     pub system: bool,
+    /// Steht in `/etc/fstab`
+    pub fstab: bool,
     pub partitionable: bool,
     /// Datenträger, auf dem diese Partition liegt
     pub table: Option<String>,
@@ -34,6 +36,12 @@ pub struct Block {
     /// Verschlüsseltes Gerät, dessen Inhalt das hier ist
     pub backing: Option<String>,
     pub mounts: Vec<PathBuf>,
+}
+
+/// Wo fest eingebaute Laufwerke aus `/etc/fstab` eingehängt sind. Sie gehören zum System wie dessen Platte und werden
+/// nicht ausgehängt; ein von Hand eingehängtes internes Laufwerk schon.
+pub fn permanent_mounts(blocks: &[Block]) -> Vec<PathBuf> {
+    blocks.iter().filter(|b| b.system && b.fstab).flat_map(|b| b.mounts.iter().cloned()).collect()
 }
 
 /// Das Laufwerk, in dem ein Datenträger steckt.
@@ -259,6 +267,22 @@ mod tests {
         let p = plan(&b, &stick(), "/dev/sdb1", false).unwrap();
         assert!(p.part.is_none());
         assert_eq!(p.target(false).path, "sdb");
+    }
+
+    #[test]
+    fn fest_eingehaengt() {
+        let at = |name: &str, system, fstab, mount: &str| Block { system, fstab, mounts: vec![mount.into()], ..disk(name, GB) };
+        let b = [
+            at("sda1", true, true, "/mnt/Daten"),
+            // intern, aber von Hand eingehängt
+            at("sdb1", true, false, "/media/alex/Alt"),
+            // USB-Platte mit Eintrag in fstab
+            at("sdc1", false, true, "/mnt/Sicherung"),
+            at("sdd1", false, false, "/media/alex/Stick"),
+            // eingetragen, aber nicht eingehängt
+            Block { system: true, fstab: true, ..disk("sde1", GB) },
+        ];
+        assert_eq!(permanent_mounts(&b), [PathBuf::from("/mnt/Daten")]);
     }
 
     #[test]

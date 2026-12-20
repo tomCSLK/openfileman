@@ -235,6 +235,7 @@ async fn snapshot(bus: &gio::DBusConnection) -> Result<(Vec<disks::Block>, Vec<d
             uuid: string(b, "IdUUID"),
             read_only: flag(b, "ReadOnly"),
             system: flag(b, "HintSystem"),
+            fstab: in_fstab(b),
             partitionable: flag(b, "HintPartitionable"),
             table: part.and_then(|p| link(p, "Table")),
             container: part.is_some_and(|p| flag(p, "IsContainer")),
@@ -246,8 +247,20 @@ async fn snapshot(bus: &gio::DBusConnection) -> Result<(Vec<disks::Block>, Vec<d
     Ok((blocks, drives))
 }
 
+/// `Configuration` nennt je Eintrag die Datei, aus der er stammt: `fstab` oder `crypttab`.
+fn in_fstab(block: &glib::VariantDict) -> bool {
+    block.lookup_value("Configuration", None).is_some_and(|c| c.iter().any(|e| e.child_value(0).str() == Some("fstab")))
+}
+
 async fn system_bus() -> Result<gio::DBusConnection, String> {
     gio::bus_get_future(gio::BusType::System).await.map_err(|e| text(&e))
+}
+
+/// Wo fest eingebaute Laufwerke aus `/etc/fstab` eingehängt sind; liest nur. Antwortet der Dienst nicht, ist die Liste leer.
+pub async fn permanent_mounts() -> Vec<PathBuf> {
+    let ask = async { snapshot(&system_bus().await.ok()?).await.ok() };
+    let answer = glib::future_with_timeout(Duration::from_secs(3), ask).await.ok().flatten();
+    answer.map(|(blocks, _)| disks::permanent_mounts(&blocks)).unwrap_or_default()
 }
 
 /// Was sich an diesem Gerät formatieren lässt; liest nur.

@@ -16,6 +16,8 @@ before it were test packages.
 
 - The settings name the file manager that is really meant ("Files" or "Nemo") instead of always "Files".
 - The switch for the search in the start menu is only shown on desktops that have such a search.
+- Built-in drives listed in `/etc/fstab` look like the system drive in the sidebar, without a way to unmount them. Internal drives
+  mounted by hand can still be unmounted.
 
 ### Fixed
 

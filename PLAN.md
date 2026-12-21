@@ -1301,21 +1301,21 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
    - *Befund mit 0.6.2 auf Mint 27:* Clippy, Tests und `dev/sandbox-pruefen.sh` (frei) bestanden; Hauptfenster und Einstellungen stimmen auf der echten Anzeige
      samt Akzentfarbe des Mint-Themas. Unter Broadway fehlt dort die Akzentfarbe (aktiver Reiter, Schalter, blaue Texte unsichtbar): liegt an der Prüfumgebung,
      Farben deshalb auf der echten Anzeige prüfen.
-   - 12.1 **Absturz, wenn der Sitzungsbus endet**: **umgesetzt 2026-12-20, Test durch den Nutzer offen**. Nicht auf Mint beschränkt.
+   - 12.1 **Absturz, wenn der Sitzungsbus endet**: **umgesetzt 2026-12-20, vom Nutzer getestet, erschienen als v0.6.3**. Nicht auf Mint beschränkt.
      *Ursache:* GLib meldet „Name verloren“ dann ohne Verbindung, gio 0.22.11 (`own_closure`, `vanished_closure`) liest sie trotzdem aus und bricht das Programm ab
      (SIGABRT). Betroffen: alle vier Dienste (`portal.rs`, `shellsearch.rs`, `service.rs`, `desktop.rs`) und die Beobachtung des Portals im Auswahldialog.
      *Umgesetzt:* `bus.rs` meldet Namen an und beobachtet sie, ohne die Angaben auszulesen. `gio::bus_own_name` schied aus: es meldet sich erst mit der
      Hauptschleife an, zu spät gegenüber „Dateien“ unter Zorin.
      *Geprüft:* neuer Test `bus_endet` (eigener `dbus-daemon`); 0.6.2 und neuer Stand in abgeschotteter Sitzung, Bus beendet: vorher Abbruch, jetzt reguläres Ende (SIGTERM).
      *Nicht geprüft:* echtes Abmelden, Bus-Ende bei offenem Auswahldialog.
-   - 12.2 **„Im Terminal öffnen“: „Kein Terminal gefunden“**: **umgesetzt 2026-12-20, Test durch den Nutzer offen**.
+   - 12.2 **„Im Terminal öffnen“: „Kein Terminal gefunden“**: **umgesetzt 2026-12-20, vom Nutzer getestet, erschienen als v0.6.3**.
      *Ursache:* Mint 27 bringt `velocitty` mit, das in der Liste fehlte; die GNOME-Einstellung nennt dort `xdg-terminal-exec`, das nicht installiert ist.
      *Umgesetzt:* unter Cinnamon zuerst dessen Einstellung, überall danach `x-terminal-emulator` vor der festen Liste, `velocitty` mit seinen Schaltern
      (`--working-directory=`, `--`).
      *Geprüft:* Ordner öffnen und Skript ausführen mit einem Platzhalter, der die Angaben mitschreibt (Cinnamon und eine Oberfläche ohne eigene Einstellung);
      echtes `velocitty` mit denselben Schaltern. *Nicht geprüft:* Klick im Kontextmenü mit echtem `velocitty`; `xdg-terminal-exec`, wo es installiert ist.
    - 12.3 **Nemo ersetzen, „Im Ordner anzeigen“** (Wunsch des Nutzers 2026-12-20: die Einstellungen sollen nicht „Dateien“ sagen, wenn Nemo gemeint ist, und Nemo soll
-     sich ersetzen lassen): **umgesetzt 2026-12-20, Test durch den Nutzer offen**.
+     sich ersetzen lassen): **umgesetzt 2026-12-20, vom Nutzer getestet, erschienen als v0.6.3**.
      - *Befund:* Nemo heißt im Menü von Mint selbst „Dateien“, daher „Zurück zu „Dateien““. `nemo-desktop` hält `org.freedesktop.FileManager1` ohne Erlaubnis zum Ersetzen,
        reicht „Im Ordner anzeigen“ aber an die Standardanwendung weiter (die erste Vermutung, es lande bei Nemo, war falsch). Auch Schreibtisch, USB-Sticks und
        Ortsliste richten sich nach dem Standard. Fest auf `nemo.desktop` zeigen nur Menüeintrag und angeheftetes Symbol.
@@ -1330,9 +1330,9 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
        Abmelden, Entfernen des Pakets, Englisch im Bild, echtes GNOME/Zorin nach dem Umbau (in einer
        Nachbildung auf Mint verhielt sich das Ersetzen von „Dateien“ wie in 0.6.2, die geschriebenen Dateien waren identisch).
      - *Bleibt:* Das Fenster erscheint in der Leiste vermutlich neben dem angehefteten Nemo-Symbol; der Befehl `nemo` öffnet weiter Nemo.
-   - 12.4 **Wirkungslose Schalter und README**: **umgesetzt 2026-12-20, Test durch den Nutzer offen**. „Suche im Startmenü“ erscheint nur noch auf Oberflächen von GNOME;
+   - 12.4 **Wirkungslose Schalter und README**: **umgesetzt 2026-12-20, vom Nutzer getestet, erschienen als v0.6.3**. „Suche im Startmenü“ erscheint nur noch auf Oberflächen von GNOME;
      „Zurück zu …“ trägt sie auch dort wieder aus, wo 0.6.2 sie unnötig eingeschaltet hat. README um Linux Mint ergänzt.
-   - 12.5 **Fest eingebaute Laufwerke ohne Aushängen** (Wunsch des Nutzers 2026-12-20): **umgesetzt 2026-12-20, Test durch den Nutzer offen**. Laufwerke aus `/etc/fstab`
+   - 12.5 **Fest eingebaute Laufwerke ohne Aushängen** (Wunsch des Nutzers 2026-12-20): **umgesetzt 2026-12-20, vom Nutzer getestet, erschienen als v0.6.3**. Laufwerke aus `/etc/fstab`
      erscheinen in der Seitenleiste wie die Systemplatte, ohne ⏏ und ohne „Aushängen“ im Kontextmenü.
      - *Umgesetzt:* Maßgeblich ist UDisks2: `HintSystem` und ein Eintrag `fstab` in `Configuration` (`disks::permanent_mounts`, zugeordnet über den Einhängeort). `drives.rs` fragt
        im Hintergrund einmal je Neuaufbau, höchstens 3 s; ohne Antwort bleibt Aushängen möglich. Knopf und Menü nutzen dieselbe Bedingung (`Data::releasable`).

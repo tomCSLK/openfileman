@@ -7,6 +7,8 @@ before it were test packages.
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-21
+
 ### Added
 
 - On Linux Mint (Cinnamon), openfileman can replace Nemo in the menu and at the pinned panel icon, see Settings > General. Nemo stays
@@ -236,7 +238,8 @@ First public release.
 - Views, tabs, split view, folder tree, preview, file operations with queue and undo, batch renaming, folder comparison,
   network folders and instant search.
 
-[Unreleased]: https://github.com/tomCSLK/openfileman/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/tomCSLK/openfileman/compare/v0.6.3...HEAD
+[0.6.3]: https://github.com/tomCSLK/openfileman/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/tomCSLK/openfileman/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/tomCSLK/openfileman/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/tomCSLK/openfileman/compare/v0.5.2...v0.6.0

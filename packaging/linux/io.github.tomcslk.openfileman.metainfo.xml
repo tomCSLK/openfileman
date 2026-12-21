@@ -51,32 +51,32 @@
     <screenshot type="default">
       <caption>Tabs, folder tree, file list and preview</caption>
       <caption xml:lang="de">Tabs, Ordnerbaum, Dateiliste und Vorschau</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.2/docs/images/main-light.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.3/docs/images/main-light.png</image>
     </screenshot>
     <screenshot>
       <caption>Instant search with filters</caption>
       <caption xml:lang="de">Sofortsuche mit Filtern</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.2/docs/images/search.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.3/docs/images/search.png</image>
     </screenshot>
     <screenshot>
       <caption>Two folders compared side by side</caption>
       <caption xml:lang="de">Zwei Ordner im Vergleich</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.2/docs/images/compare.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.3/docs/images/compare.png</image>
     </screenshot>
     <screenshot>
       <caption>Quick look at a PDF file</caption>
       <caption xml:lang="de">Schnellansicht einer PDF-Datei</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.2/docs/images/quick-look.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.3/docs/images/quick-look.png</image>
     </screenshot>
     <screenshot>
       <caption>Icon view with thumbnails</caption>
       <caption xml:lang="de">Symbolansicht mit Vorschaubildern</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.2/docs/images/icons.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.3/docs/images/icons.png</image>
     </screenshot>
     <screenshot>
       <caption>Dark appearance</caption>
       <caption xml:lang="de">Dunkle Darstellung</caption>
-      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.2/docs/images/main-dark.png</image>
+      <image type="source">https://raw.githubusercontent.com/tomCSLK/openfileman/v0.6.3/docs/images/main-dark.png</image>
     </screenshot>
   </screenshots>
   <branding>
@@ -89,6 +89,13 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.6.3" date="2026-12-21">
+      <url type="details">https://github.com/tomCSLK/openfileman/releases/tag/v0.6.3</url>
+      <description>
+        <p>Works better on Linux Mint (Cinnamon): openfileman can replace Nemo, finds the terminal and shows files in their folder. No crash when the session ends. Built-in drives from fstab can no longer be unmounted by mistake.</p>
+        <p xml:lang="de">Besser unter Linux Mint (Cinnamon): openfileman kann Nemo ersetzen, findet das Terminal und zeigt Dateien in ihrem Ordner. Kein Absturz mehr am Ende der Sitzung. Fest eingebaute Laufwerke aus fstab lassen sich nicht mehr versehentlich aushängen.</p>
+      </description>
+    </release>
     <release version="0.6.2" date="2026-12-18">
       <url type="details">https://github.com/tomCSLK/openfileman/releases/tag/v0.6.2</url>
       <description>

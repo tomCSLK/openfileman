@@ -1,3 +1,9 @@
+openfileman (0.6.3-1) stable; urgency=medium
+
+  * Linux Mint (Cinnamon): replace Nemo, terminal, show in folder; no crash at session end; fixed drives without unmount. All changes: /usr/share/doc/openfileman/CHANGELOG.md
+
+ -- tomCSLK <tomCSLK@users.noreply.github.com>  Mon, 21 Dec 2026 12:00:00 +0100
+
 openfileman (0.6.2-1) stable; urgency=medium
 
   * Drag a tab out of the window to open it in a new window; a new tab opens the start folder. All changes: /usr/share/doc/openfileman/CHANGELOG.md

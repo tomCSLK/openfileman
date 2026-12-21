@@ -1338,7 +1338,8 @@ der Systemeinstellung (das kommt erst mit 1.6); bis dahin Adwaita-Blau wie im En
        im Hintergrund einmal je Neuaufbau, höchstens 3 s; ohne Antwort bleibt Aushängen möglich. Knopf und Menü nutzen dieselbe Bedingung (`Data::releasable`).
      - *Geprüft* mit zwei echten internen SSDs aus `fstab` und einem von Hand eingehängten Abbild (gilt als Systemgerät ohne `fstab`): nur das Abbild lässt sich aushängen.
      - *Bleibt:* Auch Einträge mit `noauto` gelten als fest. Eine Änderung an `fstab` wirkt erst, wenn sich die Laufwerksliste das nächste Mal ändert, oder nach einem Neustart.
-   - *Testpakete*, gebaut auf Mint 27: `0.6.3~test1-1` (12.1 bis 12.4), `0.6.3~test2-1` (dazu 12.5).
+   - *Testpakete*, gebaut auf Mint 27: `0.6.3~test1-1` (12.1 bis 12.4), `0.6.3~test2-1` (dazu 12.5); vom Nutzer getestet, „bisher keine Probleme“
+     (2026-12-21), erschienen als v0.6.3.
    - Nächste Dateimanager für „ganz ersetzen“: Caja, Thunar, Dolphin (je Oberfläche erst untersuchen).
    - Danach möglich: Debian 13, Ubuntu mit GNOME, weitere Oberflächen.
 
@@ -1374,5 +1375,7 @@ Adressen der Bilder), `README.md` (Dateiname).
 - **v0.6.2** (2026-12-18): 9.3 (Tab aus dem Fenster ziehen öffnet ein neues Fenster, auf ein anderes Fenster ziehen) und 9.4 (neuer Tab
   öffnet den Startordner); als Testpaket `0.6.2~test2` vom Nutzer angesehen („viel besser so“), Veröffentlichung auf Ansage. Nicht
   geprüft: echtes Zorin mit Leiste unten und mehreren Bildschirmen.
+- **v0.6.3** (2026-12-21): Phase 12.1 bis 12.5 (Linux Mint 27 mit Cinnamon: Nemo ersetzen, Terminal, „Im Ordner anzeigen“, kein Absturz am Ende
+  des Sitzungsbusses, Laufwerke aus `fstab` ohne Aushängen); Testpaket `0.6.3~test2` vom Nutzer getestet, bisher keine Probleme.
 
 Danach: Arbeitsbereiche (noch nicht näher beschrieben) und die Einbindung in die eigene Distro.
